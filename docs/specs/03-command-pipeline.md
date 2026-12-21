@@ -1,0 +1,134 @@
+# 03 — Command pipeline
+
+Derived from `docs/design/scout-design-spec.md` (End-to-end command workflow;
+Latency budget).
+
+Every request takes one of three routes — **dictation**, the **rule router**, or
+the **AI brain**. Every action, from any route, passes the **Guard** before it
+runs.
+
+> *Figure (design spec): command workflow · 3 routes, 1 Guard.* Dictation ends
+> after typing; known commands skip the AI but not the Guard; the Brain loops
+> until the task is done or hits 8 steps.
+
+## 1. Stages
+
+| # | Stage | Rule |
+| --- | --- | --- |
+| 1 | Trigger | The hotkey is held, the wake word is heard on the device, or the user types in the command box. **Nothing is recorded before a trigger.** |
+| 2 | Capture | Audio is recorded until the hotkey is released or **0.8 s of silence** (VAD). Hard limit **30 s**. |
+| 3 | Transcribe | Speech-to-text runs on the device by default; cloud is opt-in. **The audio is discarded right after.** |
+| 4 | Dictation route | In dictation mode the text is cleaned up and typed into the focused window. Done. |
+| 5 | Rule route | Known commands are matched by patterns and aliases. A match at **confidence ≥ 0.85** goes straight to the tool, **no AI call**. |
+| 6 | Brain route | Everything else goes to the LLM. If the request is unclear, Scout asks **one** question and keeps the session open. |
+| 7 | Guard | Every tool call is checked: plugin permission, risk tier, untrusted content. |
+| 8 | Execute | The plugin runs with a **10 s timeout** and returns a result plus undo data when the action is reversible. |
+| 9 | Loop | The result goes back to the LLM for the next step. **8 steps**, **60 s** per request, stop after **two failures**. |
+| 10 | Respond | A short spoken reply and text; the orb returns to idle; the action log updates. |
+| 11 | Suggest | Optionally one next step. **Silence counts as no.** |
+| 12 | Record | Command, actions, outcome and timings are saved locally. A memory is saved **only** when the user says "remember" or approves a proposed one. |
+
+## 2. Routes
+
+### Dictation route (F5)
+
+Transcript → clean-up (fillers removed, punctuation added, optional
+Hinglish-to-English) → typed into the focused window. No LLM brain, no loop. The
+typing itself is a T1 action and still passes the Guard.
+
+### Rule route
+
+Pattern and alias matching over the phrases declared in plugin manifests. A match
+at confidence 0.85 or more calls the tool directly — no AI call, no tokens, under
+20 ms. Below 0.85 the request falls through to the brain route.
+
+### Brain route
+
+The LLM is given, and only:
+
+- system rules,
+- the active window title,
+- the current mode,
+- the top 5 relevant memories,
+- the last 6 turns,
+- only the tools allowed in this mode.
+
+No secrets or keys are ever in the prompt.
+
+## 3. Guard decision
+
+Checked for every tool call, on every route:
+
+1. Does the plugin hold the permission the tool needs?
+2. What is the tool's risk tier?
+3. Did this turn involve untrusted content (screen, clipboard, web, file)?
+
+| Tier | Outcome |
+| --- | --- |
+| T0, T1 | Runs |
+| T2 | Voice "yes" or a click |
+| T3 | Click or typed confirmation |
+| T4 | Refused |
+
+Any T2+ action in a turn that involved untrusted content **always** needs
+confirmation. Full model in `04-security-privacy.md`.
+
+## 4. Agent loop limits
+
+| Limit | Value |
+| --- | --- |
+| Steps per request | 8 |
+| Wall clock per request | 60 s |
+| Consecutive failures before stopping | 2 |
+| Plugin execution timeout | 10 s |
+| Capture limit | 30 s |
+| Silence before capture ends | 0.8 s |
+| Rule-route confidence threshold | 0.85 |
+
+There is no shell tool, and no action happens without a user request.
+
+## 5. Cancellation
+
+The user can cancel at any point with **Esc** or by saying **"stop"**.
+
+## 6. Orb states
+
+`idle` → `listening` → `transcribing` → `thinking` → `confirming` (waiting for
+confirmation) → `acting` → `speaking` → `idle`.
+
+The orb state is pushed to the shell as `state.changed` (see
+`05-ipc-protocol.md`).
+
+## 7. Latency budget
+
+Reference laptop: Core i5, 8 GB RAM, no GPU.
+
+| Stage | Target |
+| --- | --- |
+| Hotkey or wake word detected | under 100 ms |
+| Transcription of a 5 s command | 500 to 900 ms |
+| Rule router | under 20 ms |
+| LLM first token (fast cloud model) | 300 to 800 ms |
+| Tool execution | under 300 ms |
+| First spoken audio | under 300 ms |
+| Simple command, end to end | about 1.2 s |
+| Complex command, to first spoken word | under 4 s |
+
+Measured per stage and tracked per release — see `07-quality.md`.
+
+## 8. What is recorded
+
+Per request: the command (`commands` row with route, intent, status, `stt_ms`,
+`total_ms`) and one `actions` row per tool call, with masked arguments, risk tier,
+confirmation kind, status and undo data. Schema in `06-data-model.md`.
+
+## Open questions
+
+- The wake word and the hotkey can both fire; the spec does not define what happens if a trigger arrives while a request is already in flight (queue, ignore, or cancel and restart?).
+- "Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.
+- Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
+- The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?
+- "Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.
+- Partial transcripts are shown in the UI (`transcript.partial`) but the spec does not say whether local speech-to-text streams or only returns a final result.
+- Nothing defines behaviour when the active window changes between transcription and typing in the dictation route.
+- No defined behaviour for a T2+ confirmation that the user never answers (timeout? treated as no, like a suggestion?).

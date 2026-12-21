@@ -1,0 +1,516 @@
+# 05 — IPC protocol (core ↔ UI)
+
+Derived from `docs/design/scout-design-spec.md` (System architecture →
+Connection between them; the orb states and Guard outcomes it implies).
+
+The design spec fixes four things: **WebSocket on 127.0.0.1**, a **random port**,
+a **per-launch secret token**, **origin rejection**, and **typed JSON validated on
+both sides**. It does not enumerate the messages. Everything below is the
+protocol this project adopts to satisfy those constraints; the derivations are
+marked, and what remains undecided is listed under Open questions.
+
+## 1. Transport
+
+| Property | Value |
+| --- | --- |
+| Scheme | `ws://127.0.0.1:<port>/ipc` |
+| Bind address | `127.0.0.1` only — never `0.0.0.0`, never a named interface |
+| Port | Ephemeral, chosen by the OS at core start (bind to port 0) |
+| Encoding | UTF-8 JSON, one message per frame |
+| Validation | Pydantic v2 in the core; a schema parse at the boundary in the shell |
+| Max frame | 1 MiB; a larger frame closes the connection with `4413` |
+| Concurrent clients | 1 (the shell). A second connection is rejected with `4409` |
+
+An unknown `type`, a frame that fails validation, or any message before a
+successful handshake closes the connection — the core never guesses.
+
+## 2. Handshake
+
+The shell owns the token; the core owns the port. The token never touches disk.
+
+```
+1. Shell generates a 32-byte random token, hex-encoded.
+2. Shell starts the core sidecar with SCOUT_IPC_TOKEN=<token> in its environment.
+3. Core binds 127.0.0.1:0, then writes one line to stdout:
+      SCOUT_IPC_PORT=<port>
+4. Shell reads the port and connects to ws://127.0.0.1:<port>/ipc
+5. Shell sends `hello` as the first frame. Nothing else is accepted first.
+6. Core compares the token in constant time:
+      match   -> replies `hello.ok`, the connection is open
+      no match-> closes with 4401, logs the attempt, does not say why
+7. Both sides check `protocol` major version. A mismatch closes with 4426.
+```
+
+Rules:
+
+- The token is valid for **one launch of the core**. Restarting the core — including
+  the shell's crash-restart — means a new token and a new port.
+- The core rejects any connection whose `Origin` header is present and is not
+  `tauri://localhost`, before reading a frame.
+- The core accepts the handshake for **5 s** after the first connection; after
+  that it closes with `4408`.
+- The token is never logged, never written to `config.toml`, never placed in a
+  URL or query string.
+
+### Close codes
+
+| Code | Meaning |
+| --- | --- |
+| 4401 | Bad or missing token |
+| 4408 | Handshake timed out |
+| 4409 | A client is already connected |
+| 4413 | Frame too large |
+| 4426 | Protocol major version mismatch |
+| 1001 | Core is shutting down |
+
+## 3. Envelope
+
+Every frame, both directions:
+
+```json
+{
+  "protocol": "1.0",
+  "id": "b2f1c0d6-3a4e-4f7a-9a1c-0d8f6b2e5a11",
+  "ts": "2026-12-21T09:14:02.481Z",
+  "type": "state.changed",
+  "corr_id": null,
+  "payload": {}
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `protocol` | string | `MAJOR.MINOR`. Major must match on both sides. |
+| `id` | UUID string | Unique per message. |
+| `ts` | ISO 8601 UTC, millisecond precision | Sender's clock. |
+| `type` | string | One of the names below. Unknown → close. |
+| `corr_id` | UUID string or null | The `id` this message answers, for request/response pairs. |
+| `payload` | object | Typed per `type`. Never `null`; use `{}`. |
+
+Direction in the tables below: **→** shell to core, **←** core to shell.
+
+## 4. Handshake and lifecycle messages
+
+### `hello` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `token` | string | Hex token from `SCOUT_IPC_TOKEN`. |
+| `client` | string | `"desktop-shell"`. |
+| `client_version` | string | Shell semver. |
+
+```json
+{"protocol":"1.0","id":"8a1...","ts":"2026-12-21T09:14:00.100Z","type":"hello","corr_id":null,
+ "payload":{"token":"9f3c...","client":"desktop-shell","client_version":"0.1.0"}}
+```
+
+### `hello.ok` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `core_version` | string | Core semver. |
+| `profile_name` | string | `profile.display_name`. |
+| `state` | enum | Current orb state (§5). |
+| `mode` | string or null | Active mode name. |
+| `offline` | boolean | True when the active provider is local. |
+| `muted` | boolean | Hard mute state. |
+
+```json
+{"protocol":"1.0","id":"4c7...","ts":"2026-12-21T09:14:00.140Z","type":"hello.ok","corr_id":"8a1...",
+ "payload":{"core_version":"0.1.0","profile_name":"Gandharva","state":"idle","mode":null,"offline":false,"muted":false}}
+```
+
+### `ping` → / `pong` ←
+
+Empty payload. Every 15 s from the shell; no `pong` within 5 s means the shell
+reconnects.
+
+### `shutdown` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `reason` | enum | `user`, `update`, `fatal`. |
+
+## 5. State and capture
+
+### `state.changed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `state` | enum | `idle`, `listening`, `transcribing`, `thinking`, `confirming`, `acting`, `speaking`. |
+| `session_id` | UUID or null | The session this state belongs to. |
+| `level` | number or null | 0.0–1.0 microphone level; only while `listening`. |
+
+```json
+{"protocol":"1.0","id":"a19...","ts":"2026-12-21T09:14:03.002Z","type":"state.changed","corr_id":null,
+ "payload":{"state":"listening","session_id":"d41...","level":0.42}}
+```
+
+### `capture.start` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `trigger` | enum | `hotkey`, `wake_word`, `ui`. |
+| `dictation` | boolean | True selects the dictation route. |
+
+### `capture.stop` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `reason` | enum | `hotkey_released`, `ui`. |
+
+Silence and the 30 s limit are detected in the core, not the shell.
+
+### `cancel` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `session_id` | UUID or null | Null cancels whatever is in flight. |
+| `source` | enum | `escape`, `voice`, `ui`. |
+
+### `mic.mute` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `muted` | boolean | Hard mute: capture and wake word both stop. |
+
+## 6. Transcription and commands
+
+### `transcript.partial` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `session_id` | UUID | |
+| `text` | string | Partial text so far. |
+
+### `transcript.final` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `session_id` | UUID | |
+| `command_id` | UUID | The `commands` row. |
+| `text` | string | Final transcript. |
+| `language` | enum | `en-IN`, `hi-IN`, `hinglish`. |
+| `confidence` | number | 0.0–1.0. |
+| `stt_ms` | integer | Transcription time. |
+
+```json
+{"protocol":"1.0","id":"7b3...","ts":"2026-12-21T09:14:03.930Z","type":"transcript.final","corr_id":null,
+ "payload":{"session_id":"d41...","command_id":"c90...","text":"volume 30","language":"en-IN","confidence":0.94,"stt_ms":780}}
+```
+
+### `command.submit` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `text` | string | 1–2000 chars, from the Ctrl+Space box. |
+| `session_id` | UUID or null | Null starts a new session. |
+
+### `command.routed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `command_id` | UUID | |
+| `route` | enum | `rule`, `llm`, `dictation`. |
+| `intent` | string or null | Matched intent for the rule route. |
+| `confidence` | number or null | Router confidence. |
+
+### `command.finished` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `command_id` | UUID | |
+| `status` | enum | `ok`, `failed`, `cancelled`, `refused`. |
+| `total_ms` | integer | End to end. |
+| `steps` | integer | Agent-loop steps used, 0 on the rule route. |
+
+### `reply.text` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `command_id` | UUID | |
+| `text` | string | What Scout says. |
+| `spoken` | boolean | False when muted or TTS is off. |
+
+### `clarification.requested` ←
+
+One question only; the session stays open.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `command_id` | UUID | |
+| `question` | string | |
+
+### `clarification.answered` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `command_id` | UUID | |
+| `answer` | string | |
+
+### `tts.state` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `playing` | boolean | |
+| `command_id` | UUID or null | |
+
+## 7. Guard and actions
+
+### `confirmation.requested` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `confirmation_id` | UUID | Echoed back in the answer. |
+| `command_id` | UUID | |
+| `plugin_id` | string | |
+| `tool` | string | |
+| `summary` | string | One line the user reads: "Move 3 files to Archive". |
+| `risk_tier` | integer | 2 or 3. |
+| `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
+| `args_preview` | object | Masked arguments, for the panel. |
+| `untrusted` | boolean | True when this turn involved untrusted content. |
+
+```json
+{"protocol":"1.0","id":"e02...","ts":"2026-12-21T09:14:05.110Z","type":"confirmation.requested","corr_id":null,
+ "payload":{"confirmation_id":"f77...","command_id":"c90...","plugin_id":"files","tool":"move",
+            "summary":"Move 3 files to D:\\Archive","risk_tier":2,"accepts":["click","voice"],
+            "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true}}
+```
+
+### `confirmation.answered` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `confirmation_id` | UUID | |
+| `granted` | boolean | |
+| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`. |
+| `typed_text` | string or null | Required when `kind` is `typed`. |
+
+### `action.started` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `action_id` | UUID | The `actions` row. |
+| `command_id` | UUID | |
+| `seq` | integer | Step number in the command. |
+| `plugin_id` | string | |
+| `tool` | string | |
+| `risk_tier` | integer | 0–4. |
+
+### `action.finished` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `action_id` | UUID | |
+| `status` | enum | `ok`, `failed`, `refused`, `undone`. |
+| `confirmation` | enum | `none`, `voice`, `click`, `typed`, `denied`. |
+| `undoable` | boolean | True when `undo_json` was returned. |
+| `error` | string or null | Message only, never a stack trace. |
+| `duration_ms` | integer | |
+
+```json
+{"protocol":"1.0","id":"11d...","ts":"2026-12-21T09:14:05.602Z","type":"action.finished","corr_id":null,
+ "payload":{"action_id":"ab4...","status":"ok","confirmation":"click","undoable":true,"error":null,"duration_ms":180}}
+```
+
+### `action.undo` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `action_id` | UUID | Must be `undoable` and `ok`. |
+
+The core answers with `action.finished` carrying `status: "undone"`.
+
+## 8. Plugins, modes, settings
+
+### `plugin.permission.requested` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `request_id` | UUID | |
+| `plugin_id` | string | |
+| `name` | string | |
+| `version` | string | |
+| `source` | enum | `builtin`, `local`, `registry`. |
+| `permissions` | array of string | Scopes from the manifest. |
+| `tools` | array of object | `{name, description, risk_tier}`. |
+
+### `plugin.permission.answered` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `request_id` | UUID | |
+| `granted` | boolean | |
+| `permissions` | array of string | The subset the user approved. |
+
+### `plugin.state.changed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `plugin_id` | string | |
+| `enabled` | boolean | |
+| `reason` | enum or null | `user`, `kill_switch`, `load_failed`, `version_mismatch`. |
+
+### `mode.activate` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `mode` | string or null | Mode name; null leaves the current mode. |
+
+### `mode.changed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `mode` | string or null | |
+| `allowed_tools` | array of string or null | Null means the default set. |
+
+### `settings.set` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | string | A `settings` table key. |
+| `value` | any JSON | Validated against that key's schema. |
+
+Secrets are **never** sent over IPC. A provider key is written by the shell
+straight to Windows Credential Manager; IPC carries only `secret_ref`.
+
+### `settings.changed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | string | |
+| `value` | any JSON | Masked for sensitive keys. |
+
+## 9. Panel data (request/response)
+
+### `query` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `resource` | enum | `actions`, `commands`, `memories`, `tasks`, `plugins`, `metrics`, `providers`. |
+| `filter` | object | Resource-specific; validated per resource. |
+| `limit` | integer | 1–200, default 50. |
+| `cursor` | string or null | Opaque. |
+
+### `query.result` ←
+
+`corr_id` is the `query` message's `id`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `resource` | enum | Echoed. |
+| `rows` | array of object | Shape per resource; sensitive fields masked. |
+| `next_cursor` | string or null | |
+
+### `mutate` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `resource` | enum | `memories`, `tasks`, `plugins`, `providers`. |
+| `op` | enum | `create`, `update`, `delete`. |
+| `id` | string or null | Null for `create`. |
+| `data` | object | Validated per resource. |
+
+### `mutate.result` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `ok` | boolean | |
+| `id` | string or null | |
+| `error` | string or null | |
+
+### `data.export` → / `data.erase` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `scope` | enum | `all` for export; `all`, `last_hour`, `memories` for erase. |
+| `confirm_text` | string | Required for `data.erase`, must equal `DELETE`. |
+
+`data.export` answers with `data.export.ready` carrying `path` (the JSON zip) and
+`bytes`.
+
+## 10. Notifications and errors
+
+### `reminder.fired` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `task_id` | UUID | |
+| `title` | string | |
+| `remind_at` | ISO 8601 | |
+
+### `suggestion.offered` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `suggestion_id` | UUID | |
+| `command_id` | UUID | |
+| `text` | string | At most one per command. |
+
+### `suggestion.answered` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `suggestion_id` | UUID | |
+| `accepted` | boolean | Silence is not sent — it is recorded as `null` by the core. |
+
+### `metrics.updated` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `day` | string | `YYYY-MM-DD`. |
+| `commands` | integer | |
+| `ok` | integer | |
+| `avg_total_ms` | integer or null | |
+| `tokens` | integer | |
+
+### `error` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `internal`. |
+| `message` | string | One user-facing sentence. No stack traces, no paths outside the Scout folders, no secrets. |
+| `command_id` | UUID or null | |
+| `retryable` | boolean | |
+
+```json
+{"protocol":"1.0","id":"c55...","ts":"2026-12-21T09:15:41.002Z","type":"error","corr_id":null,
+ "payload":{"code":"admin_window_blocked","message":"That window runs as administrator, so I can't type into it.",
+            "command_id":"c90...","retryable":false}}
+```
+
+## 11. Message index
+
+| Type | Direction |
+| --- | --- |
+| `hello` | → |
+| `hello.ok` | ← |
+| `ping` / `pong` | → / ← |
+| `shutdown` | ← |
+| `state.changed` | ← |
+| `capture.start`, `capture.stop`, `cancel`, `mic.mute` | → |
+| `transcript.partial`, `transcript.final` | ← |
+| `command.submit`, `clarification.answered` | → |
+| `command.routed`, `command.finished`, `reply.text`, `clarification.requested`, `tts.state` | ← |
+| `confirmation.requested`, `action.started`, `action.finished` | ← |
+| `confirmation.answered`, `action.undo` | → |
+| `plugin.permission.requested`, `plugin.state.changed` | ← |
+| `plugin.permission.answered`, `mode.activate`, `settings.set` | → |
+| `mode.changed`, `settings.changed` | ← |
+| `query`, `mutate`, `data.export`, `data.erase` | → |
+| `query.result`, `mutate.result`, `data.export.ready` | ← |
+| `reminder.fired`, `suggestion.offered`, `metrics.updated`, `error` | ← |
+| `suggestion.answered` | → |
+
+## Open questions
+
+- **Schema sharing.** The core's Pydantic models are the definition; the design spec does not say whether the TypeScript types are generated from them (JSON Schema → `ts`) or hand-written. Generated is the safer default — needs a decision and a CI check either way.
+- **Reconnect.** Behaviour after the shell reconnects is undefined: does the core replay missed events, or does the shell re-`query` everything? A per-session sequence number would allow replay; none is specified.
+- **Backpressure.** `transcript.partial` and `state.changed` with `level` can be high-frequency. No rate is specified for microphone level updates.
+- **Port discovery.** The stdout line is this spec's choice. An alternative is a user-only run file; the design spec picks neither.
+- **Token source.** The spec says "per-launch secret token" without saying which process mints it. This spec gives it to the shell so it never touches disk.
+- **`protocol` versioning.** Minor-version compatibility rules (ignore unknown fields? reject?) are not stated.
+- **Headless core.** Nothing defines what the core does when no shell ever connects — does it refuse to act, since T2+ needs an on-screen click?
+- **Confirmation timeout.** `confirmation.requested` has no stated expiry; see also `03-command-pipeline.md`.
+- **Export path.** `data.export.ready` returns a path, but the spec does not say where the zip is written or who deletes it.

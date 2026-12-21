@@ -1,0 +1,157 @@
+# Tasks — Phases 0 to 3
+
+Derived from `docs/design/scout-design-spec.md` (Feature set by release; Roadmap
+and team plan) and the specs in this folder.
+
+Phases map to the design spec's milestones:
+
+| Phase | Milestone | Weeks | Features | Gate |
+| --- | --- | --- | --- | --- |
+| 0 | M0 Setup | 0 | — | CI green on an empty build |
+| 1 | M1 v0.1 Core loop | 1 to 3 | F1–F9 | The team uses it daily; 70% success on the first 50 test commands |
+| 2 | M2 v0.2 Friends beta | 4 to 6 | F10–F16 | Installer works on 3 friends' laptops; 80% success; zero unconfirmed risky actions |
+| 3 | M3 v0.3 Public v1 | 7 to 10 | F17–F23 | All v1 targets met; signed release; demo video and README done |
+
+**Owner roles:** `VC` Voice and core · `BD` Brain and data · `IP` Interface and
+plugins · `All` everyone.
+
+**Status values:** `Not started` · `In progress` · `Blocked` · `Done`.
+
+Workflow for picking up a task is in `AGENTS.md`. `INF` in the feature column
+means infrastructure with no feature ID of its own.
+
+## Phase 0 — Setup (M0)
+
+| ID | Task | Feature | Owner | Status |
+| --- | --- | --- | --- | --- |
+| T0.1 | Create the monorepo layout from `02-architecture.md` §5 | INF | All | Not started |
+| T0.2 | Python core project: `uv`, `pyproject.toml`, `uv.lock`, Python 3.12 | INF | VC | Not started |
+| T0.3 | ruff and `mypy --strict` config, pre-commit hooks, gitleaks | INF | BD | Not started |
+| T0.4 | Tauri 2 + React + TypeScript + Vite + Tailwind skeleton, ESLint, Vitest | INF | IP | Not started |
+| T0.5 | `ci.yml`: lint, typecheck, unit, integration, eval, dependency scan, secret scan | INF | BD | Not started |
+| T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Not started |
+| T0.7 | `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `README.md` | INF | All | Not started |
+| T0.8 | Each member obtains a provider key and stores it in Credential Manager | INF | All | Not started |
+| T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Not started |
+| T0.10 | Event bus with typed events and an async publish/subscribe API | INF | VC | Not started |
+| T0.11 | Config module: `config.toml` loader plus `keyring` secret access | INF | BD | Not started |
+| T0.12 | Store module: SQLCipher open, migration runner, backup-before-migrate, migration `0001` with the full schema | INF | BD | Not started |
+| T0.13 | Logging with the masking rules from `04-security-privacy.md` §7 | INF | BD | Not started |
+| T0.14 | IPC message models in Pydantic plus the generated TypeScript types, with a CI check that they match | INF | VC | Not started |
+
+## Phase 1 — v0.1 Core loop (M1, F1–F9)
+
+| ID | Task | Feature | Owner | Status |
+| --- | --- | --- | --- | --- |
+| T1.1 | Push-to-talk hotkey using the standard Windows hotkey API, not a low-level hook | F1 | VC | Not started |
+| T1.2 | Microphone capture with Silero VAD: 0.8 s silence stop, 30 s hard limit | F1, F2 | VC | Not started |
+| T1.3 | openWakeWord integration and the custom "Hey Scout" model; on only when plugged in by default | F1 | VC | Not started |
+| T1.4 | Wake-word setting: bundled model, custom model, or off (`settings.wake_word`) | F1 | VC | Not started |
+| T1.5 | faster-whisper adapter, int8, base or small model | F2 | VC | Not started |
+| T1.6 | Speech-to-text adapter interface plus the opt-in Groq Whisper cloud implementation | F2 | VC | Not started |
+| T1.7 | Audio is discarded right after transcription, with a test that proves nothing is written | F2 | VC | Not started |
+| T1.8 | Hinglish vocabulary hints and the team's own recorded test clips | F2 | VC | Not started |
+| T1.9 | Ctrl+Space command box | F3 | IP | Not started |
+| T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
+| T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |
+| T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Not started |
+| T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Not started |
+| T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Not started |
+| T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Not started |
+| T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Not started |
+| T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Not started |
+| T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Not started |
+| T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Not started |
+| T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Not started |
+| T1.21 | `apps` plugin: launch applications | F6 | IP | Not started |
+| T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Not started |
+| T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Not started |
+| T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Not started |
+| T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Not started |
+| T1.26 | Orb overlay with all seven states | F9 | IP | Not started |
+| T1.27 | Tray icon and menu | F9 | IP | Not started |
+| T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Not started |
+| T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Not started |
+| T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
+| T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Not started |
+| T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Not started |
+
+## Phase 2 — v0.2 Friends beta (M2, F10–F16)
+
+| ID | Task | Feature | Owner | Status |
+| --- | --- | --- | --- | --- |
+| T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Not started |
+| T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Not started |
+| T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Not started |
+| T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Not started |
+| T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Not started |
+| T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Not started |
+| T2.7 | `modes` plugin and `modes` table, including `allowed_tools_json` enforcement | F11 | IP | Not started |
+| T2.8 | Mode activation over IPC (`mode.activate`, `mode.changed`) | F11 | IP | Not started |
+| T2.9 | Mode timers through the scheduler (the 50-minute study timer) | F11 | VC | Not started |
+| T2.10 | `clipboard` plugin: read and write, content marked untrusted on read | F12 | IP | Not started |
+| T2.11 | `screen` plugin: mss screenshot, preview before sending, delete right after use | F12 | IP | Not started |
+| T2.12 | Masking of phone numbers, emails, Aadhaar and PAN patterns | F12 | BD | Not started |
+| T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Not started |
+| T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Not started |
+| T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Not started |
+| T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Not started |
+| T2.17 | `memory` plugin and `memories` table with view, edit and delete | F15 | BD | Not started |
+| T2.18 | fastembed embeddings and sqlite-vec retrieval of the top 5 memories | F15 | BD | Not started |
+| T2.19 | Save a memory only on "remember" or on user approval of a proposal | F15 | BD | Not started |
+| T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Not started |
+| T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Not started |
+| T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Not started |
+| T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Not started |
+| T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
+| T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
+| T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Not started |
+
+## Phase 3 — v0.3 Public v1 (M3, F17–F23)
+
+| ID | Task | Feature | Owner | Status |
+| --- | --- | --- | --- | --- |
+| T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Not started |
+| T3.2 | Action log panel listing every action with tier, confirmation and outcome | F17 | IP | Not started |
+| T3.3 | Undo for reversible actions from `undo_json` | F17 | BD | Not started |
+| T3.4 | Setup wizard, all seven steps, measured under 10 minutes | F18 | IP | Not started |
+| T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
+| T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Not started |
+| T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
+| T3.8 | Export everything as a JSON zip and delete everything | F18 | BD | Not started |
+| T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
+| T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only | F19 | BD | Not started |
+| T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
+| T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
+| T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
+| T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Not started |
+| T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Not started |
+| T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Not started |
+| T3.17 | Usage stats dashboard | F23 | IP | Not started |
+| T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
+| T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
+| T3.20 | `release.yml`: build, bundle, sign, generate the SBOM, publish the release | INF | VC | Not started |
+| T3.21 | Code signing: SignPath Foundation application or a purchased certificate | INF | VC | Not started |
+| T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
+| T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
+| T3.24 | Privacy notice and the Astro website on GitHub Pages | INF | IP | Not started |
+
+## Not scheduled
+
+| ID | Task | Feature | Owner | Status |
+| --- | --- | --- | --- | --- |
+| — | Voice verification: enrol three phrases, `voice_profiles` table, required for T2 | F24 | — | Not started |
+| — | Out-of-process isolation for third-party plugins over JSON-RPC | F10 | — | Not started |
+| — | MCP client support with a user-set risk tier per tool | F10 | — | Not started |
+
+The design spec places out-of-process isolation and MCP support "from v0.3" but
+lists neither in the M3 scope (F17–F23). They are kept here until a phase is
+chosen.
+
+## Open questions
+
+- Phase 2 and 3 totals assume the P1 and P2 features ship. If time runs short, the design spec's priorities drop F20–F23 first — no task-level contingency is defined.
+- Ownership of the IPC layer, the event bus split, the router and the Guard is inferred from the role table; the design spec does not assign IPC to any role. T0.14, T1.25 and T2.5 are assigned by adjacency and may need rebalancing.
+- The design spec has no task for writing the privacy notice before the beta, only before the public release — friends receive a build in Phase 2 with no notice published.
+- No task covers crash reporting, although "99% of sessions without a crash" is a v1 target and no telemetry leaves the device.
+- Phase 1 contains no `memory` work, but the prompt builder in T1.19 needs the top 5 memories. Either T1.19 ships with an empty memory set, or part of T2.17/T2.18 moves into Phase 1.

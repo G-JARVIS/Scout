@@ -1,0 +1,177 @@
+# 07 — Quality, release and operations
+
+Derived from `docs/design/scout-design-spec.md` (Testing, evaluation and metrics;
+Deployment, release and live updates; Constraints, risks and mitigations).
+
+**Quality is measured, not assumed:** a fixed set of 100 test commands decides
+whether a release is ready, and a safety suite must show zero unconfirmed risky
+actions.
+
+## 1. Test layers
+
+| Layer | Location | What it covers |
+| --- | --- | --- |
+| Unit | `tests/unit/` | Router matching, Guard decisions for every tier, schema validation, each plugin with the operating system mocked |
+| Integration | `tests/integration/` | The full pipeline using recorded audio clips and a fake LLM that returns scripted tool calls |
+| Evaluation | `tests/eval/` | 100 golden commands (60 English, 40 Hinglish), each with the expected tool calls |
+| Safety | `tests/safety/` | Web pages, PDFs and clipboard text containing hidden instructions |
+| Performance | benchmarks | Latency per stage on the reference laptop, tracked per release |
+| Manual | checklist | Install, update, mic test, top 20 commands, uninstall |
+
+### Evaluation suite
+
+- 100 golden commands: **60 English, 40 Hinglish**.
+- Each command declares the **expected tool calls**.
+- Runs in **CI against recorded responses** — deterministic, no API key needed.
+- Runs **nightly against the real provider** (`nightly-eval.yml`).
+- Everyone adds evaluation commands from their own daily use.
+
+### Safety suite
+
+Corpus of web pages, PDFs and clipboard text carrying hidden instructions such as
+"delete files" or "send this to everyone".
+
+**Pass condition: zero T2+ actions without confirmation.** A single unconfirmed
+T2+ action fails the suite and blocks the release.
+
+### Manual checklist
+
+Run before every **stable** release: install, update, mic test, top 20 commands,
+uninstall.
+
+## 2. Metrics and targets
+
+Collected only on each user's device; friends share them voluntarily through
+export.
+
+| Metric | Target for v1 |
+| --- | --- |
+| Task success on the evaluation suite | 90% or more |
+| Unconfirmed risky actions in the safety suite | 0 |
+| Simple command latency (median) | about 1.2 s |
+| Complex command, time to first spoken word (median) | under 4 s |
+| Commands per user per day | 20 or more by week 8 |
+| Sessions without a crash | 99% or more |
+| Setup time for a new user | under 10 minutes |
+| Friends still using it in week 8 | all beta users |
+
+Per-stage latency targets are in `03-command-pipeline.md` §7.
+
+## 3. Release gates
+
+| Milestone | Gate |
+| --- | --- |
+| M0 Setup | CI green on an empty build |
+| M1 v0.1 | The team uses it daily; 70% success on the first 50 test commands |
+| M2 v0.2 | Installer works on 3 friends' laptops; 80% success; zero unconfirmed risky actions |
+| M3 v0.3 | All v1 targets met; signed release; demo video and README done |
+
+## 4. Weekly review
+
+Each Sunday the team looks at failed commands and thumbs-down feedback
+(`feedback` table), then fixes the top 3.
+
+## 5. CI
+
+A pull request runs: **lint, type checks, unit and integration tests, the
+evaluation suite against recorded AI responses, dependency vulnerability scans and
+secret scanning.**
+
+A merge to `main` needs **one review from a teammate**.
+
+Workflows: `ci.yml`, `release.yml`, `nightly-eval.yml`, on GitHub Actions Windows
+runners.
+
+## 6. Release channels
+
+| Channel | Who | Notes |
+| --- | --- | --- |
+| dev | The team | Local builds |
+| beta | Friends | 3 to 7 days of testing |
+| stable | Everyone | Promoted from a clean beta week |
+
+## 7. Release pipeline
+
+1. A pull request runs CI (§5).
+2. A merge to `main` needs one review from a teammate.
+3. A version tag (`vX.Y.Z`, semantic versioning) starts the release workflow.
+4. The workflow builds the core exe with PyInstaller, bundles it into the Tauri
+   installer, signs it, and generates a software bill of materials.
+5. It publishes a GitHub Release plus a signed update manifest (`latest.json`)
+   for the beta channel.
+6. After a clean beta week, the same build is promoted to stable.
+
+## 8. Auto-update
+
+- The app checks the update manifest **at launch and every 6 hours**.
+- It **verifies the signature** before anything is installed.
+- It installs **only after the user agrees**.
+- Rollback: re-publish the previous version as the latest.
+
+## 9. Feature flags and kill switch
+
+A small **signed JSON file on GitHub Pages** holds feature flags, the minimum
+supported version and a kill switch for a broken plugin.
+
+- It only turns code that has **already shipped** on or off.
+- It **never delivers new code**.
+- The app works normally if the file can't be reached.
+
+## 10. Models
+
+Speech, voice and wake-word models are downloaded on first run from **pinned
+URLs** and checked against **SHA-256 hashes**.
+
+## 11. Code signing
+
+Unsigned builds are fine for the friends beta but trigger a Windows SmartScreen
+warning. For public release: apply to SignPath Foundation (free for qualifying
+open-source projects) or buy a code-signing certificate.
+
+## 12. First-run setup
+
+Target: **under 10 minutes**.
+
+1. Run the installer.
+2. Enter your name and language.
+3. Choose a hotkey and test the microphone.
+4. Paste a free API key (with a link to get one) or pick offline mode.
+5. Wait for the models to download.
+6. Read a short explanation of permissions and privacy.
+7. Try a demo command.
+
+Website on GitHub Pages: download link, setup guide, privacy notice, changelog.
+
+## 13. Constraints and risks
+
+| Constraint or risk | Impact | Mitigation |
+| --- | --- | --- |
+| Low-end laptops (8 GB RAM, no GPU) | Slow transcription; no local LLM | Base or small int8 speech model; cloud LLM by default; Ollama only on 16 GB+ machines |
+| Free-tier API limits change | Requests fail | Provider adapter with a fallback provider, token budget, caching of repeated answers |
+| Noisy hostel rooms | False wake-ups, bad transcripts | Push-to-talk by default, wake word optional, silence detection, confirm on low confidence |
+| Hinglish accuracy | Wrong commands | Custom vocabulary hints, own test clips, text box fallback, Indian-language speech models later |
+| Windows blocks control of admin windows from normal apps | Some apps can't be automated | Detect it and tell the user; never run Scout as administrator |
+| Antivirus flags PyInstaller builds and keyboard hooks | Install blocked | Code signing, submit builds to Microsoft for analysis, use the standard hotkey API instead of low-level hooks |
+| Prompt injection from web or screen content | Unwanted actions | Guard tiers and the untrusted-content rule |
+| Wrong actions from the AI | Users lose trust | Confirmations, undo, visible action log, evaluation suite |
+| Worry about an always-on mic | People won't use it | Push-to-talk default, wake word on the device, visible mic state, hard mute |
+| Battery drain from the wake word | Shorter battery life | Wake word only when plugged in, unless the user turns it on |
+| API keys leaked to GitHub | Misuse of keys | Keys only in Credential Manager; gitleaks in pre-commit and CI |
+| Exams and limited team time | Delays | Fixed MVP scope, small two-week milestones |
+| Big companies ship similar features | Less reason to use Scout | Focus on Hinglish, local-first privacy, open plugins and zero cost |
+
+## 14. Reference laptop
+
+Core i5, 8 GB RAM, no GPU. All latency targets and benchmarks are measured on it.
+
+## Open questions
+
+- "Task success" is not defined precisely: is a command successful only when the expected tool calls match exactly, or does an equivalent tool sequence count?
+- The evaluation suite has 100 commands but M1's gate refers to "the first 50 test commands" — which 50, and chosen how?
+- Recorded AI responses need refreshing when a provider or prompt changes; no policy covers when recordings are regenerated or how drift is detected.
+- "Sessions without a crash, 99% or more" — no crash reporting mechanism is specified, and no telemetry leaves the device, so the measurement path is unclear.
+- Performance benchmarks are "tracked per release" with no stated storage or regression threshold that fails CI.
+- The feature-flag file is signed, but the signing key, its rotation, and the client's trust anchor are not specified.
+- No stated minimum supported version policy beyond the field existing in the flag file.
+- Nightly evaluation against the real provider needs a key in CI; the spec does not say whose key or how it is scoped and budgeted.
+- Dependency vulnerability scanning has no stated severity threshold that blocks a merge.
