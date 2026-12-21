@@ -1,0 +1,88 @@
+# Scout
+
+A voice-first desktop assistant for Windows. It turns spoken English or Hinglish
+into real actions on your laptop, and keeps all personal data on that laptop
+only.
+
+> **Status: pre-alpha.** There is no release yet. The repository currently holds
+> the specification set; implementation starts at Phase 0 in
+> [`docs/specs/tasks.md`](docs/specs/tasks.md).
+
+## What it does
+
+Hold a hotkey (or say the wake word), speak, and Scout acts: opens apps and
+sites, controls volume and brightness, types dictation into the focused window,
+explains an error from your clipboard, drafts an email for you to send, sets
+reminders, and remembers the things you tell it to remember.
+
+Three principles shape every part of it:
+
+- **Local-first.** One encrypted SQLite file in your own Windows profile. No
+  Scout server, no account, no sync. Only the text a request needs leaves the
+  device, and only to the AI provider you picked.
+- **The Guard decides, not the model.** The LLM proposes actions; a permission
+  layer in code checks every one against a risk tier before it runs. Nothing
+  destructive happens without an explicit confirmation, and every action is
+  logged.
+- **Bring your own key.** Gemini, Groq, Claude or OpenAI with your own API key —
+  or fully offline through Ollama.
+
+## Documentation
+
+| Document | What's in it |
+| --- | --- |
+| [`docs/design/scout-design-spec.md`](docs/design/scout-design-spec.md) | **The source of truth.** Product and technical design in full. |
+| [`AGENTS.md`](AGENTS.md) | How to work in this repo: commands, workflow, standards, security and git rules. |
+| [`docs/specs/00-product.md`](docs/specs/00-product.md) | Goals, scope, users, personality, roadmap. |
+| [`docs/specs/01-features.md`](docs/specs/01-features.md) | F1–F24 with release, priority and risk tier. |
+| [`docs/specs/02-architecture.md`](docs/specs/02-architecture.md) | Processes, core modules, plugin system, tech stack, repo layout. |
+| [`docs/specs/03-command-pipeline.md`](docs/specs/03-command-pipeline.md) | The three routes, the twelve stages, agent-loop limits, latency budget. |
+| [`docs/specs/04-security-privacy.md`](docs/specs/04-security-privacy.md) | Risk tiers, the Guard, OWASP LLM threat mapping, privacy commitments. |
+| [`docs/specs/05-ipc-protocol.md`](docs/specs/05-ipc-protocol.md) | Every core-to-UI message, with schemas and the handshake. |
+| [`docs/specs/06-data-model.md`](docs/specs/06-data-model.md) | Storage locations, retention, the SQLite schema, migrations. |
+| [`docs/specs/07-quality.md`](docs/specs/07-quality.md) | Test layers, the evaluation and safety suites, metrics, release pipeline. |
+| [`docs/specs/tasks.md`](docs/specs/tasks.md) | Phases 0–3, every task with an ID, feature ID and owner. |
+| [`docs/adr/`](docs/adr/) | Six architecture decision records. |
+
+Each derived spec ends with an **Open questions** list — things the design spec
+does not settle. Answer them there before building against them.
+
+## Architecture in one paragraph
+
+Two local processes per Windows user: a **Python core** that does all the work
+(audio, speech, router, brain, Guard, plugins, memory, scheduler, store) and a
+**Tauri + React shell** for the orb, tray and panels. They talk over a WebSocket
+bound to `127.0.0.1` on a random port, authenticated with a per-launch token.
+Every skill — including the built-in ones — is a plugin folder with a manifest
+declaring its tools, their risk tiers and the permissions it needs. See
+[ADR 0001](docs/adr/0001-python-core-tauri-shell.md).
+
+## Getting started
+
+Nothing to install yet. Once Phase 0 lands, the commands in
+[`AGENTS.md`](AGENTS.md#commands) cover setup, lint, typecheck, test, eval and
+run.
+
+Targets for v1: setup in under 10 minutes, simple commands in about 1.2 s, and a
+signed installer that works on an 8 GB laptop with no GPU.
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first, then [`AGENTS.md`](AGENTS.md).
+Work happens on a branch per task, and `main` takes changes only through a
+reviewed pull request.
+
+## Security
+
+Please do not open a public issue for a vulnerability. See
+[`SECURITY.md`](SECURITY.md).
+
+## Privacy
+
+Scout holds no user data, because none ever reaches a Scout server. A plain
+privacy notice ships with the public release, in the spirit of India's DPDP Act,
+2023.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE).

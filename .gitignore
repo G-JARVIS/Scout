@@ -1,0 +1,82 @@
+# Python / core
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# uv.lock IS committed — it pins dependencies with hashes (OWASP LLM03).
+# Do not add it here.
+
+# Node / desktop shell
+node_modules/
+desktop/dist/
+desktop/.vite/
+*.tsbuildinfo
+npm-debug.log*
+.eslintcache
+
+# Tauri / Rust
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# Website
+website/dist/
+website/.astro/
+
+# Secrets — keys live in Windows Credential Manager, never in the repo
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+secrets.toml
+credentials.json
+
+# User data — never commit a profile, not even a test one
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+scout.db*
+
+# Models — downloaded on first run from pinned URLs, checked by SHA-256
+models/
+*.onnx
+*.bin
+*.gguf
+*.pt
+*.tflite
+
+# Local run artefacts
+logs/
+cache/
+*.log
+screenshots/
+
+# Audio: recordings are never stored. Test clips under tests/ are the one
+# exception and are added with an explicit `git add -f`.
+*.wav
+*.mp3
+*.flac
+
+# Benchmarks and local reports
+benchmarks/results/
+.eval-cache/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
