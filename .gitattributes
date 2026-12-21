@@ -1,0 +1,23 @@
+# Normalise line endings: LF in the repository, native in the working copy.
+# Without this, Windows checkouts commit CRLF and every diff looks rewritten.
+* text=auto eol=lf
+
+# Windows-only scripts must keep CRLF to run correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Lock files are generated: keep them out of diffs and language stats.
+uv.lock linguist-generated=true
+package-lock.json linguist-generated=true
+
+# Binary assets Git must not touch.
+*.png binary
+*.ico binary
+*.jpg binary
+*.wav binary
+*.onnx binary
+*.gguf binary
+*.pt binary
+*.exe binary
+*.dll binary
