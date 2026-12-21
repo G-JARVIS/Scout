@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+/* The shell is a chromeless overlay in later phases, so nothing here assumes a
+   page background. Panels bring their own. */
+html,
+body,
+#root {
+  height: 100%;
+}

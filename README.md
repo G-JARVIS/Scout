@@ -59,9 +59,49 @@ declaring its tools, their risk tiers and the permissions it needs. See
 
 ## Getting started
 
-Nothing to install yet. Once Phase 0 lands, the commands in
-[`AGENTS.md`](AGENTS.md#commands) cover setup, lint, typecheck, test, eval and
-run.
+You need [uv](https://docs.astral.sh/uv/) and Node 22 with pnpm. The Rust
+toolchain is needed only to build the shell itself, not to lint, typecheck or
+test.
+
+```powershell
+winget install --id=astral-sh.uv
+winget install --id=OpenJS.NodeJS.LTS
+corepack enable pnpm
+```
+
+Then, from the repository root:
+
+```powershell
+git clone https://github.com/G-JARVIS/Scout.git
+cd Scout
+.\scripts\dev-setup.ps1
+```
+
+That installs both projects from their committed lock files. Check everything
+works:
+
+```powershell
+uv run --project core ruff check . ; pnpm --dir desktop lint
+uv run --project core mypy ; pnpm --dir desktop typecheck
+uv run --project core pytest ; pnpm --dir desktop test
+```
+
+Run the core on its own — it starts, logs one health line and exits:
+
+```powershell
+uv run --project core python -m scout
+```
+
+Run the shell, which needs Rust from [rustup](https://rustup.rs) and the
+Microsoft C++ Build Tools:
+
+```powershell
+pnpm --dir desktop tauri dev
+```
+
+Clone into a short path such as `C:\dev\Scout`. Deep folders push Python and
+Node past the Windows 260-character path limit, and the toolchain fails in
+confusing ways when they do.
 
 Targets for v1: setup in under 10 minutes, simple commands in about 1.2 s, and a
 signed installer that works on an 8 GB laptop with no GPU.
