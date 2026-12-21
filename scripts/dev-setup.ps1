@@ -51,6 +51,11 @@ if (-not $SkipCore) {
             uv sync --project core --frozen
             if ($LASTEXITCODE -ne 0) { throw "uv sync failed with exit code $LASTEXITCODE" }
             Write-Ok "core dependencies installed from core/uv.lock"
+
+            # Installs both stages: pre-commit (fast) and pre-push (slow).
+            uv run --project core pre-commit install
+            if ($LASTEXITCODE -ne 0) { throw "pre-commit install failed with exit code $LASTEXITCODE" }
+            Write-Ok "git hooks installed"
         }
         finally {
             Pop-Location

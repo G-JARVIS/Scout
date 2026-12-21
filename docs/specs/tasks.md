@@ -26,7 +26,7 @@ means infrastructure with no feature ID of its own.
 | --- | --- | --- | --- | --- |
 | T0.1 | Create the monorepo layout from `02-architecture.md` §5 | INF | All | Done |
 | T0.2 | Python core project: `uv`, `pyproject.toml`, `uv.lock`, Python 3.12, `scout` package in a src layout | INF | VC | Done |
-| T0.3 | ruff and `mypy --strict` config, pre-commit hooks, gitleaks | INF | BD | In progress |
+| T0.3 | ruff and `mypy --strict` config, pre-commit hooks, gitleaks | INF | BD | Done |
 | T0.4 | Tauri 2 + React + TypeScript + Vite + Tailwind skeleton, ESLint, Vitest | INF | IP | Done |
 | T0.5 | `ci.yml`: lint, typecheck, unit, integration, eval, dependency scan, secret scan | INF | BD | In progress |
 | T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Not started |

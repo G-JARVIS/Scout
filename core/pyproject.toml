@@ -18,6 +18,7 @@ scout-core = "scout.main:run"
 [dependency-groups]
 dev = [
     "mypy>=1.13",
+    "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",

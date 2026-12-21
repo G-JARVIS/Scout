@@ -48,7 +48,7 @@ scripts/         dev setup, model download, release helpers
 One command each, run from the repository root:
 
 ```powershell
-# setup       installs core and desktop from the lock files
+# setup       lock files, both projects, and the git hooks
 .\scripts\dev-setup.ps1
 
 # lint
@@ -70,8 +70,9 @@ pnpm --dir desktop tauri dev            # shell plus core sidecar; needs Rust
 
 Tool settings live in the root `pyproject.toml` so that `plugins/` and `tests/`
 are checked by the same rules as `core/`; `core/pyproject.toml` holds the
-package and its dependencies. `ruff format --check .` runs in CI, so format
-before pushing. Only `tauri dev` and installer builds need the Rust toolchain.
+package and its dependencies. Hooks run ruff, the hygiene checks and gitleaks
+on commit, and mypy, pytest and the desktop checks on push; CI re-runs all of
+it. Only `tauri dev` and installer builds need the Rust toolchain.
 
 ## Task workflow
 

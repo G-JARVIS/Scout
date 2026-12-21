@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "run-checks": "pnpm run lint && pnpm run typecheck && pnpm run test",
     "tauri": "tauri"
   },
   "pnpm": {

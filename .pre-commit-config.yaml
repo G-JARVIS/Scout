@@ -1,0 +1,72 @@
+# Fast checks run before every commit; the slow ones before a push, so a
+# commit stays quick but nothing reaches the remote unchecked.
+#
+#   .\scripts\dev-setup.ps1          installs both hook stages
+#   uv run --project core pre-commit run --all-files
+#
+# CI re-runs everything regardless: hooks are a convenience, never the gate.
+
+default_install_hook_types: [pre-commit, pre-push]
+exclude: '^(core/uv\.lock|desktop/pnpm-lock\.yaml)$'
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # Two trailing spaces are a hard line break in Markdown.
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-added-large-files
+        # Models are downloaded at runtime, never committed.
+        args: [--maxkb=512]
+      - id: detect-private-key
+      - id: forbid-submodules
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Secret scanning. CI runs gitleaks over the full history as well; this hook
+  # catches a key before it ever reaches a commit, which is the only point at
+  # which the fix is cheap.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy --strict
+        entry: uv run --project core mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: pytest
+        name: pytest (unit and integration)
+        entry: uv run --project core pytest -q
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: desktop-checks
+        name: eslint, tsc and vitest
+        entry: pnpm --dir desktop run-checks
+        language: system
+        files: ^desktop/
+        pass_filenames: false
+        stages: [pre-push]
