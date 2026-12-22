@@ -1,0 +1,36 @@
+"""The core entry point starts, reports health and exits cleanly (T0.2)."""
+
+from __future__ import annotations
+
+import structlog
+
+from scout import __version__
+from scout.main import main, run
+
+
+async def test_main_exits_cleanly() -> None:
+    assert await main() == 0
+
+
+def test_run_exits_cleanly() -> None:
+    assert run() == 0
+
+
+async def test_health_line_is_logged_once() -> None:
+    with structlog.testing.capture_logs() as entries:
+        await main()
+
+    assert [entry["event"] for entry in entries] == ["core.health"]
+    health = entries[0]
+    assert health["status"] == "ok"
+    assert health["version"] == __version__
+
+
+async def test_health_line_carries_no_secret_keys() -> None:
+    """INFO must never carry secrets; see docs/specs/04-security-privacy.md."""
+    forbidden = {"token", "api_key", "key", "secret", "transcript", "password"}
+
+    with structlog.testing.capture_logs() as entries:
+        await main()
+
+    assert forbidden.isdisjoint(entries[0].keys())

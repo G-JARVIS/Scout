@@ -50,19 +50,20 @@ credentials.json
 *.sqlite3
 scout.db*
 
-# Models — downloaded on first run from pinned URLs, checked by SHA-256
-models/
+# Models — downloaded on first run from pinned URLs, checked by SHA-256.
+# Anchored, so a Python package named models/ is still tracked.
+/models/
 *.onnx
 *.bin
 *.gguf
 *.pt
 *.tflite
 
-# Local run artefacts
-logs/
-cache/
+# Local run artefacts — anchored, so packages of the same name stay tracked
+/logs/
+/cache/
+/screenshots/
 *.log
-screenshots/
 
 # Audio: recordings are never stored. Test clips under tests/ are the one
 # exception and are added with an explicit `git add -f`.
@@ -80,3 +81,8 @@ benchmarks/results/
 *.swp
 Thumbs.db
 desktop.ini
+
+# Local developer tooling and notes: personal to one machine, never shared
+.claude/
+CLAUDE.md
+CLAUDE.local.md

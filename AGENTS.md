@@ -31,10 +31,12 @@ this file.
 ## Repo layout
 
 ```
-core/scout/      ipc/ audio/ stt/ tts/ router/ brain/ guard/ plugins/
-                 memory/ scheduler/ store/ config/ sdk/  (+ main.py, bus.py)
+pyproject.toml   repository-wide ruff, mypy and pytest settings
+core/            uv project; src/scout/ holds the package, uv.lock is committed
+  src/scout/     ipc/ audio/ stt/ tts/ router/ brain/ guard/ plugins/
+                 memory/ scheduler/ store/ config/ sdk/  (+ main.py, bus.py, log.py)
 plugins/         built-in plugins, one folder each: plugin.toml + main.py + tests/
-desktop/         src/ (React) and src-tauri/ (sidecar, tray, updater)
+desktop/         src/ (React) and src-tauri/ (sidecar, tray, updater); pnpm
 tests/           unit/ integration/ eval/ safety/
 docs/            design/ specs/ adr/
 scripts/         dev setup, model download, release helpers
@@ -43,28 +45,34 @@ scripts/         dev setup, model download, release helpers
 
 ## Commands
 
+One command each, run from the repository root:
+
 ```powershell
-# setup
-uv sync --project core; npm --prefix desktop ci; uv run --project core pre-commit install
+# setup       lock files, both projects, and the git hooks
+.\scripts\dev-setup.ps1
 
 # lint
-uv run --project core ruff check core plugins tests; npm --prefix desktop run lint
+uv run --project core ruff check . ; pnpm --dir desktop lint
 
 # typecheck
-uv run --project core mypy --strict core plugins; npm --prefix desktop run typecheck
+uv run --project core mypy ; pnpm --dir desktop typecheck
 
 # test
-uv run --project core pytest tests/unit tests/integration; npm --prefix desktop test
+uv run --project core pytest ; pnpm --dir desktop test
 
-# eval  (golden commands; --live hits the real provider, CI uses recordings)
+# eval        golden commands and the safety corpus; CI uses recordings
 uv run --project core pytest tests/eval tests/safety
 
 # run
-npm --prefix desktop run tauri dev     # shell + core sidecar
-uv run --project core python -m scout  # core alone
+uv run --project core python -m scout   # core alone
+pnpm --dir desktop tauri dev            # shell plus core sidecar; needs Rust
 ```
 
-Run every command from the repo root.
+Tool settings live in the root `pyproject.toml` so that `plugins/` and `tests/`
+are checked by the same rules as `core/`; `core/pyproject.toml` holds the
+package and its dependencies. Hooks run ruff, the hygiene checks and gitleaks
+on commit, and mypy, pytest and the desktop checks on push; CI re-runs all of
+it. Only `tauri dev` and installer builds need the Rust toolchain.
 
 ## Task workflow
 

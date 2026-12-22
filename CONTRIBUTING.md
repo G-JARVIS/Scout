@@ -33,11 +33,16 @@ content. Then make them pass.
 Run everything before you push:
 
 ```powershell
-uv run --project core ruff check core plugins tests
-uv run --project core mypy --strict core plugins
-uv run --project core pytest tests/unit tests/integration tests/eval tests/safety
-npm --prefix desktop run lint; npm --prefix desktop run typecheck; npm --prefix desktop test
+uv run --project core ruff check . ; uv run --project core ruff format --check .
+uv run --project core mypy
+uv run --project core pytest ; uv run --project core pytest tests/eval tests/safety
+pnpm --dir desktop lint ; pnpm --dir desktop typecheck ; pnpm --dir desktop test
 ```
+
+First time on a machine: `.\scripts\dev-setup.ps1`. It also installs the git
+hooks — ruff, the hygiene checks and gitleaks on commit; mypy, pytest and the
+desktop checks on push. Never use `--no-verify`: if a hook is wrong, fix the
+hook.
 
 ## Branches and reviews
 

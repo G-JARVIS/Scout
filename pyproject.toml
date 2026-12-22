@@ -1,0 +1,108 @@
+# Repository-wide Python tool configuration.
+#
+# This file deliberately declares no [project]: the installable package and its
+# pinned dependencies live in core/pyproject.toml. Keeping ruff, mypy and pytest
+# here means plugins/ and tests/ are held to the same rules as core/, which the
+# tools would otherwise not find.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["core/src", "plugins", "tests"]
+extend-exclude = ["desktop", "website", ".venv"]
+
+[tool.ruff.lint]
+select = [
+    "F",     # pyflakes
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "I",     # import sorting
+    "N",     # pep8 naming
+    "UP",    # pyupgrade
+    "ANN",   # missing annotations - AGENTS.md requires full typing
+    "ASYNC", # async correctness - the core is async-first
+    "S",     # flake8-bandit security rules
+    "BLE",   # no blind except
+    "B",     # bugbear
+    "A",     # builtin shadowing
+    "C4",    # comprehensions
+    "DTZ",   # naive datetimes - all times are ISO 8601 UTC
+    "T20",   # no print()/pprint - everything goes through structlog
+    "PT",    # pytest style
+    "RET",   # return simplification
+    "SIM",   # simplification
+    "ARG",   # unused arguments
+    "PTH",   # pathlib over os.path
+    "ERA",   # commented-out code
+    "PL",    # pylint
+    "TRY",   # exception antipatterns
+    "RUF",   # ruff-specific
+]
+ignore = [
+    "TRY003", # long messages outside the exception class are fine here
+    "PLR0913", # argument count is judged in review, not by a counter
+]
+
+[tool.ruff.lint.flake8-bandit]
+# Plugin manifests and the IPC protocol are parsed, never executed.
+check-typed-exception = true
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, use magic numbers and build fixtures; none of that is a smell.
+"tests/**/*.py" = ["S101", "PLR2004", "ANN401", "ARG001", "ARG002"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+# Code samples in docs/ reproduce the design spec verbatim. The formatter must
+# not rewrite them, or the source of truth drifts to satisfy a linter.
+exclude = ["*.md"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# plugins/ joins this list with the first built-in plugin (T1.21); mypy errors
+# on a directory that holds no Python files.
+files = ["core/src", "tests"]
+mypy_path = "core/src"
+namespace_packages = true
+explicit_package_bases = true
+warn_unreachable = true
+warn_unused_configs = true
+disallow_any_unimported = true
+disallow_any_generics = true
+no_implicit_reexport = true
+# An ignore without a reason code is a silent hole; forbid it.
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[[tool.mypy.overrides]]
+module = ["structlog.*"]
+ignore_missing_imports = false
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests/unit", "tests/integration"]
+pythonpath = ["core/src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+]
+markers = [
+    "eval: golden command from the evaluation suite",
+    "safety: prompt-injection case from the safety suite",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["core/src/scout", "plugins"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
