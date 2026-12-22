@@ -47,10 +47,15 @@ why no tier above T1 may be authorised by voice alone.
    flight, and the laptop is plugged in — or the user has asked for it on
    battery (`settings.wake_word_on_battery`). The first rule that fails is the
    one reported, so the tray can say why it is quiet.
-5. Hard mute (`mic.mute`) releases the microphone device and stops the wake-word
+5. `settings.wake_word` carries the choice in one of three forms: `off`,
+   `bundled`, or `custom:<file>.onnx` naming a model in Scout's models folder.
+   A custom model is read from that folder only, never from a path the settings
+   file points at. A change takes effect while Scout is running: turning the
+   wake word off closes the device, and turning it on opens it again.
+6. Hard mute (`mic.mute`) releases the microphone device and stops the wake-word
    listener. Nothing re-opens it until mute is lifted: a muted Scout is mute in
    the operating system's eyes too, not only in its own.
-6. If the microphone cannot be opened, the core answers with
+7. If the microphone cannot be opened, the core answers with
    `error` / `mic_unavailable`, `retryable: true`, and the orb returns to idle.
 
 ## 5. Interfaces
@@ -160,8 +165,13 @@ precedes a command. The trigger is recorded; the assertion is on the route.
 - **The bundled phrase.** The design spec names a custom "Hey Scout" model, which
   has to be trained before it exists (T1.33). Until then the bundled choice is
   openWakeWord's pretrained "Hey Jarvis", which the spec already names as a
-  fallback a user can pick. Scout does not claim to answer to "Hey Scout" before
+  fallback a user can pick, and `settings.wake_word` defaults to `bundled`
+  rather than to a phrase. Scout does not claim to answer to "Hey Scout" before
   that model is trained and pinned.
+- **Applying a changed phrase.** The gate and the device follow a settings
+  change immediately; swapping to a *different* model needs a detector built
+  from the new setting, which the request pipeline will pass in once it exists.
+  Until then a changed phrase takes effect on the next start.
 - No second hotkey is specified for dictation (F5). The command box uses
   `Ctrl+Space` (F3), so dictation currently needs a spoken route.
 - Whether a failed hotkey registration (another application owns the

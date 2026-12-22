@@ -74,19 +74,17 @@ def test_a_missing_file_gives_the_defaults(tmp_path: Path) -> None:
     settings = load_settings(tmp_path / "config.toml")
 
     assert settings == Settings()
-    assert settings.wake_word == "hey scout"
+    assert settings.wake_word == "bundled"
     assert settings.max_steps == 8
 
 
 def test_settings_are_read_from_the_file(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
-    config.write_text(
-        'wake_word = "hey jarvis"\nlanguage = "hi"\ntheme = "dark"\n', encoding="utf-8"
-    )
+    config.write_text('wake_word = "off"\nlanguage = "hi"\ntheme = "dark"\n', encoding="utf-8")
 
     settings = load_settings(config)
 
-    assert settings.wake_word == "hey jarvis"
+    assert settings.wake_word == "off"
     assert settings.language == "hi"
     assert settings.theme == "dark"
 
