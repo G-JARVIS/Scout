@@ -6,7 +6,7 @@
 #
 # CI re-runs everything regardless: hooks are a convenience, never the gate.
 
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 exclude: '^(core/uv\.lock|desktop/pnpm-lock\.yaml)$'
 
 repos:
@@ -51,6 +51,24 @@ repos:
 
   - repo: local
     hooks:
+      # Conventional Commits, no co-author trailer, no blocked word. Runs
+      # before the commit exists, so the fix is to edit the message rather than
+      # rewrite history.
+      - id: commit-message
+        name: commit message
+        entry: uv run --project core python scripts/check_commit_message.py
+        language: system
+        stages: [commit-msg]
+
+      # A file name is in the tree, the history and every clone, so this is
+      # cheaper to catch here than anywhere later.
+      - id: file-names
+        name: blocked words in file names
+        entry: uv run --project core python scripts/check_paths.py
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: mypy
         name: mypy --strict
         entry: uv run --project core mypy

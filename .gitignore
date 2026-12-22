@@ -82,6 +82,12 @@ benchmarks/results/
 Thumbs.db
 desktop.ini
 
+# The blocked-word list. Deliberately not committed: writing it down would put
+# the words it exists to keep out into the history it protects. CI reads the
+# BLOCKED_WORDS repository variable instead; scripts/dev-setup.ps1 writes this
+# file from that variable.
+.git-blocked-words
+
 # Local developer tooling and notes: personal to one machine, never shared
 .claude/
 CLAUDE.md

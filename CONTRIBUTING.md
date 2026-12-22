@@ -40,9 +40,15 @@ pnpm --dir desktop lint ; pnpm --dir desktop typecheck ; pnpm --dir desktop test
 ```
 
 First time on a machine: `.\scripts\dev-setup.ps1`. It also installs the git
-hooks — ruff, the hygiene checks and gitleaks on commit; mypy, pytest and the
-desktop checks on push. Never use `--no-verify`: if a hook is wrong, fix the
-hook.
+hooks — ruff, the hygiene checks, gitleaks and a file-name check on commit; the
+commit message on `commit-msg`; mypy, pytest and the desktop checks on push.
+Never use `--no-verify`: if a hook is wrong, fix the hook.
+
+The message hook rejects anything that is not a Conventional Commit, any
+`Co-authored-by` trailer, and any blocked word. That word list is deliberately
+not in the repository — it lives in the `BLOCKED_WORDS` repository variable, and
+`dev-setup.ps1` writes it to `.git-blocked-words`, which git ignores. Without
+it the checks warn and skip rather than block you.
 
 ## Branches and reviews
 
