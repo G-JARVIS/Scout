@@ -32,7 +32,7 @@ means infrastructure with no feature ID of its own.
 | T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Done |
 | T0.7 | `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` (MIT) and `.gitignore` | INF | All | Done |
 | T0.8 | Each member obtains a provider key and stores it in Credential Manager | INF | All | Not started |
-| T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Not started |
+| T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Harness done; reference laptop pending (T0.8)  |
 | T0.10 | Event bus with typed events and an async publish/subscribe API | INF | VC | Done |
 | T0.11 | Config module: `config.toml` loader plus `keyring` secret access | INF | BD | Done |
 | T0.12 | Store module: SQLCipher open, migration runner, backup-before-migrate, migration `0001` with the full schema | INF | BD | Done |

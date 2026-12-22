@@ -170,7 +170,14 @@ Core i5, 8 GB RAM, no GPU. All latency targets and benchmarks are measured on it
 - The evaluation suite has 100 commands but M1's gate refers to "the first 50 test commands" — which 50, and chosen how?
 - Recorded AI responses need refreshing when a provider or prompt changes; no policy covers when recordings are regenerated or how drift is detected.
 - "Sessions without a crash, 99% or more" — no crash reporting mechanism is specified, and no telemetry leaves the device, so the measurement path is unclear.
-- Performance benchmarks are "tracked per release" with no stated storage or regression threshold that fails CI.
+- ~~Performance benchmarks are "tracked per release" with no stated storage or
+  regression threshold that fails CI.~~ **Partly decided (T0.9).** Reports are
+  written to `benchmarks/<name>.json` and committed, so two releases can be
+  compared without a server, and `scripts/bench_latency.py --check` fails when a
+  measured stage is over its budget ceiling. What is still open: a
+  release-to-release regression threshold, which needs a baseline measured on
+  the reference laptop. No figure from a developer's desktop should stand in for
+  one.
 - The feature-flag file is signed, but the signing key, its rotation, and the client's trust anchor are not specified.
 - No stated minimum supported version policy beyond the field existing in the flag file.
 - Nightly evaluation against the real provider needs a key in CI; the spec does not say whose key or how it is scoped and budgeted.
