@@ -49,7 +49,7 @@ means infrastructure with no feature ID of its own.
 | --- | --- | --- | --- | --- |
 | T1.1 | Push-to-talk hotkey using the standard Windows hotkey API, not a low-level hook | F1 | VC | Done |
 | T1.2 | Microphone capture with Silero VAD: 0.8 s silence stop, 30 s hard limit | F1, F2 | VC | Done |
-| T1.3 | openWakeWord integration; on only when plugged in by default | F1 | VC | Code done; the pipeline is unverified until the models are pinned |
+| T1.3 | openWakeWord integration; on only when plugged in by default | F1 | VC | Done |
 | T1.4 | Wake-word setting: bundled model, custom model, or off (`settings.wake_word`) | F1 | VC | Not started |
 | T1.5 | faster-whisper adapter, int8, base or small model | F2 | VC | Not started |
 | T1.6 | Speech-to-text adapter interface plus the opt-in Groq Whisper cloud implementation | F2 | VC | Not started |

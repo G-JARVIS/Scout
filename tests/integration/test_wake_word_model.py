@@ -30,12 +30,15 @@ from scout.audio.wake_word import (
     EMBEDDING_WINDOW,
     FEATURE_MODELS,
     MEL_BINS,
+    MEL_STEP,
     MEL_WINDOW,
     OpenWakeWord,
     WakeWordError,
     model_dir,
 )
 
+CHUNK_MS = CHUNK_SAMPLES / FORMAT.sample_rate * 1000
+CHUNK_MS = CHUNK_SAMPLES / FORMAT.sample_rate * 1000
 CLIP = "hey_mycroft_test.wav"
 CLIP_MODEL = "hey_mycroft_v0.1.onnx"
 
@@ -84,14 +87,36 @@ def test_silence_is_not_the_wake_word(detector: OpenWakeWord) -> None:
         assert not detector.is_wake_word(FORMAT.silence())
 
 
-def test_the_first_score_needs_about_a_second_and_a_half(detector: OpenWakeWord) -> None:
-    """The window is 16 embeddings of 80 ms each, after a 760 ms mel window."""
+def test_the_detector_scores_from_the_first_chunk(detector: OpenWakeWord) -> None:
+    """A primed pipeline is listening at once, not after 1.4 s of deafness.
+
+    The decision window is about 1.4 s. If the buffers started empty, the wake
+    word would ignore everything said in the first second and a half after it
+    armed, and a phrase shorter than the window would never be scored at all —
+    which is exactly how the first version of this failed.
+    """
     audio_ms = 0.0
     while detector.score(FORMAT.silence()) is None:
         audio_ms += FORMAT.frame_ms
-        assert audio_ms < 4000, "no score after four seconds of audio"
+        assert audio_ms < 200, f"no score after {audio_ms} ms; the pipeline is not primed"
 
-    assert 1000 <= audio_ms <= 2500, f"the first score needed {audio_ms} ms"
+    assert audio_ms <= CHUNK_MS, f"the first score needed {audio_ms} ms of audio"
+
+
+def test_a_chunk_yields_a_full_step_of_mel_frames(detector: OpenWakeWord) -> None:
+    """The overlap rule, which is the one that breaks everything if it is wrong.
+
+    1280 samples alone give the mel stage enough for five frames; with 480
+    samples of the previous chunk in front they give eight. Five would mean a
+    pipeline that needs half as much audio again before it can score, and a
+    phrase shorter than that would never be heard.
+    """
+    before = len(detector._mel_frames)
+    detector._consume_chunk(bytes(CHUNK_SAMPLES * 2))
+    # One embedding is taken while the chunk is consumed, which drops MEL_STEP.
+    produced = len(detector._mel_frames) - before + MEL_STEP
+
+    assert produced == MEL_STEP, f"a chunk produced {produced} mel frames, not {MEL_STEP}"
 
 
 def test_the_buffers_stay_bounded(detector: OpenWakeWord) -> None:
@@ -113,15 +138,23 @@ def test_a_mel_frame_has_the_width_the_embedding_model_expects(
     assert detector._mel_frames[0].shape == (MEL_BINS,)
 
 
-def test_reset_clears_everything(detector: OpenWakeWord) -> None:
-    for _ in range(200):
-        detector.score(FORMAT.silence())
+def test_reset_leaves_a_primed_pipeline_and_no_stale_audio(detector: OpenWakeWord) -> None:
+    """Reset forgets what was heard, but leaves the detector ready to hear."""
+    loud = b"\x20\x4e" * FORMAT.frame_samples
+    for _ in range(50):
+        detector.score(loud)
 
     detector.reset()
 
-    assert not detector._pending
-    assert not detector._mel_frames
-    assert not detector._embeddings
+    assert not detector._pending, "audio from before the reset is still queued"
+    assert len(detector._embeddings) == EMBEDDING_WINDOW, "the pipeline is not primed"
+    # A score arrives per 80 ms chunk, not per 32 ms frame, so give it three.
+    scores = [detector.score(FORMAT.silence()) for _ in range(3)]
+
+    assert any(score is not None for score in scores), "cannot score after a reset"
+    assert not any(detector.is_wake_word(FORMAT.silence()) for _ in range(3)), (
+        "silence after a reset scored above the threshold"
+    )
 
 
 def test_a_missing_model_says_how_to_get_it() -> None:
@@ -167,3 +200,22 @@ def test_the_bundled_model_does_not_fire_on_another_phrase() -> None:
     ]
 
     assert max(scores) < 0.5, f"fired on the wrong phrase; score {max(scores):.3f}"
+
+
+@pytest.mark.skipif(not clip_installed, reason="the recording is not installed")
+def test_a_score_of_exactly_zero_is_reported() -> None:
+    """Zero is an answer, not a missing one.
+
+    Most chunks of this recording score exactly 0.0 under the matching model.
+    Reported as None, they would tell the listener the pipeline was still
+    filling up, and a `score or previous` shortcut did exactly that.
+    """
+    detector = OpenWakeWord(CLIP_MODEL)
+    scores = [
+        score
+        for frame in frames_of(read_clip(model_dir() / CLIP))
+        if (score := detector.score(frame)) is not None
+    ]
+
+    assert any(score == 0.0 for score in scores), "no zero scores survived"
+    assert max(scores) >= 0.5, "the phrase is in this recording and should still be heard"

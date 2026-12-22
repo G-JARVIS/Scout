@@ -81,6 +81,29 @@ recording of the phrase. That test is what stands between a wrong constant and a
 wake word that silently never works; it is skipped where the models are not
 installed, which includes CI.
 
+It earned its place immediately. The first version of this pipeline passed every
+unit test and heard nothing at all, for two reasons the recording exposed at
+once:
+
+- **A chunk needs the previous chunk's tail.** 1280 samples alone give the mel
+  stage enough for five frames; with 480 samples of overlap in front they give
+  eight. Without the overlap the pipeline needed 3.2 s of audio before it could
+  score anything.
+- **The buffers must start primed, not empty.** The decision window is about
+  1.4 s, so an empty pipeline is deaf for its first second and a half, and a
+  phrase shorter than the window is never scored at all. Filling the buffers
+  with silence on reset — what openWakeWord's zero-filled buffers amount to —
+  fixes both, and costs about ten milliseconds once.
+
+A third bug surfaced in the measurements rather than the tests: a score of
+exactly 0.0 was being discarded by an `or`, so the detector reported "still
+filling up" when it meant "nothing heard". The recording produces eight such
+scores, and a test now asserts they survive.
+
+With all three fixed, the matching model scores **1.000** on the recording and
+the other model scores **0.000** on the same audio, at 1.3 ms per 32 ms frame on
+one core.
+
 ## Alternatives considered
 
 - **The `openwakeword` package.** Less code and the maintainer's own buffering,

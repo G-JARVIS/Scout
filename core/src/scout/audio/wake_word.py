@@ -68,6 +68,18 @@ MEL_WINDOW: Final = 76
 MEL_STEP: Final = 8
 """Mel frames one 80 ms chunk produces, and so the embedding hop."""
 
+MEL_HOP_SAMPLES: Final = 160
+"""10 ms: the mel stage's hop, and the reason for the overlap below."""
+
+MEL_CONTEXT_SAMPLES: Final = MEL_HOP_SAMPLES * 3
+"""Samples of the previous chunk fed in again with the next one.
+
+Measured, not guessed: 1280 samples alone give the mel stage enough for five
+frames, and 1280 with these 480 in front give eight. Without the overlap a chunk
+loses three frames, the pipeline needs half as much audio again before it can
+score, and a phrase shorter than that is never heard at all.
+"""
+
 MEL_BINS: Final = 32
 EMBEDDING_FEATURES: Final = 96
 EMBEDDING_WINDOW: Final = 16
@@ -149,8 +161,10 @@ class OpenWakeWord:
         self._name = wake_path.stem
 
         self._pending = bytearray()
+        self._context = b""
         self._mel_frames: deque[npt.NDArray[np.float32]] = deque(maxlen=MEL_WINDOW + MEL_STEP)
         self._embeddings: deque[npt.NDArray[np.float32]] = deque(maxlen=EMBEDDING_WINDOW)
+        self.reset()
 
         log.debug("wake_word.loaded", model=wake_path.name, threshold=threshold)
 
@@ -181,14 +195,31 @@ class OpenWakeWord:
         return self._name
 
     def reset(self) -> None:
-        """Forget everything heard so far.
+        """Forget everything heard so far and start from primed silence.
 
         Called when the listener disarms, so a phrase half-heard before a mute
         cannot complete itself after the mute is lifted.
+
+        Priming matters as much as clearing. The decision window is about 1.4 s
+        of audio; an empty pipeline cannot score until it has that much, so the
+        first second and a half after arming would be deaf, and a clip shorter
+        than the window would never be scored at all. Filling the buffers with
+        silence — which is what openWakeWord's zero-filled buffers amount to —
+        means the detector is listening from the first frame. It costs about ten
+        milliseconds, once.
         """
         self._pending.clear()
         self._mel_frames.clear()
         self._embeddings.clear()
+        self._context = bytes(MEL_CONTEXT_SAMPLES * 2)
+
+        silence = bytes(CHUNK_SAMPLES * 2)
+        for _ in range(MEL_WINDOW):  # a generous cap; it fills in about 18
+            if len(self._embeddings) == EMBEDDING_WINDOW:
+                return
+            self._consume_chunk(silence)
+
+        raise WakeWordError("the pipeline did not fill: a model is not what it claims to be")
 
     def score(self, frame: bytes) -> float | None:
         """Feed one frame of audio and return the newest score.
@@ -202,7 +233,11 @@ class OpenWakeWord:
         while len(self._pending) >= CHUNK_SAMPLES * 2:
             chunk = bytes(self._pending[: CHUNK_SAMPLES * 2])
             del self._pending[: CHUNK_SAMPLES * 2]
-            newest = self._consume_chunk(chunk) or newest
+            # Not `or`: a score of exactly 0.0 is a real answer, and `or` would
+            # throw it away and report the previous chunk's instead.
+            score = self._consume_chunk(chunk)
+            if score is not None:
+                newest = score
 
         return newest
 
@@ -230,7 +265,8 @@ class OpenWakeWord:
     def _melspectrogram(self, chunk: bytes) -> npt.NDArray[np.float32]:
         # The models are trained on int16 values as floats, not on audio scaled
         # to [-1, 1]: dividing here would quietly halve every score.
-        samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)[None, :]
+        samples = np.frombuffer(self._context + chunk, dtype=np.int16).astype(np.float32)[None, :]
+        self._context = chunk[-MEL_CONTEXT_SAMPLES * 2 :]
         output = self._run(self._mel_session, samples)
         # (1, 1, frames, 32) -> (frames, 32), in the scale the next stage wants.
         return (output.squeeze(axis=(0, 1)) / _MEL_SCALE) + _MEL_OFFSET
