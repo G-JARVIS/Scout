@@ -63,6 +63,9 @@ uv run --project core pytest ; pnpm --dir desktop test
 # eval        golden commands and the safety corpus; CI uses recordings
 uv run --project core pytest tests/eval tests/safety
 
+# models      download what models.toml pins; --check verifies what is installed
+uv run --project core python scripts/fetch_models.py
+
 # run
 uv run --project core python -m scout   # core alone
 pnpm --dir desktop tauri dev            # shell plus core sidecar; needs Rust

@@ -1,0 +1,19 @@
+# Models Scout downloads at setup, with the digest each one must have.
+#
+# They are not committed: a 1.8 MB voice detector is small, a speech model is
+# not, and `.gitignore` keeps models/ out of the repository. What is committed
+# is this list, so an unverified model cannot arrive quietly.
+#
+# `sha256` is the rule, not a note. scripts/fetch_models.py refuses an entry
+# with no digest and deletes a download whose digest does not match
+# (LLM03, supply chain, in docs/specs/04-security-privacy.md). Filling one in
+# means somebody checked that file, once, deliberately.
+
+[silero_vad]
+file = "silero_vad.onnx"
+# Silero VAD v5, the ONNX build. Used by T1.2 for the 0.8 s silence rule.
+url = "https://github.com/snakers4/silero-vad/raw/v5.1.2/src/silero_vad/data/silero_vad.onnx"
+sha256 = ""  # to pin: python scripts/fetch_models.py silero_vad --pin
+bytes = 2327524
+licence = "MIT"
+why = "voice activity detection; the alternative pulls torch, which is gigabytes"

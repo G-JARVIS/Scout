@@ -212,6 +212,10 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
 
@@ -234,7 +238,12 @@ jobs:
       - name: Audit Python dependencies
         run: |
           uv export --project core --frozen --no-dev --no-emit-project --format requirements-txt > requirements.txt
-          uvx pip-audit --requirement requirements.txt --strict
+          # --python 3.12: pip-audit resolves the list again in a throwaway
+          # environment, and on any other Python it picks wheels the lock has no
+          # hashes for — which fails on the hash check rather than on a
+          # vulnerability, hiding the thing this job exists to find. The core
+          # supports one Python version; audit that one.
+          uvx --python 3.12 pip-audit --requirement requirements.txt --strict
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
