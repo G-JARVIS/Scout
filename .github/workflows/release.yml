@@ -59,18 +59,25 @@ jobs:
       - name: Read and check the version
         id: read
         shell: pwsh
+        env:
+          # Through the environment rather than interpolated into the script:
+          # an expression pasted into a run block is how a workflow becomes a
+          # script-injection target.
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
         run: |
           $ErrorActionPreference = 'Continue'
           $core = (Select-String -Path core/pyproject.toml -Pattern '^version = "(.+)"' |
             Select-Object -First 1).Matches[0].Groups[1].Value
           $shell = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
 
-          if ('${{ github.ref_type }}' -eq 'tag') {
-            $version = '${{ github.ref_name }}' -replace '^v', ''
+          if ($env:REF_TYPE -eq 'tag') {
+            $version = $env:REF_NAME -replace '^v', ''
             $dryRun = 'false'
           } else {
             $version = $core
-            $dryRun = '${{ inputs.dry_run }}'
+            $dryRun = $env:DRY_RUN_INPUT
           }
           Write-Host "version: $version (core $core, shell $shell, dry run: $dryRun)"
           if ($core -ne $version -or $shell -ne $version) {
