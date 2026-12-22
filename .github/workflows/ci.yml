@@ -207,7 +207,7 @@ jobs:
       # cargo audit needs Cargo.lock, which the build above generates. The
       # lock file is not committed yet: see T0.17.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked --version ^0.21
+        run: cargo install cargo-audit --locked --version ^0.23
 
       - name: Audit Rust dependencies
         working-directory: desktop/src-tauri
