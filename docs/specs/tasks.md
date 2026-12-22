@@ -38,7 +38,7 @@ means infrastructure with no feature ID of its own.
 | T0.12 | Store module: SQLCipher open, migration runner, backup-before-migrate, migration `0001` with the full schema | INF | BD | Not started |
 | T0.13 | Logging with the masking rules from `04-security-privacy.md` §7 | INF | BD | Not started |
 | T0.14 | IPC message models in Pydantic plus the generated TypeScript types, with a CI check that they match | INF | VC | Not started |
-| T0.15 | Branch protection on `main`: pull request required, one approving review, CI must pass, no direct pushes | INF | All | Not started |
+| T0.15 | Branch protection on `main`: pull request required, one approving review, CI must pass, no direct pushes | INF | All | Done |
 
 ## Phase 1 — v0.1 Core loop (M1, F1–F9)
 
