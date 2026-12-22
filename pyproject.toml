@@ -52,6 +52,11 @@ check-typed-exception = true
 "tests/**/*.py" = ["S101", "S105", "S106", "PLR2004", "ANN401", "ARG001", "ARG002"]
 # Stubs describe someone else's API; its shape is not ours to tighten.
 "core/stubs/**/*.pyi" = ["ANN401"]
+# A command-line script talks to the console; that is its interface.
+"scripts/**/*.py" = ["T201"]
+# A code generator dispatches on type: many branches and returns are the shape
+# of the problem, and the annotation it is handed is arbitrary by definition.
+"scripts/generate_ipc_types.py" = ["T201", "PLR0911", "PLR0912", "ANN401"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

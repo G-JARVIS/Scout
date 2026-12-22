@@ -85,6 +85,13 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      - id: ipc-types
+        name: IPC TypeScript matches the core's models
+        entry: uv run --project core python scripts/generate_ipc_types.py --check
+        language: system
+        files: '^(core/src/scout/ipc/|desktop/src/ipc/|scripts/generate_ipc_types\.py)'
+        pass_filenames: false
+
       - id: desktop-checks
         name: eslint, tsc and vitest
         entry: pnpm --dir desktop run-checks

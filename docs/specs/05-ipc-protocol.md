@@ -505,7 +505,12 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 
 ## Open questions
 
-- **Schema sharing.** The core's Pydantic models are the definition; the design spec does not say whether the TypeScript types are generated from them (JSON Schema → `ts`) or hand-written. Generated is the safer default — needs a decision and a CI check either way.
+- ~~**Schema sharing.**~~ **Decided (T0.14).** The core's Pydantic models are the
+  definition; `desktop/src/ipc/generated.ts` is generated from them by
+  `scripts/generate_ipc_types.py`, and CI runs `--check` so the two cannot
+  drift. Generated from the models directly rather than through JSON Schema: a
+  converter would turn every enum into a `$ref` chain, and a generator that
+  refuses an unknown type is better than one that emits `any`.
 - **Reconnect.** Behaviour after the shell reconnects is undefined: does the core replay missed events, or does the shell re-`query` everything? A per-session sequence number would allow replay; none is specified.
 - **Backpressure.** `transcript.partial` and `state.changed` with `level` can be high-frequency. No rate is specified for microphone level updates.
 - **Port discovery.** The stdout line is this spec's choice. An alternative is a user-only run file; the design spec picks neither.

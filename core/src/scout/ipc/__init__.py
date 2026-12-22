@@ -1,0 +1,40 @@
+"""The IPC protocol: typed messages, one envelope, validated on both sides.
+
+The models in this package are the definition of the protocol. The shell's
+TypeScript is generated from them by ``scripts/generate_ipc_types.py``, and CI
+fails when the two disagree.
+"""
+
+from __future__ import annotations
+
+from scout.ipc.messages import (
+    MESSAGES,
+    Message,
+    MessageError,
+    ToCoreMessage,
+    ToShellMessage,
+    parse_frame,
+)
+from scout.ipc.protocol import (
+    PROTOCOL_VERSION,
+    CloseCode,
+    Direction,
+    Frame,
+    Payload,
+    protocol_major,
+)
+
+__all__ = [
+    "MESSAGES",
+    "PROTOCOL_VERSION",
+    "CloseCode",
+    "Direction",
+    "Frame",
+    "Message",
+    "MessageError",
+    "Payload",
+    "ToCoreMessage",
+    "ToShellMessage",
+    "parse_frame",
+    "protocol_major",
+]
