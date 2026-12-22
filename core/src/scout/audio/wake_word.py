@@ -32,7 +32,8 @@ import numpy as np
 import numpy.typing as npt
 
 from scout.audio.format import FORMAT, AudioFormat
-from scout.config import app_paths
+from scout.config import Settings, app_paths
+from scout.config.settings import WakeWordChoice, WakeWordKind
 from scout.log import get_logger
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
@@ -40,11 +41,14 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 
 __all__ = [
     "BUNDLED_MODEL",
+    "CUSTOM_MODEL_HINT",
     "DEFAULT_THRESHOLD",
     "FEATURE_MODELS",
     "OpenWakeWord",
     "WakeWordDetector",
     "WakeWordError",
+    "detector_for",
+    "resolve_model",
 ]
 
 log = get_logger(__name__)
@@ -55,6 +59,11 @@ FEATURE_MODELS: Final = ("melspectrogram.onnx", "embedding_model.onnx")
 #: openWakeWord's pretrained "Hey Jarvis", which ships as the bundled choice
 #: until the custom "Hey Scout" model is trained (T1.33).
 BUNDLED_MODEL: Final = "hey_jarvis_v0.1.onnx"
+
+CUSTOM_MODEL_HINT: Final = (
+    "Put the model in Scout's models folder and set wake_word = "
+    '"custom:<file>.onnx" in config.toml.'
+)
 
 DEFAULT_THRESHOLD: Final = 0.5
 """openWakeWord's own default. Lower hears more and interrupts more."""
@@ -289,3 +298,44 @@ class OpenWakeWord:
         except Exception as exc:
             raise WakeWordError("the wake word failed on a frame") from exc
         return np.asarray(output, dtype=np.float32)
+
+
+def resolve_model(choice: WakeWordChoice) -> Path | None:
+    """The model file a setting points at, or None when the wake word is off.
+
+    Raises:
+        WakeWordError: A custom model is named but is not in the models folder.
+            The message names the folder and the file, because the usual cause
+            is a model that was trained elsewhere and never copied over.
+    """
+    if choice.kind is WakeWordKind.OFF:
+        return None
+    if choice.kind is WakeWordKind.BUNDLED:
+        return model_dir() / BUNDLED_MODEL
+
+    assert choice.file is not None  # noqa: S101 - WakeWordChoice guarantees it
+    path = model_dir() / choice.file
+    if not path.is_file():
+        raise WakeWordError(f"{choice.file} is not in {model_dir()}. {CUSTOM_MODEL_HINT}")
+    return path
+
+
+def detector_for(
+    settings: Settings, *, threshold: float = DEFAULT_THRESHOLD
+) -> OpenWakeWord | None:
+    """Build the detector the settings ask for, or None when it is off.
+
+    Off is the one case that loads nothing at all: no model, no onnxruntime, no
+    audio (`F1-activation.md` AC6). That is why this returns None rather than a
+    detector that always answers no — a detector that exists is a detector that
+    could be armed by mistake.
+    """
+    choice = settings.wake_word_choice
+    path = resolve_model(choice)
+    if path is None:
+        log.info("wake_word.off")
+        return None
+
+    detector = OpenWakeWord(path, threshold=threshold)
+    log.info("wake_word.selected", kind=choice.kind, model=path.name)
+    return detector

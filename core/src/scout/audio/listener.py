@@ -26,9 +26,10 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from scout.audio.format import FORMAT
+from scout.config import Settings
 from scout.log import get_logger
 from scout.power import on_mains_power
 
@@ -38,12 +39,38 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 
 __all__ = [
     "DisarmedBecause",
+    "EndedBecause",
     "WakeWordGate",
     "WakeWordListener",
     "WakeWordPolicy",
+    "policy_for",
 ]
 
 log = get_logger(__name__)
+
+POLL_SECONDS: Final = 5.0
+"""How long a disarmed listener waits before re-reading the gate.
+
+Mute and settings changes wake it immediately; power does not, because nothing
+tells the core that a charger was plugged in.
+"""
+
+REOPEN_DELAY_S: Final = 1.0
+"""How long to wait before reopening a device that stopped on its own."""
+
+
+class EndedBecause(StrEnum):
+    """Why a stretch of listening ended, which decides what happens next."""
+
+    STOPPED = "stopped"
+    """`stop` was called. Nothing reopens."""
+
+    DISARMED = "disarmed"
+    """A rule turned the wake word off. The loop waits for the next change."""
+
+    DEVICE = "device"
+    """The source stopped on its own: unplugged, or taken by another
+    application. The loop waits a moment, then tries again."""
 
 
 class DisarmedBecause(StrEnum):
@@ -105,6 +132,15 @@ class WakeWordGate:
     @property
     def policy(self) -> WakeWordPolicy:
         return self._policy
+
+    def apply_policy(self, policy: WakeWordPolicy) -> None:
+        """Take a changed setting (T1.4).
+
+        `settings.set` can turn the wake word off while it is listening, and the
+        answer has to be the device closing, not a restart of Scout. The
+        listener notices on its next pass; see `WakeWordListener.apply`.
+        """
+        self._policy = policy
 
     @property
     def muted(self) -> bool:
@@ -188,6 +224,23 @@ class WakeWordListener:
         """Tell the loop that mute, power or busy state changed."""
         self._changed.set()
 
+    def apply(self, settings: Settings, detector: WakeWordDetector | None = None) -> None:
+        """Apply changed settings while the listener is running (T1.4).
+
+        Turning the wake word off closes the device on the next pass; turning it
+        on opens it again. A different phrase means a different detector, which
+        the caller builds — this class does not load models, so that a listener
+        can be tested without one.
+
+        Args:
+            settings: The new settings.
+            detector: A detector built from them, when the phrase changed.
+        """
+        self._gate.apply_policy(policy_for(settings))
+        if detector is not None:
+            self._detector = detector
+        self.notify_changed()
+
     def stop(self) -> None:
         """End the loop and release the device."""
         self._stopped.set()
@@ -197,33 +250,47 @@ class WakeWordListener:
         """Listen until `stop`, arming and disarming as the gate dictates."""
         while not self._stopped.is_set():
             if self._gate.armed:
-                await self._listen()
+                if await self._listen() is EndedBecause.DEVICE:
+                    # The device stopped giving frames while listening was still
+                    # allowed: unplugged, or taken by another application. Wait
+                    # before trying again — without this, a dead microphone
+                    # becomes a loop that opens it as fast as the driver can
+                    # fail.
+                    log.info("wake_word.device_ended")
+                    await self._wait_for_change(REOPEN_DELAY_S)
             else:
                 log.info("wake_word.disarmed", reason=self._gate.disarmed_because)
                 await self._wait_for_change()
 
-    async def _wait_for_change(self) -> None:
+    async def _wait_for_change(self, seconds: float = POLL_SECONDS) -> None:
         self._changed.clear()
         with suppress(TimeoutError):
             # A timeout as well as the event: power can change without anyone
             # telling the core, and the gate reads it on each pass.
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(seconds):
                 await self._changed.wait()
 
-    async def _listen(self) -> None:
+    async def _listen(self) -> EndedBecause:
+        """Hold the device until something stops it, and say what did."""
         log.info("wake_word.armed", model=getattr(self._detector, "name", "unknown"))
         self._detector.reset()
         self._listening = True
+        ended = EndedBecause.DEVICE
         try:
             async with self._open_source() as source:
                 async for frame in source.frames():
-                    if self._stopped.is_set() or not self._gate.armed:
+                    if self._stopped.is_set():
+                        ended = EndedBecause.STOPPED
+                        break
+                    if not self._gate.armed:
+                        ended = EndedBecause.DISARMED
                         break
                     if self._detector.is_wake_word(frame) and self._past_cooldown():
                         await self._fire()
         finally:
             self._listening = False
             self._detector.reset()
+        return ended
 
     def _past_cooldown(self) -> bool:
         now = self._clock()
@@ -242,3 +309,16 @@ class WakeWordListener:
         self._gate.set_busy(True)
         if self._on_detected is not None:
             await self._on_detected()
+
+
+def policy_for(settings: Settings) -> WakeWordPolicy:
+    """The policy the user's settings describe (T1.4).
+
+    Only two settings reach the gate: whether the wake word is on at all, and
+    whether it may run on battery. Which phrase it listens for is the
+    detector's business, not the gate's.
+    """
+    return WakeWordPolicy(
+        enabled=settings.wake_word_choice.enabled,
+        on_battery=settings.wake_word_on_battery,
+    )

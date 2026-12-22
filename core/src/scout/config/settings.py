@@ -13,18 +13,116 @@ someone's file should say so, not silently do nothing.
 from __future__ import annotations
 
 import tomllib
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from scout.log import SECRET_KEYS
 
-__all__ = ["ConfigError", "Settings", "load_settings"]
+__all__ = [
+    "ConfigError",
+    "Settings",
+    "WakeWordChoice",
+    "WakeWordKind",
+    "load_settings",
+]
 
 
 class ConfigError(Exception):
     """The settings file cannot be used as written."""
+
+
+class WakeWordKind(StrEnum):
+    """The three things `settings.wake_word` can mean (T1.4)."""
+
+    OFF = "off"
+    """Push-to-talk only. No detector is loaded and no audio is read."""
+
+    BUNDLED = "bundled"
+    """Whatever phrase Scout ships with."""
+
+    CUSTOM = "custom"
+    """A model the user trained or was given, kept in Scout's models folder."""
+
+
+CUSTOM_PREFIX = "custom:"
+MODEL_SUFFIX = ".onnx"
+
+
+@dataclass(frozen=True, slots=True)
+class WakeWordChoice:
+    """A parsed `settings.wake_word` value.
+
+    The stored value says what it means: `off`, `bundled`, or
+    `custom:hey_scout_v1.onnx`. The prefix is not decoration — without it a
+    file called `off.onnx` and the word "off" would be the same setting, and the
+    settings screen would have to guess which the user meant.
+
+    Parsing is here, in settings, rather than in the audio package, because this
+    is a grammar rather than a model: nothing here touches a file, and
+    `load_settings` must be able to reject a bad value without loading
+    onnxruntime.
+    """
+
+    kind: WakeWordKind
+    file: str | None = None
+    """The file name, for a custom choice. None otherwise."""
+
+    def __post_init__(self) -> None:
+        if (self.kind is WakeWordKind.CUSTOM) != (self.file is not None):
+            raise ValueError("a custom wake word needs a file, and only a custom one has one")
+
+    @property
+    def enabled(self) -> bool:
+        return self.kind is not WakeWordKind.OFF
+
+    def __str__(self) -> str:
+        """The canonical setting value, as it is written back to the file."""
+        if self.kind is WakeWordKind.CUSTOM:
+            return f"{CUSTOM_PREFIX}{self.file}"
+        return str(self.kind.value)
+
+    @classmethod
+    def parse(cls, value: str) -> WakeWordChoice:
+        """Read a setting value.
+
+        Raises:
+            ValueError: The value is not one of the three forms. The message
+                lists them, because a user who typed a phrase here — which is
+                how the design spec talks about wake words — needs to be told
+                what to write instead, not merely that they are wrong.
+        """
+        text = value.strip().lower()
+
+        if text == WakeWordKind.OFF:
+            return cls(WakeWordKind.OFF)
+        if text == WakeWordKind.BUNDLED:
+            return cls(WakeWordKind.BUNDLED)
+
+        if text.startswith(CUSTOM_PREFIX):
+            file = text[len(CUSTOM_PREFIX) :].strip()
+            cls._check_file(file)
+            return cls(WakeWordKind.CUSTOM, file)
+
+        raise ValueError(
+            f"{value!r} is not a wake-word choice. Use 'off', 'bundled', or "
+            f"'custom:<file>{MODEL_SUFFIX}' naming a model in Scout's models folder."
+        )
+
+    @staticmethod
+    def _check_file(file: str) -> None:
+        if not file:
+            raise ValueError(f"a custom wake word needs a file name: 'custom:<file>{MODEL_SUFFIX}'")
+        if not file.endswith(MODEL_SUFFIX):
+            raise ValueError(f"a wake-word model is an {MODEL_SUFFIX} file; {file!r} is not")
+        # A model is code that runs on the user's machine. A custom one is the
+        # user's own choice, but it is chosen from their models folder, not from
+        # anywhere on the disk a settings file can point at.
+        if Path(file).name != file or "\\" in file or "/" in file:
+            raise ValueError(f"{file!r} must be a file name in Scout's models folder, not a path")
 
 
 class Settings(BaseModel):
@@ -36,8 +134,11 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # Voice and language
-    wake_word: str = "hey scout"
+    # Voice and language. `wake_word` is `off`, `bundled`, or
+    # `custom:<file>.onnx`; see WakeWordChoice. The design spec's default is a
+    # custom "Hey Scout" model, which does not exist until it is trained
+    # (T1.33), so the honest default until then is the bundled phrase.
+    wake_word: str = "bundled"
     # The design spec's risk table: "wake word only when plugged in, unless the
     # user turns it on". An always-listening detector costs battery, so the
     # default protects a laptop that is not plugged in. T1.4 adds the rest of
@@ -63,6 +164,17 @@ class Settings(BaseModel):
     # Confirmation. How long a T2 voice "yes" stays on offer before the action
     # lapses; the design spec does not fix it, so this is a guess marked as one.
     confirm_timeout_s: Annotated[float, Field(gt=0, le=120)] = 15.0
+
+    @field_validator("wake_word")
+    @classmethod
+    def _canonical_wake_word(cls, value: str) -> str:
+        """Reject a value the audio package could not act on, and tidy the rest."""
+        return str(WakeWordChoice.parse(value))
+
+    @property
+    def wake_word_choice(self) -> WakeWordChoice:
+        """The wake-word setting, parsed. Always valid: the field validator saw it."""
+        return WakeWordChoice.parse(self.wake_word)
 
 
 def _reject_secrets(raw: dict[str, object], source: Path) -> None:

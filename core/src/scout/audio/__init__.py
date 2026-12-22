@@ -26,6 +26,7 @@ from scout.audio.listener import (
     WakeWordGate,
     WakeWordListener,
     WakeWordPolicy,
+    policy_for,
 )
 from scout.audio.source import (
     AudioSource,
@@ -46,6 +47,8 @@ from scout.audio.wake_word import (
     OpenWakeWord,
     WakeWordDetector,
     WakeWordError,
+    detector_for,
+    resolve_model,
 )
 
 __all__ = [
@@ -74,4 +77,7 @@ __all__ = [
     "WakeWordListener",
     "WakeWordPolicy",
     "default_model_path",
+    "detector_for",
+    "policy_for",
+    "resolve_model",
 ]

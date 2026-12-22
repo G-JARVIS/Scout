@@ -219,3 +219,18 @@ def test_a_score_of_exactly_zero_is_reported() -> None:
 
     assert any(score == 0.0 for score in scores), "no zero scores survived"
     assert max(scores) >= 0.5, "the phrase is in this recording and should still be heard"
+
+
+def test_a_file_that_is_not_a_model_is_reported(tmp_path: Path) -> None:
+    """A custom model that is not a model fails on loading, not on the first frame.
+
+    The feature models are the installed ones; only the phrase model is junk,
+    which is what a half-finished download or a wrong file looks like. The path
+    is absolute, so it is taken as given rather than looked up in the models
+    folder.
+    """
+    broken = tmp_path / "hey_scout_v1.onnx"
+    broken.write_bytes(b"not really a model")
+
+    with pytest.raises(WakeWordError, match="could not be loaded"):
+        OpenWakeWord(broken)

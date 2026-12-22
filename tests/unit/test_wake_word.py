@@ -11,11 +11,14 @@ thinks of a frame. The real models are covered in
 from __future__ import annotations
 
 import asyncio
+import itertools
+from collections.abc import AsyncIterator
 
 import pytest
 
 from scout.audio import (
     FORMAT,
+    AudioFormat,
     DisarmedBecause,
     MemorySource,
     WakeWordGate,
@@ -23,6 +26,7 @@ from scout.audio import (
     WakeWordPolicy,
 )
 from scout.audio.source import AudioSource
+from scout.config import Settings
 
 WAKE = b"\x20\x4e" * FORMAT.frame_samples
 QUIET = FORMAT.silence()
@@ -43,6 +47,37 @@ class FakeDetector:
 
     def reset(self) -> None:
         self.resets += 1
+
+
+class EndlessSource:
+    """An audio source that keeps going, the way a microphone does.
+
+    `MemorySource` plays a list and stops, which is right for a capture — a
+    capture ends. A wake-word listener is supposed to run until something stops
+    it, so a list that runs out would have these tests measuring the listener's
+    backoff after a device disappears instead of the rules they are about.
+    """
+
+    def __init__(self, pattern: list[bytes]) -> None:
+        self._pattern = pattern
+        self.closed = False
+        self.frames_served = 0
+
+    @property
+    def audio_format(self) -> AudioFormat:
+        return FORMAT
+
+    async def __aenter__(self) -> EndlessSource:
+        return self
+
+    async def __aexit__(self, *_exception: object) -> None:
+        self.closed = True
+
+    async def frames(self) -> AsyncIterator[bytes]:
+        for frame in itertools.cycle(self._pattern):
+            await asyncio.sleep(0)
+            self.frames_served += 1
+            yield frame
 
 
 class FakeClock:
@@ -148,13 +183,13 @@ def listener_for(
     *,
     gate: WakeWordGate | None = None,
     clock: FakeClock | None = None,
-) -> tuple[WakeWordListener, list[MemorySource], list[int]]:
+) -> tuple[WakeWordListener, list[EndlessSource], list[int]]:
     """A listener over fresh sources, recording each one it opens."""
-    sources: list[MemorySource] = []
+    sources: list[EndlessSource] = []
     fired: list[int] = []
 
     def open_source() -> AudioSource:
-        source = MemorySource(list(frames))
+        source = EndlessSource(list(frames))
         sources.append(source)
         return source
 
@@ -183,7 +218,7 @@ async def test_one_phrase_opens_one_capture() -> None:
     fired: list[float] = []
 
     def open_source() -> AudioSource:
-        return MemorySource([WAKE] * 20)
+        return EndlessSource([WAKE])
 
     async def on_detected() -> None:
         fired.append(clock.now)
@@ -275,10 +310,10 @@ async def test_mute_releases_the_device() -> None:
 async def test_the_detector_is_reset_around_a_mute() -> None:
     """A phrase half-heard before a mute must not complete itself after it."""
     gate = WakeWordGate(on_mains=plugged_in)
-    sources: list[MemorySource] = []
+    sources: list[EndlessSource] = []
 
     def open_source() -> AudioSource:
-        source = MemorySource([QUIET] * 200)
+        source = EndlessSource([QUIET])
         sources.append(source)
         return source
 
@@ -304,3 +339,107 @@ async def test_stopping_ends_the_loop() -> None:
     await asyncio.wait_for(task, timeout=1)
 
     assert not listener.listening
+
+
+# Settings changing while it runs (T1.4)
+
+
+async def test_turning_the_wake_word_off_closes_the_device() -> None:
+    """`settings.set` must not need a restart to be obeyed."""
+    gate = WakeWordGate(on_mains=plugged_in)
+    listener, sources, _ = listener_for([QUIET] * 400, gate=gate)
+    task = asyncio.create_task(listener.run())
+    await asyncio.sleep(0.05)
+    opened_the_device = listener.listening
+
+    listener.apply(Settings(wake_word="off"))
+    await asyncio.sleep(0.05)
+
+    assert opened_the_device
+    assert not listener.listening
+    assert sources[0].closed
+    assert gate.disarmed_because is DisarmedBecause.OFF
+
+    listener.stop()
+    await task
+
+
+async def test_turning_it_back_on_opens_the_device_again() -> None:
+    gate = WakeWordGate(WakeWordPolicy(enabled=False), on_mains=plugged_in)
+    listener, sources, _ = listener_for([QUIET] * 400, gate=gate)
+    task = asyncio.create_task(listener.run())
+    await asyncio.sleep(0.05)
+    stayed_shut = not listener.listening
+
+    listener.apply(Settings(wake_word="bundled"))
+    await asyncio.sleep(0.05)
+
+    assert stayed_shut, "off should not have opened the microphone"
+    assert listener.listening
+    assert len(sources) == 1
+
+    listener.stop()
+    await task
+
+
+async def test_a_changed_phrase_swaps_the_detector() -> None:
+    """A different model is a different detector; the listener takes the new one."""
+    gate = WakeWordGate(on_mains=plugged_in)
+    listener, _, _ = listener_for([QUIET] * 400, gate=gate)
+    task = asyncio.create_task(listener.run())
+    await asyncio.sleep(0.05)
+
+    replacement = FakeDetector()
+    listener.apply(Settings(wake_word="bundled"), replacement)
+    await asyncio.sleep(0.05)
+
+    assert replacement.frames > 0, "the new detector is not being fed"
+
+    listener.stop()
+    await task
+
+
+async def test_the_battery_setting_takes_effect_while_running() -> None:
+    mains = [False]
+    gate = WakeWordGate(on_mains=lambda: mains[0])
+    listener, _, _ = listener_for([QUIET] * 400, gate=gate)
+    task = asyncio.create_task(listener.run())
+    await asyncio.sleep(0.05)
+    quiet_on_battery = not listener.listening
+
+    listener.apply(Settings(wake_word_on_battery=True))
+    await asyncio.sleep(0.05)
+
+    assert quiet_on_battery, "on battery it should have stayed quiet"
+    assert listener.listening, "the user asked for it on battery"
+
+    listener.stop()
+    await task
+
+
+async def test_a_device_that_stops_is_not_reopened_in_a_loop() -> None:
+    """A microphone that disappears must not become a hot loop.
+
+    `MemorySource` ends when its frames run out, which is what an unplugged
+    device looks like. The listener waits before opening it again, so a driver
+    that fails instantly cannot be asked a thousand times a second.
+    """
+    sources: list[MemorySource] = []
+
+    def open_source() -> AudioSource:
+        source = MemorySource([QUIET] * 3)
+        sources.append(source)
+        return source
+
+    listener = WakeWordListener(
+        open_source,
+        FakeDetector(),
+        gate=WakeWordGate(on_mains=plugged_in),
+        clock=FakeClock(),
+    )
+    task = asyncio.create_task(listener.run())
+    await asyncio.sleep(0.1)
+    listener.stop()
+    await task
+
+    assert len(sources) == 1, f"the device was opened {len(sources)} times in 100 ms"
