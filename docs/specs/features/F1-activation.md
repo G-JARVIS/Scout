@@ -1,7 +1,8 @@
 # F1 — Activation
 
 > Status: Draft · Release: v0.1 · Priority: P0 · Owner role: VC
-> Tasks: T1.1 (hotkey), T1.2 (capture and silence), T1.3 and T1.4 (wake word), T1.11 (hard mute)
+> Tasks: T1.1 (hotkey), T1.2 (capture and silence), T1.3 and T1.4 (wake word),
+> T1.11 (hard mute), T1.33 (the custom phrase)
 
 ## 1. Problem
 
@@ -41,7 +42,11 @@ why no tier above T1 may be authorised by voice alone.
    the core, as `05-ipc-protocol.md` §5 requires — the shell does not time audio.
 4. The wake word runs on the device, continuously, on a short ring buffer. A
    detection opens exactly the same capture window with
-   `trigger: "wake_word"`.
+   `trigger: "wake_word"`. It listens only when four rules allow it, in this
+   order: the user has not turned it off, Scout is not muted, no command is in
+   flight, and the laptop is plugged in — or the user has asked for it on
+   battery (`settings.wake_word_on_battery`). The first rule that fails is the
+   one reported, so the tray can say why it is quiet.
 5. Hard mute (`mic.mute`) releases the microphone device and stops the wake-word
    listener. Nothing re-opens it until mute is lifted: a muted Scout is mute in
    the operating system's eyes too, not only in its own.
@@ -152,6 +157,11 @@ precedes a command. The trigger is recorded; the assertion is on the route.
   spec does not cover that case. T1.2 decided it: the 0.8 s timer starts at the
   first speech, and a separate, longer patience (4 s, `no_speech_ms`) ends a
   capture in which nothing was ever said.
+- **The bundled phrase.** The design spec names a custom "Hey Scout" model, which
+  has to be trained before it exists (T1.33). Until then the bundled choice is
+  openWakeWord's pretrained "Hey Jarvis", which the spec already names as a
+  fallback a user can pick. Scout does not claim to answer to "Hey Scout" before
+  that model is trained and pinned.
 - No second hotkey is specified for dictation (F5). The command box uses
   `Ctrl+Space` (F3), so dictation currently needs a spoken route.
 - Whether a failed hotkey registration (another application owns the

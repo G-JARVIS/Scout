@@ -96,7 +96,9 @@ uv run --project core python scripts/fetch_models.py --check
 ```
 
 The tests that run a real model are skipped until it is installed, so the suite
-passes on a clean clone and says what it skipped.
+passes on a clean clone and says what it skipped. A few entries are fixtures for
+those tests rather than models Scout needs; they are fetched only when named, or
+with `--all`.
 
 Run the core on its own — it starts, logs one health line and exits:
 

@@ -153,3 +153,27 @@ def test_check_reports_every_model_without_downloading(
 def test_an_unknown_model_name_is_an_error() -> None:
     with pytest.raises(SystemExit):
         fetch_models.main(["not_a_model"])
+
+
+def test_optional_entries_are_not_fetched_by_default() -> None:
+    """A test recording is not something a user downloads to run Scout."""
+    registry = load_registry(REGISTRY)
+    optional = [name for name, model in registry.items() if model.optional]
+
+    assert optional, "the fixtures used by the wake-word test should be optional"
+    for name in optional:
+        assert "clip" in name or "mycroft" in name, name
+
+
+def test_check_does_not_fail_on_a_missing_optional_entry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fixture nobody installed is not a broken setup."""
+    only_optional = {
+        name: model for name, model in load_registry(REGISTRY).items() if model.optional
+    }
+    monkeypatch.setattr(fetch_models, "load_registry", lambda *_args: only_optional)
+    monkeypatch.setattr(fetch_models, "destination", lambda model: tmp_path / model.file)
+
+    assert fetch_models.main(["--check", "--all"]) == 0
+    assert "optional" in capsys.readouterr().out

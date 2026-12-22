@@ -38,6 +38,11 @@ class Settings(BaseModel):
 
     # Voice and language
     wake_word: str = "hey scout"
+    # The design spec's risk table: "wake word only when plugged in, unless the
+    # user turns it on". An always-listening detector costs battery, so the
+    # default protects a laptop that is not plugged in. T1.4 adds the rest of
+    # the wake-word choice (bundled, custom, or off).
+    wake_word_on_battery: bool = False
     language: Literal["en", "hi", "auto"] = "auto"
     hotkey: str = "ctrl+alt+space"
 
