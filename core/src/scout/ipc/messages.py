@@ -1,0 +1,752 @@
+"""Every core-to-UI message, as a typed model (T0.14).
+
+One class per `type` in `05-ipc-protocol.md` §11, each carrying its direction so
+the TypeScript generator can emit the two unions the shell needs. The models are
+the protocol: anything not described here cannot be sent or received, because
+`parse_frame` validates against the discriminated union and the core closes the
+connection on an unknown type rather than guessing.
+
+Field names are the wire names, snake_case, unchanged on both sides.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated, Any, ClassVar, Literal
+from uuid import UUID
+
+from pydantic import Field, TypeAdapter, ValidationError
+
+from scout.ipc.protocol import (
+    Confidence,
+    ConfirmationKind,
+    Direction,
+    EmptyPayload,
+    Frame,
+    Language,
+    OrbState,
+    Payload,
+    RiskTier,
+    Route,
+)
+
+__all__ = [
+    "MESSAGES",
+    "Message",
+    "MessageError",
+    "ToCoreMessage",
+    "ToShellMessage",
+    "parse_frame",
+]
+
+
+class MessageError(Exception):
+    """A frame could not be understood. The connection closes; nothing is guessed."""
+
+
+# --- Handshake and lifecycle (§4) -------------------------------------------
+
+
+class HelloPayload(Payload):
+    token: str = Field(min_length=32, description="Hex token from SCOUT_IPC_TOKEN")
+    client: Literal["desktop-shell"]
+    client_version: str
+
+
+class Hello(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["hello"] = "hello"
+    payload: HelloPayload
+
+
+class HelloOkPayload(Payload):
+    core_version: str
+    profile_name: str
+    state: OrbState
+    mode: str | None
+    offline: bool
+    muted: bool
+
+
+class HelloOk(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["hello.ok"] = "hello.ok"
+    payload: HelloOkPayload
+
+
+class Ping(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["ping"] = "ping"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class Pong(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["pong"] = "pong"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class ShutdownPayload(Payload):
+    reason: Literal["user", "update", "fatal"]
+
+
+class Shutdown(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["shutdown"] = "shutdown"
+    payload: ShutdownPayload
+
+
+# --- State and capture (§5) --------------------------------------------------
+
+
+class StateChangedPayload(Payload):
+    state: OrbState
+    session_id: UUID | None
+    level: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+
+
+class StateChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["state.changed"] = "state.changed"
+    payload: StateChangedPayload
+
+
+class CaptureStartPayload(Payload):
+    trigger: Literal["hotkey", "wake_word", "ui"]
+    dictation: bool = False
+
+
+class CaptureStart(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["capture.start"] = "capture.start"
+    payload: CaptureStartPayload
+
+
+class CaptureStopPayload(Payload):
+    reason: Literal["hotkey_released", "ui"]
+
+
+class CaptureStop(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["capture.stop"] = "capture.stop"
+    payload: CaptureStopPayload
+
+
+class CancelPayload(Payload):
+    session_id: UUID | None
+    source: Literal["escape", "voice", "ui"]
+
+
+class Cancel(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["cancel"] = "cancel"
+    payload: CancelPayload
+
+
+class MicMutePayload(Payload):
+    muted: bool
+
+
+class MicMute(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["mic.mute"] = "mic.mute"
+    payload: MicMutePayload
+
+
+# --- Transcription and commands (§6) ----------------------------------------
+
+
+class TranscriptPartialPayload(Payload):
+    session_id: UUID
+    text: str
+
+
+class TranscriptPartial(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["transcript.partial"] = "transcript.partial"
+    payload: TranscriptPartialPayload
+
+
+class TranscriptFinalPayload(Payload):
+    session_id: UUID
+    command_id: UUID
+    text: str
+    language: Language
+    confidence: Confidence
+    stt_ms: Annotated[int, Field(ge=0)]
+
+
+class TranscriptFinal(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["transcript.final"] = "transcript.final"
+    payload: TranscriptFinalPayload
+
+
+class CommandSubmitPayload(Payload):
+    text: Annotated[str, Field(min_length=1, max_length=2000)]
+    session_id: UUID | None
+
+
+class CommandSubmit(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["command.submit"] = "command.submit"
+    payload: CommandSubmitPayload
+
+
+class CommandRoutedPayload(Payload):
+    command_id: UUID
+    route: Route
+    intent: str | None
+    confidence: Confidence | None
+
+
+class CommandRouted(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["command.routed"] = "command.routed"
+    payload: CommandRoutedPayload
+
+
+class CommandFinishedPayload(Payload):
+    command_id: UUID
+    status: Literal["ok", "failed", "cancelled", "refused"]
+    total_ms: Annotated[int, Field(ge=0)]
+    steps: Annotated[int, Field(ge=0, le=8)]
+
+
+class CommandFinished(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["command.finished"] = "command.finished"
+    payload: CommandFinishedPayload
+
+
+class ReplyTextPayload(Payload):
+    command_id: UUID
+    text: str
+    spoken: bool
+
+
+class ReplyText(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["reply.text"] = "reply.text"
+    payload: ReplyTextPayload
+
+
+class ClarificationRequestedPayload(Payload):
+    command_id: UUID
+    question: str
+
+
+class ClarificationRequested(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["clarification.requested"] = "clarification.requested"
+    payload: ClarificationRequestedPayload
+
+
+class ClarificationAnsweredPayload(Payload):
+    command_id: UUID
+    answer: str
+
+
+class ClarificationAnswered(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["clarification.answered"] = "clarification.answered"
+    payload: ClarificationAnsweredPayload
+
+
+class TtsStatePayload(Payload):
+    playing: bool
+    command_id: UUID | None
+
+
+class TtsState(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["tts.state"] = "tts.state"
+    payload: TtsStatePayload
+
+
+# --- Guard and actions (§7) --------------------------------------------------
+
+
+class ConfirmationRequestedPayload(Payload):
+    confirmation_id: UUID
+    command_id: UUID
+    plugin_id: str
+    tool: str
+    summary: str = Field(description='One line the user reads: "Move 3 files to Archive"')
+    risk_tier: Annotated[int, Field(ge=2, le=3)]
+    accepts: list[ConfirmationKind] = Field(min_length=1)
+    args_preview: dict[str, Any] = Field(description="Masked arguments, for the panel")
+    untrusted: bool
+
+
+class ConfirmationRequested(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["confirmation.requested"] = "confirmation.requested"
+    payload: ConfirmationRequestedPayload
+
+
+class ConfirmationAnsweredPayload(Payload):
+    confirmation_id: UUID
+    granted: bool
+    kind: ConfirmationKind
+    typed_text: str | None
+
+
+class ConfirmationAnswered(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["confirmation.answered"] = "confirmation.answered"
+    payload: ConfirmationAnsweredPayload
+
+
+class ActionStartedPayload(Payload):
+    action_id: UUID
+    command_id: UUID
+    seq: Annotated[int, Field(ge=0)]
+    plugin_id: str
+    tool: str
+    risk_tier: RiskTier
+
+
+class ActionStarted(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["action.started"] = "action.started"
+    payload: ActionStartedPayload
+
+
+class ActionFinishedPayload(Payload):
+    action_id: UUID
+    status: Literal["ok", "failed", "refused", "undone"]
+    confirmation: Literal["none", "voice", "click", "typed", "denied"]
+    undoable: bool
+    error: str | None = Field(description="Message only, never a stack trace")
+    duration_ms: Annotated[int, Field(ge=0)]
+
+
+class ActionFinished(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["action.finished"] = "action.finished"
+    payload: ActionFinishedPayload
+
+
+class ActionUndoPayload(Payload):
+    action_id: UUID
+
+
+class ActionUndo(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["action.undo"] = "action.undo"
+    payload: ActionUndoPayload
+
+
+# --- Plugins, modes, settings (§8) -------------------------------------------
+
+
+class PluginTool(Payload):
+    name: str
+    description: str
+    risk_tier: RiskTier
+
+
+class PluginPermissionRequestedPayload(Payload):
+    request_id: UUID
+    plugin_id: str
+    name: str
+    version: str
+    source: Literal["builtin", "local", "registry"]
+    permissions: list[str]
+    tools: list[PluginTool]
+
+
+class PluginPermissionRequested(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["plugin.permission.requested"] = "plugin.permission.requested"
+    payload: PluginPermissionRequestedPayload
+
+
+class PluginPermissionAnsweredPayload(Payload):
+    request_id: UUID
+    granted: bool
+    permissions: list[str] = Field(description="The subset the user approved")
+
+
+class PluginPermissionAnswered(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugin.permission.answered"] = "plugin.permission.answered"
+    payload: PluginPermissionAnsweredPayload
+
+
+class PluginStateChangedPayload(Payload):
+    plugin_id: str
+    enabled: bool
+    reason: Literal["user", "kill_switch", "load_failed", "version_mismatch"] | None
+
+
+class PluginStateChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["plugin.state.changed"] = "plugin.state.changed"
+    payload: PluginStateChangedPayload
+
+
+class ModeActivatePayload(Payload):
+    mode: str | None
+
+
+class ModeActivate(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["mode.activate"] = "mode.activate"
+    payload: ModeActivatePayload
+
+
+class ModeChangedPayload(Payload):
+    mode: str | None
+    allowed_tools: list[str] | None = Field(description="Null means the default set")
+
+
+class ModeChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["mode.changed"] = "mode.changed"
+    payload: ModeChangedPayload
+
+
+class SettingsSetPayload(Payload):
+    key: str
+    value: Any = Field(description="Validated against that key's schema in the core")
+
+
+class SettingsSet(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["settings.set"] = "settings.set"
+    payload: SettingsSetPayload
+
+
+class SettingsChangedPayload(Payload):
+    key: str
+    value: Any = Field(description="Masked for sensitive keys")
+
+
+class SettingsChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["settings.changed"] = "settings.changed"
+    payload: SettingsChangedPayload
+
+
+# --- Panel data (§9) ---------------------------------------------------------
+
+QueryResource = Literal[
+    "actions",
+    "commands",
+    "memories",
+    "tasks",
+    "plugins",
+    "metrics",
+    "providers",
+]
+MutateResource = Literal["memories", "tasks", "plugins", "providers"]
+
+
+class QueryPayload(Payload):
+    resource: QueryResource
+    filter: dict[str, Any] = Field(default_factory=dict)
+    limit: Annotated[int, Field(ge=1, le=200)] = 50
+    cursor: str | None = None
+
+
+class Query(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["query"] = "query"
+    payload: QueryPayload
+
+
+class QueryResultPayload(Payload):
+    resource: QueryResource
+    rows: list[dict[str, Any]] = Field(description="Shape per resource; sensitive fields masked")
+    next_cursor: str | None
+
+
+class QueryResult(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["query.result"] = "query.result"
+    payload: QueryResultPayload
+
+
+class MutatePayload(Payload):
+    resource: MutateResource
+    op: Literal["create", "update", "delete"]
+    id: str | None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class Mutate(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["mutate"] = "mutate"
+    payload: MutatePayload
+
+
+class MutateResultPayload(Payload):
+    ok: bool
+    id: str | None
+    error: str | None
+
+
+class MutateResult(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["mutate.result"] = "mutate.result"
+    payload: MutateResultPayload
+
+
+class DataExportPayload(Payload):
+    scope: Literal["all"]
+
+
+class DataExport(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["data.export"] = "data.export"
+    payload: DataExportPayload
+
+
+class DataExportReadyPayload(Payload):
+    path: str
+    bytes: Annotated[int, Field(ge=0)]
+
+
+class DataExportReady(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["data.export.ready"] = "data.export.ready"
+    payload: DataExportReadyPayload
+
+
+class DataErasePayload(Payload):
+    scope: Literal["all", "last_hour", "memories"]
+    confirm_text: Literal["DELETE"] = Field(
+        description="Typed by the user; the one string that authorises erasure"
+    )
+
+
+class DataErase(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["data.erase"] = "data.erase"
+    payload: DataErasePayload
+
+
+# --- Notifications and errors (§10) ------------------------------------------
+
+
+class ReminderFiredPayload(Payload):
+    task_id: UUID
+    title: str
+    remind_at: str
+
+
+class ReminderFired(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["reminder.fired"] = "reminder.fired"
+    payload: ReminderFiredPayload
+
+
+class SuggestionOfferedPayload(Payload):
+    suggestion_id: UUID
+    command_id: UUID
+    text: str
+
+
+class SuggestionOffered(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["suggestion.offered"] = "suggestion.offered"
+    payload: SuggestionOfferedPayload
+
+
+class SuggestionAnsweredPayload(Payload):
+    suggestion_id: UUID
+    accepted: bool
+
+
+class SuggestionAnswered(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["suggestion.answered"] = "suggestion.answered"
+    payload: SuggestionAnsweredPayload
+
+
+class MetricsUpdatedPayload(Payload):
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    commands: Annotated[int, Field(ge=0)]
+    ok: Annotated[int, Field(ge=0)]
+    avg_total_ms: Annotated[int, Field(ge=0)] | None
+    tokens: Annotated[int, Field(ge=0)]
+
+
+class MetricsUpdated(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["metrics.updated"] = "metrics.updated"
+    payload: MetricsUpdatedPayload
+
+
+ErrorCode = Literal[
+    "provider_unavailable",
+    "budget_exceeded",
+    "mic_unavailable",
+    "plugin_timeout",
+    "admin_window_blocked",
+    "model_missing",
+    "db_locked",
+    "internal",
+]
+
+
+class ErrorPayload(Payload):
+    code: ErrorCode
+    message: str = Field(
+        description="One user-facing sentence. No stack traces, no paths outside "
+        "the Scout folders, no secrets."
+    )
+    command_id: UUID | None
+    retryable: bool
+
+
+class Error(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["error"] = "error"
+    payload: ErrorPayload
+
+
+# --- The unions --------------------------------------------------------------
+
+ToCoreMessage = Annotated[
+    Hello
+    | Ping
+    | CaptureStart
+    | CaptureStop
+    | Cancel
+    | MicMute
+    | CommandSubmit
+    | ClarificationAnswered
+    | ConfirmationAnswered
+    | ActionUndo
+    | PluginPermissionAnswered
+    | ModeActivate
+    | SettingsSet
+    | Query
+    | Mutate
+    | DataExport
+    | DataErase
+    | SuggestionAnswered,
+    Field(discriminator="type"),
+]
+
+ToShellMessage = Annotated[
+    HelloOk
+    | Pong
+    | Shutdown
+    | StateChanged
+    | TranscriptPartial
+    | TranscriptFinal
+    | CommandRouted
+    | CommandFinished
+    | ReplyText
+    | ClarificationRequested
+    | TtsState
+    | ConfirmationRequested
+    | ActionStarted
+    | ActionFinished
+    | PluginPermissionRequested
+    | PluginStateChanged
+    | ModeChanged
+    | SettingsChanged
+    | QueryResult
+    | MutateResult
+    | DataExportReady
+    | ReminderFired
+    | SuggestionOffered
+    | MetricsUpdated
+    | Error,
+    Field(discriminator="type"),
+]
+
+Message = Annotated[ToCoreMessage | ToShellMessage, Field(discriminator="type")]
+
+#: Every message class, in the order the spec's index lists them. The generator
+#: and the tests both walk this rather than importing names one at a time, so a
+#: new message cannot be added to the protocol and forgotten by either.
+MESSAGES: tuple[type[Frame], ...] = (
+    Hello,
+    HelloOk,
+    Ping,
+    Pong,
+    Shutdown,
+    StateChanged,
+    CaptureStart,
+    CaptureStop,
+    Cancel,
+    MicMute,
+    TranscriptPartial,
+    TranscriptFinal,
+    CommandSubmit,
+    CommandRouted,
+    CommandFinished,
+    ReplyText,
+    ClarificationRequested,
+    ClarificationAnswered,
+    TtsState,
+    ConfirmationRequested,
+    ConfirmationAnswered,
+    ActionStarted,
+    ActionFinished,
+    ActionUndo,
+    PluginPermissionRequested,
+    PluginPermissionAnswered,
+    PluginStateChanged,
+    ModeActivate,
+    ModeChanged,
+    SettingsSet,
+    SettingsChanged,
+    Query,
+    QueryResult,
+    Mutate,
+    MutateResult,
+    DataExport,
+    DataExportReady,
+    DataErase,
+    ReminderFired,
+    SuggestionOffered,
+    SuggestionAnswered,
+    MetricsUpdated,
+    Error,
+)
+
+_TO_CORE_ADAPTER: TypeAdapter[ToCoreMessage] = TypeAdapter(ToCoreMessage)
+_TO_SHELL_ADAPTER: TypeAdapter[ToShellMessage] = TypeAdapter(ToShellMessage)
+MAX_FRAME_BYTES = 1024 * 1024
+
+
+def parse_frame(raw: str | bytes, *, expect: Direction = "to_core") -> Frame:
+    """Validate one frame.
+
+    Args:
+        raw: The UTF-8 JSON frame as received.
+        expect: Which direction this side accepts. The core accepts
+            ``to_core`` only, so a shell message replayed at the core is
+            rejected by type rather than merely by content.
+
+    Raises:
+        MessageError: The frame is too large, is not JSON, is not an object, or
+            does not match any message of that direction.
+    """
+    if len(raw) > MAX_FRAME_BYTES:
+        raise MessageError(f"frame is larger than {MAX_FRAME_BYTES} bytes")
+
+    try:
+        data = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MessageError("frame is not valid UTF-8 JSON") from exc
+
+    if not isinstance(data, dict):
+        raise MessageError("frame is not a JSON object")
+
+    adapter = _TO_CORE_ADAPTER if expect == "to_core" else _TO_SHELL_ADAPTER
+    try:
+        return adapter.validate_python(data)
+    except ValidationError as exc:
+        # The message is not echoed back: a rejected frame may hold a bad token
+        # or an injected payload, and neither belongs in a reply or a log line.
+        raise MessageError(
+            f"frame does not match any {expect} message ({exc.error_count()} problems)"
+        ) from exc

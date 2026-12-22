@@ -1,0 +1,18 @@
+# Scout's secret-scanning configuration.
+#
+# The default rules, plus one narrow exception. Nothing here turns a rule off
+# for a directory or a file: an allowlist that silences a whole path is a way
+# to lose a real finding later. Each entry matches one exact line and says why.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Lines that name a key without containing one"
+regexTarget = "line"
+regexes = [
+  # scout/store/keys.py logs how many bits the database key has, never the key:
+  #   log.info("store.key_created", ref=DATABASE_KEY_REF, bits=KEY_BYTES * 8)
+  # The generic-api-key rule reads "key_created" plus a number as a credential.
+  '''bits=KEY_BYTES \* 8''',
+]

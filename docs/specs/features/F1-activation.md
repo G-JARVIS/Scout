@@ -1,0 +1,154 @@
+# F1 — Activation
+
+> Status: Draft · Release: v0.1 · Priority: P0 · Owner role: VC
+> Tasks: T1.1 (hotkey), T1.2 (wake word), T1.3 (capture and silence)
+
+## 1. Problem
+
+Reaching for the mouse to start talking defeats the point. Scout has to start
+listening the moment the user decides to speak, without taking over the
+keyboard or the microphone when they have not.
+
+## 2. Scope
+
+**In.** The push-to-talk hotkey (default `Ctrl+Alt+Space`), the optional
+on-device "Hey Scout" wake word, the tray and orb click as a third trigger, hard
+mute, and the capture window that each of them opens.
+
+**Out.** Transcription (F2), the command box (F3), voice verification of *who*
+spoke (F24, later). Nothing here identifies a speaker: the hotkey trusts whoever
+is at the keyboard, and the wake word trusts whoever is in the room, which is
+why no tier above T1 may be authorised by voice alone.
+
+## 3. User stories
+
+- As a user typing in another app, I want to hold one key and speak, so that I
+  never lose focus on what I was doing.
+- As a user with my hands full, I want to say "Hey Scout", so that I can start a
+  command from across the desk.
+- As a user in a meeting, I want one click to mute the microphone completely, so
+  that I am certain nothing is being heard.
+
+## 4. Behaviour
+
+1. The shell registers the hotkey with Windows and sends `capture.start` with
+   `trigger: "hotkey"` when it goes down.
+2. The core opens the microphone, publishes `TriggerEvent`, and reports
+   `state.changed` with `state: "listening"` and a microphone `level` the orb
+   animates.
+3. Capture ends on whichever comes first: the key released (`capture.stop`),
+   **0.8 s of silence**, or the **30 s** cap. Silence and the cap are decided in
+   the core, as `05-ipc-protocol.md` §5 requires — the shell does not time audio.
+4. The wake word runs on the device, continuously, on a short ring buffer. A
+   detection opens exactly the same capture window with
+   `trigger: "wake_word"`.
+5. Hard mute (`mic.mute`) releases the microphone device and stops the wake-word
+   listener. Nothing re-opens it until mute is lifted: a muted Scout is mute in
+   the operating system's eyes too, not only in its own.
+6. If the microphone cannot be opened, the core answers with
+   `error` / `mic_unavailable`, `retryable: true`, and the orb returns to idle.
+
+## 5. Interfaces
+
+| Direction | Message | Notes |
+| --- | --- | --- |
+| → | `capture.start` | `trigger` is `hotkey`, `wake_word` or `ui` |
+| → | `capture.stop` | `reason` is `hotkey_released` or `ui` |
+| → | `mic.mute` | Hard mute, both directions |
+| → | `cancel` | `source: "escape"` abandons the capture |
+| ← | `state.changed` | `listening`, with `level` 0.0–1.0 |
+| ← | `error` | `mic_unavailable` |
+
+This feature adds no tools.
+
+## 6. Risk tier and Guard rules
+
+No tier: activation performs no action the Guard rates. Two rules it must still
+honour:
+
+- A wake-word trigger is **not** an identity. A turn started by voice carries no
+  more authority than one started by the hotkey, and T2+ still needs its own
+  confirmation (`04-security-privacy.md`).
+- Hard mute outranks everything, including a pending confirmation. A confirmation
+  waiting on a spoken "yes" lapses when the microphone is muted rather than
+  waiting for audio that cannot arrive.
+
+## 7. Privacy
+
+- Audio is held in memory only, for the length of the capture window, and is
+  never written to disk (`04-security-privacy.md`: raw audio is never logged at
+  any level).
+- The wake-word buffer holds at most the seconds needed to detect the phrase and
+  is overwritten continuously.
+- INFO logs the trigger kind and the capture duration. Not the audio, not a
+  transcript.
+- The orb's `level` is a single number, sent to the local shell only.
+
+## 8. Acceptance criteria
+
+- **AC1.** Given Scout is idle, when the user holds the hotkey, then the orb
+  shows `listening` within 100 ms and the microphone is open.
+- **AC2.** Given a capture is open, when the user releases the hotkey, then
+  capture stops and the state leaves `listening` without waiting for silence.
+- **AC3.** Given a capture is open and the user stops talking, when 0.8 s of
+  silence passes, then capture stops by itself.
+- **AC4.** Given a capture is open, when 30 s have elapsed, then capture stops
+  and the user is told the limit was reached.
+- **AC5.** Given the wake word is enabled, when the user says "Hey Scout", then a
+  capture opens with `trigger: "wake_word"`.
+- **AC6.** Given the wake word is disabled, when the user says "Hey Scout", then
+  nothing happens and no audio is processed beyond the detector's own buffer.
+- **AC7.** Given Scout is muted, when the user holds the hotkey, then no capture
+  opens and the shell says Scout is muted.
+- **AC8.** Given the microphone is in use by another application, when the user
+  triggers a capture, then `error` / `mic_unavailable` arrives and the orb
+  returns to idle.
+- **AC9.** Given a capture is open, when the user presses Escape, then the
+  capture is abandoned and nothing is transcribed.
+
+## 9. Test plan
+
+| Suite | What it covers |
+| --- | --- |
+| Unit | Silence detection at the 0.8 s boundary; the 30 s cap; mute releasing the device; trigger-to-event mapping |
+| Integration | Hotkey down and up through the real IPC pair, orb state transitions, cancel mid-capture |
+| Evaluation | Every golden command begins with a trigger; the suite asserts the route, not the trigger |
+| Safety | A page or clipboard that contains the text "Hey Scout" must never start a capture: the detector hears audio, not text |
+| Manual | Hotkey while another application holds focus; wake word with music playing; mute during a confirmation |
+
+## 10. Performance budget
+
+| Stage | Target | Source |
+| --- | --- | --- |
+| Hotkey or wake word detected | under 100 ms | `03-command-pipeline.md` §7 |
+| Silence to capture close | 800 ms | `02-architecture.md` §4 |
+| Capture cap | 30 s | `02-architecture.md` §4 |
+
+## 11. Evaluation commands
+
+Activation carries no command of its own, so these exercise the trigger that
+precedes a command. The trigger is recorded; the assertion is on the route.
+
+| Text | Language | Route | Expected tool calls |
+| --- | --- | --- | --- |
+| hey scout | en-IN | rule | none — opens a capture |
+| scout are you there | en-IN | llm | none |
+| stop listening | en-IN | rule | `mic.mute` |
+| mute the mic | en-IN | rule | `mic.mute` |
+| unmute | en-IN | rule | `mic.mute` |
+| cancel | en-IN | rule | none — cancels the turn |
+| mic band karo | hinglish | rule | `mic.mute` |
+| sun raha hai kya | hinglish | llm | none |
+| ruk ja | hinglish | rule | none — cancels the turn |
+| mic chalu karo | hinglish | rule | `mic.mute` |
+| bas karo sunna | hinglish | rule | `mic.mute` |
+
+## 12. Open questions
+
+- The design spec does not say whether the wake word stays armed while a command
+  is being handled. This spec assumes it does not: one capture at a time.
+- No second hotkey is specified for dictation (F5). The command box uses
+  `Ctrl+Space` (F3), so dictation currently needs a spoken route.
+- Whether a failed hotkey registration (another application owns the
+  combination) should fall back to a second default, or only report the clash,
+  is undecided.

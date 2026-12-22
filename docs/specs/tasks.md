@@ -32,16 +32,16 @@ means infrastructure with no feature ID of its own.
 | T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Done |
 | T0.7 | `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` (MIT) and `.gitignore` | INF | All | Done |
 | T0.8 | Each member obtains a provider key and stores it in Credential Manager | INF | All | Not started |
-| T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Not started |
+| T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Harness done; reference laptop pending (T0.8)  |
 | T0.10 | Event bus with typed events and an async publish/subscribe API | INF | VC | Done |
-| T0.11 | Config module: `config.toml` loader plus `keyring` secret access | INF | BD | Not started |
-| T0.12 | Store module: SQLCipher open, migration runner, backup-before-migrate, migration `0001` with the full schema | INF | BD | Not started |
-| T0.13 | Logging with the masking rules from `04-security-privacy.md` §7 | INF | BD | Not started |
-| T0.14 | IPC message models in Pydantic plus the generated TypeScript types, with a CI check that they match | INF | VC | Not started |
+| T0.11 | Config module: `config.toml` loader plus `keyring` secret access | INF | BD | Done |
+| T0.12 | Store module: SQLCipher open, migration runner, backup-before-migrate, migration `0001` with the full schema | INF | BD | Done |
+| T0.13 | Logging with the masking rules from `04-security-privacy.md` §7 | INF | BD | Done |
+| T0.14 | IPC message models in Pydantic plus the generated TypeScript types, with a CI check that they match | INF | VC | Done |
 | T0.15 | Branch protection on `main`: pull request required, one approving review, CI must pass, no direct pushes | INF | All | Done |
 | T0.16 | Commit-message hook, blocked-word checks for messages and file names, dependabot, pull request template, actions pinned to commit SHAs, `cargo audit` | INF | BD | Done |
-| T0.17 | Commit `Cargo.lock` so the Rust tree is pinned like the other two | INF | IP | Not started |
-| T0.18 | Feature specs for F1 to F9 from a template, plus `tests/eval/commands.yaml` with the first 50 commands | INF | All | Not started |
+| T0.17 | Commit `Cargo.lock` so the Rust tree is pinned like the other two | INF | IP | Done |
+| T0.18 | Feature specs for F1 to F9 from a template, plus `tests/eval/commands.yaml` with the first 50 commands | INF | All | Done |
 
 ## Phase 1 — v0.1 Core loop (M1, F1–F9)
 

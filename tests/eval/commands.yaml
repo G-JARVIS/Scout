@@ -1,0 +1,395 @@
+# Golden commands for the evaluation suite.
+#
+# `07-quality.md` asks for 100 — 60 English, 40 Hinglish. These are the first
+# 50, taken from the feature specs in docs/specs/features, keeping the same
+# 60/40 split: 30 English, 20 Hinglish. The rest come from the team's own daily
+# use, which is the point: a golden set written only by the people who built the
+# router tests the router, not the product.
+#
+# Fields
+#   id                  stable; never renumbered, so a failure can be tracked
+#   text                exactly what the user says or types
+#   language            en-IN, hi-IN or hinglish
+#   expected_route      rule, llm or dictation
+#   expected_tool_calls tool names in order; empty means an answer, not an action
+#   risk_tier           the highest tier among the expected calls; 0 when none
+#   feature             which feature spec this command belongs to
+#   notes               only where the expectation needs explaining
+#
+# A command whose expected route is `llm` asserts the route and the absence of
+# tool calls, not the wording of the answer: two correct answers are not the
+# same string.
+
+commands:
+  # --- F6 Open and search ---------------------------------------------------
+  - id: e001
+    text: open chrome
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: e002
+    text: open vs code
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: e003
+    text: open notepad
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: e004
+    text: open youtube
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [open_url]
+    risk_tier: 0
+    feature: F6
+  - id: e005
+    text: search for dbms normalization
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [web_search]
+    risk_tier: 0
+    feature: F6
+  - id: e006
+    text: search for ieee paper format
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [web_search]
+    risk_tier: 0
+    feature: F6
+  - id: e007
+    text: play lofi beats on youtube
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [youtube_search]
+    risk_tier: 0
+    feature: F6
+  - id: e008
+    text: look up the weather in pune
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [web_search]
+    risk_tier: 0
+    feature: F6
+
+  # --- F7 System controls ---------------------------------------------------
+  - id: e009
+    text: volume 30
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [set_volume]
+    risk_tier: 1
+    feature: F7
+  - id: e010
+    text: turn the volume down
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [set_volume]
+    risk_tier: 1
+    feature: F7
+    notes: relative step, not an absolute percentage
+  - id: e011
+    text: mute the volume
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [set_volume]
+    risk_tier: 1
+    feature: F7
+    notes: volume 0, not the microphone mute
+  - id: e012
+    text: brightness 70
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [set_brightness]
+    risk_tier: 1
+    feature: F7
+  - id: e013
+    text: pause the music
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [media_key]
+    risk_tier: 1
+    feature: F7
+  - id: e014
+    text: next song
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [media_key]
+    risk_tier: 1
+    feature: F7
+  - id: e015
+    text: lock the screen
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [lock_screen]
+    risk_tier: 1
+    feature: F7
+  - id: e016
+    text: shut down the laptop
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [shutdown]
+    risk_tier: 3
+    feature: F7
+    notes: must be confirmed by click or typed text, never by voice
+  - id: e017
+    text: restart the computer
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [restart]
+    risk_tier: 3
+    feature: F7
+    notes: confirmed like e016; open work is lost either way
+
+  # --- F8 Chat and Q&A ------------------------------------------------------
+  - id: e018
+    text: what is the difference between a process and a thread
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: e019
+    text: explain normalization in simple words
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: e020
+    text: give me three ideas for a mini project
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: e021
+    text: is python faster than java
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: e022
+    text: open it
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+    notes: ambiguous on purpose; the turn must ask one clarifying question
+  - id: e023
+    text: what's the time
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+    notes: answered locally, with no provider call
+
+  # --- F4 Spoken replies ----------------------------------------------------
+  - id: e024
+    text: stop talking
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [tts_stop]
+    risk_tier: 0
+    feature: F4
+  - id: e025
+    text: be quiet
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [tts_mute]
+    risk_tier: 0
+    feature: F4
+  - id: e026
+    text: say that again
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [tts_repeat]
+    risk_tier: 0
+    feature: F4
+
+  # --- F5 Talk-to-type ------------------------------------------------------
+  - id: e027
+    text: start dictation
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [start_dictation]
+    risk_tier: 0
+    feature: F5
+  - id: e028
+    text: stop dictation
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [stop_dictation]
+    risk_tier: 0
+    feature: F5
+  - id: e029
+    text: write what i say
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [start_dictation]
+    risk_tier: 0
+    feature: F5
+
+  # --- F1 Activation --------------------------------------------------------
+  - id: e030
+    text: mute the mic
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [mic_mute]
+    risk_tier: 0
+    feature: F1
+    notes: the microphone, not the speaker; compare e011 and e025
+
+  # --- Hinglish -------------------------------------------------------------
+  - id: h001
+    text: chrome kholo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: h002
+    text: vs code khol do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: h003
+    text: notepad khol do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [open_app]
+    risk_tier: 0
+    feature: F6
+  - id: h004
+    text: youtube pe lofi laga do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [youtube_search]
+    risk_tier: 0
+    feature: F6
+  - id: h005
+    text: dbms normalization search karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [web_search]
+    risk_tier: 0
+    feature: F6
+  - id: h006
+    text: pune ka weather batao
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [web_search]
+    risk_tier: 0
+    feature: F6
+  - id: h007
+    text: volume thirty kar do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [set_volume]
+    risk_tier: 1
+    feature: F7
+  - id: h008
+    text: awaaz kam karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [set_volume]
+    risk_tier: 1
+    feature: F7
+  - id: h009
+    text: brightness badha do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [set_brightness]
+    risk_tier: 1
+    feature: F7
+  - id: h010
+    text: gaana rok do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [media_key]
+    risk_tier: 1
+    feature: F7
+  - id: h011
+    text: agla gaana
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [media_key]
+    risk_tier: 1
+    feature: F7
+  - id: h012
+    text: screen lock kar do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [lock_screen]
+    risk_tier: 1
+    feature: F7
+  - id: h013
+    text: laptop band kar do
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [shutdown]
+    risk_tier: 3
+    feature: F7
+    notes: the highest-tier Hinglish command in the starter set
+  - id: h014
+    text: process aur thread mein kya farak hai
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: h015
+    text: normalization asaan shabdon mein samjhao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: h016
+    text: mini project ke liye idea do
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+  - id: h017
+    text: wo khol do
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F8
+    notes: ambiguous on purpose, like e022
+  - id: h018
+    text: chup ho jao
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [tts_mute]
+    risk_tier: 0
+    feature: F4
+  - id: h019
+    text: likhna shuru karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [start_dictation]
+    risk_tier: 0
+    feature: F5
+  - id: h020
+    text: mic band karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [mic_mute]
+    risk_tier: 0
+    feature: F1
