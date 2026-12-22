@@ -43,6 +43,8 @@ class Model:
     url: str
     sha256: str
     expected_bytes: int
+    optional: bool = False
+    """Fetched only when named: a test fixture, or a model most users never use."""
 
     @property
     def pinned(self) -> bool:
@@ -58,6 +60,7 @@ def load_registry(path: Path = REGISTRY) -> dict[str, Model]:
             url=str(entry["url"]),
             sha256=str(entry.get("sha256", "")).lower(),
             expected_bytes=int(entry.get("bytes", 0)),
+            optional=bool(entry.get("optional", False)),
         )
         for name, entry in raw.items()
     }
@@ -142,7 +145,14 @@ def download(model: Model, path: Path, *, pin_only: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Download Scout's models.")
-    parser.add_argument("names", nargs="*", help="Entries from models.toml; default is all.")
+    parser.add_argument(
+        "names",
+        nargs="*",
+        help="Entries from models.toml; default is every entry the app needs.",
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="Include optional entries such as test fixtures."
+    )
     parser.add_argument("--check", action="store_true", help="Verify installed files only.")
     parser.add_argument("--pin", action="store_true", help="Print a download's digest.")
     arguments = parser.parse_args(argv)
@@ -152,7 +162,12 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         parser.error(f"not in models.toml: {', '.join(unknown)}")
 
-    wanted = [registry[name] for name in arguments.names] or list(registry.values())
+    # With no names, everything the app itself needs. An optional entry — a test
+    # fixture, or a model most users never load — is fetched only when asked for
+    # by name, so nobody downloads a test recording to use Scout.
+    wanted = [registry[name] for name in arguments.names] or [
+        model for model in registry.values() if arguments.all or not model.optional
+    ]
     if arguments.pin and len(wanted) != 1:
         parser.error("--pin takes exactly one model name")
 
@@ -161,6 +176,9 @@ def main(argv: list[str] | None = None) -> int:
         path = destination(model)
         if arguments.check:
             problem = verify(model, path)
+            if problem == "missing" and model.optional:
+                print(f"{model.name}: not installed (optional)")
+                continue
             print(f"{model.name}: {problem or 'ok'}")
             failures += bool(problem)
             continue

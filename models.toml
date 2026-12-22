@@ -19,3 +19,55 @@ sha256 = "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"
 bytes = 2327524
 licence = "MIT"
 why = "voice activity detection; the alternative pulls torch, which is gigabytes"
+
+# The wake word: openWakeWord's own models, run directly rather than through its
+# package (docs/adr/0007-run-the-wake-word-models-directly.md). The first two are
+# shared by every wake word; the third is the phrase.
+
+[melspectrogram]
+file = "melspectrogram.onnx"
+url = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx"
+sha256 = ""  # to pin: python scripts/fetch_models.py melspectrogram --pin
+bytes = 1087958
+licence = "Apache-2.0"
+why = "audio to mel spectrogram, the wake word's first stage"
+
+[embedding_model]
+file = "embedding_model.onnx"
+url = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx"
+sha256 = ""  # to pin: python scripts/fetch_models.py embedding_model --pin
+bytes = 1326578
+licence = "Apache-2.0"
+why = "mel frames to speech embeddings, the wake word's second stage"
+
+[hey_jarvis]
+file = "hey_jarvis_v0.1.onnx"
+# openWakeWord's pretrained phrase. The bundled choice until "Hey Scout" is
+# trained (T1.33); the design spec names it as the fallback a user can pick.
+url = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx"
+sha256 = ""  # to pin: python scripts/fetch_models.py hey_jarvis --pin
+bytes = 1271370
+licence = "Apache-2.0"
+why = "a working wake word while the custom one is trained"
+
+# Test fixtures, fetched only when named. `tests/integration/test_wake_word_model.py`
+# uses them to prove the pipeline hears a real phrase; ADR 0007 explains why that
+# test is the one that matters. Nobody downloads these to use Scout.
+
+[hey_mycroft]
+file = "hey_mycroft_v0.1.onnx"
+url = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_mycroft_v0.1.onnx"
+sha256 = ""  # to pin: python scripts/fetch_models.py hey_mycroft --pin
+bytes = 857691
+licence = "Apache-2.0"
+optional = true
+why = "a second phrase, so a test can show the wake word does not fire on just any speech"
+
+[hey_mycroft_clip]
+file = "hey_mycroft_test.wav"
+url = "https://raw.githubusercontent.com/dscripka/openWakeWord/v0.6.0/tests/data/hey_mycroft_test.wav"
+sha256 = ""  # to pin: python scripts/fetch_models.py hey_mycroft_clip --pin
+bytes = 30508
+licence = "Apache-2.0"
+optional = true
+why = "a real recording of a wake phrase, so the pipeline is tested against speech"
