@@ -69,7 +69,7 @@ if (-not $SkipCore) {
 
 # --- Desktop shell ----------------------------------------------------------
 if (-not $SkipDesktop) {
-    Write-Step "Desktop (Node 22+, pnpm)"
+    Write-Step "Desktop (Node 22.12+, pnpm)"
     if (-not (Test-Tool 'node')) {
         Write-Warn "Node.js not found. Install it: winget install --id=OpenJS.NodeJS.LTS"
         $missing.Add('node')

@@ -59,7 +59,7 @@ declaring its tools, their risk tiers and the permissions it needs. See
 
 ## Getting started
 
-You need [uv](https://docs.astral.sh/uv/) and Node 22 with pnpm. The Rust
+You need [uv](https://docs.astral.sh/uv/) and Node 22.12 or newer with pnpm. The Rust
 toolchain is needed only to build the shell itself, not to lint, typecheck or
 test.
 
