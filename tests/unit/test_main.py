@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 import structlog
 
 from scout import __version__
 from scout.main import main, run
+
+
+@pytest.fixture(autouse=True)
+def _temporary_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """main() creates Scout's directories; keep them out of the real profile."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
 
 
 async def test_main_exits_cleanly() -> None:
