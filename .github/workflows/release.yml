@@ -1,0 +1,178 @@
+name: release
+
+# The release pipeline from docs/specs/07-quality.md section 7:
+#
+#   1. a pull request runs ci.yml
+#   2. a merge to main needs one review
+#   3. a version tag starts this workflow
+#   4. it builds the core exe, bundles it into the Tauri installer, signs it
+#      and generates a bill of materials
+#   5. it publishes a GitHub Release and a signed update manifest for beta
+#   6. a clean beta week promotes the same build to stable
+#
+# Steps 4 and 5 need code that does not exist yet. Each one names the task that
+# fills it and fails loudly rather than shipping something hollow, so a tag
+# pushed too early stops here instead of producing an installer that cannot
+# work. Run it by hand with dry_run (the default) to exercise everything that
+# is ready.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and check, publish nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # never interrupt a publish
+
+env:
+  SCOUT_EVAL_MODE: recorded
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  # Gate 1: the same checks a pull request runs. A tag that cannot pass CI is
+  # not a release candidate.
+  checks:
+    name: checks
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      dry_run: ${{ steps.read.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The tag is the single source of the version number. core/pyproject.toml
+      # and desktop/package.json must agree with it, or the installer and the
+      # update manifest would disagree about what is installed.
+      - name: Read and check the version
+        id: read
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $core = (Select-String -Path core/pyproject.toml -Pattern '^version = "(.+)"' |
+            Select-Object -First 1).Matches[0].Groups[1].Value
+          $shell = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $version = '${{ github.ref_name }}' -replace '^v', ''
+            $dryRun = 'false'
+          } else {
+            $version = $core
+            $dryRun = '${{ inputs.dry_run }}'
+          }
+          Write-Host "version: $version (core $core, shell $shell, dry run: $dryRun)"
+          if ($core -ne $version -or $shell -ne $version) {
+            Write-Host "::error::version mismatch — tag $version, core $core, shell $shell"
+            exit 1
+          }
+
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append
+          "dry_run=$dryRun" | Out-File $env:GITHUB_OUTPUT -Append
+
+  build:
+    name: build (Windows)
+    runs-on: windows-latest
+    needs: [checks, version]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: core/uv.lock
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install dependencies
+        run: |
+          uv sync --project core --frozen
+          pnpm --dir desktop install --frozen-lockfile
+
+      # Ready now: proves the three toolchains build at the tagged commit.
+      - name: Build the web assets
+        run: pnpm --dir desktop run build
+
+      # Everything below belongs to T3.20, which turns this skeleton into a real
+      # release: a PyInstaller spec for the core, the sidecar wiring from T1.28,
+      # the NSIS bundle, the signing certificate from T3.21 and the SBOM. A tag
+      # stops here; a dry run only reports.
+      - name: Report what a release still needs
+        if: needs.version.outputs.dry_run == 'true'
+        shell: pwsh
+        run: |
+          Write-Host "::notice::toolchains and web assets build at this commit"
+          Write-Host "::notice::still to come — core executable, installer and SBOM (T3.20), sidecar (T1.28), certificate (T3.21), signed latest.json (T3.18)"
+
+      - name: Build the core executable
+        if: needs.version.outputs.dry_run == 'false'
+        shell: pwsh
+        run: |
+          Write-Host "::error::T3.20 has not landed: there is no PyInstaller spec for the core, and T1.28 has not wired it in as a sidecar, so there is no executable to bundle."
+          exit 1
+
+      - name: Build the installer
+        if: needs.version.outputs.dry_run == 'false'
+        shell: pwsh
+        run: |
+          Write-Host "::error::T3.20 has not landed: the Tauri bundle has no sidecar or updater endpoint, and T3.21 has not produced a certificate to sign it with."
+          exit 1
+
+      # Section 7 step 4. A bill of materials is a supply-chain control
+      # (LLM03), not paperwork: it is what makes a later advisory answerable.
+      - name: Generate the software bill of materials
+        if: needs.version.outputs.dry_run == 'false'
+        shell: pwsh
+        run: |
+          Write-Host "::error::T3.20 has not landed: nothing yet writes an SBOM for the Python, Node and Rust trees."
+          exit 1
+
+      - name: Upload the build
+        if: needs.version.outputs.dry_run == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout-${{ needs.version.outputs.version }}
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            sbom/*.json
+          if-no-files-found: error
+
+  publish:
+    name: publish (beta)
+    runs-on: ubuntu-latest
+    needs: [version, build]
+    if: needs.version.outputs.dry_run == 'false'
+    permissions:
+      contents: write # creating a release writes a tag object and assets
+    steps:
+      - name: Publish the release and the update manifest
+        shell: bash
+        run: |
+          echo "::error::T3.18 has not landed: there is no signed latest.json for the beta channel, and an unsigned update manifest must never be published — section 8 verifies the signature before anything is installed."
+          exit 1

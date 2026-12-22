@@ -13,6 +13,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # release.yml calls this workflow so a tag is gated by exactly the same
+  # checks as a pull request, with no second copy of them to drift.
+  workflow_call:
 
 permissions:
   contents: read

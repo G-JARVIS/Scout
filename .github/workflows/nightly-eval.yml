@@ -1,0 +1,94 @@
+name: nightly-eval
+
+# docs/specs/07-quality.md section 1: the evaluation suite runs in CI against
+# recorded responses, and nightly against the real provider. Recorded runs catch
+# regressions in Scout; this run catches the other kind — a provider that
+# changed under us, started refusing a prompt, or got slower.
+#
+# It is the only workflow that spends money and the only one holding a provider
+# key, so it is deliberately narrow: no checkout of forks, read-only token, and
+# nothing here touches the installer or main.
+
+on:
+  schedule:
+    # 02:00 UTC daily. Not a Sunday-only run: section 4's weekly review reads
+    # the results, and one data point a week is not enough to see drift.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Which responses to use
+        type: choice
+        options: [live, recorded]
+        default: live
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    name: evaluation suite (${{ inputs.mode || 'live' }})
+    runs-on: windows-latest
+    timeout-minutes: 30 # a hung provider call must not burn an hour
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: core/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project core --frozen
+
+      # The key is optional on purpose. A fork, or this repository before T0.8
+      # adds the secret, should report that it skipped rather than fail every
+      # night for a reason nobody can fix.
+      - name: Check for a provider key
+        id: key
+        shell: pwsh
+        env:
+          SCOUT_PROVIDER_API_KEY: ${{ secrets.SCOUT_PROVIDER_API_KEY }}
+        run: |
+          $mode = '${{ inputs.mode || "live" }}'
+          if ($mode -eq 'live' -and -not $env:SCOUT_PROVIDER_API_KEY) {
+            Write-Host "::notice::no SCOUT_PROVIDER_API_KEY secret — running against recordings instead (T0.8)"
+            $mode = 'recorded'
+          }
+          "mode=$mode" | Out-File $env:GITHUB_OUTPUT -Append
+
+      # Exit code 5 means nothing was collected. The golden set arrives with
+      # T1.30; until then an empty run is honest, not a failure. $ErrorActionPreference
+      # is lowered because GitHub runs pwsh with 'Stop', which turns anything uv
+      # writes to stderr into a terminating error before the exit code is read.
+      - name: Run the evaluation suite
+        shell: pwsh
+        env:
+          SCOUT_EVAL_MODE: ${{ steps.key.outputs.mode }}
+          SCOUT_PROVIDER_API_KEY: ${{ secrets.SCOUT_PROVIDER_API_KEY }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          $ErrorActionPreference = 'Continue'
+          uv run --project core pytest tests/eval --junitxml=eval-results.xml -ra
+          $code = $LASTEXITCODE
+          if ($code -eq 5) {
+            Write-Host "::notice::no golden commands yet (T1.30)"
+            exit 0
+          }
+          exit $code
+
+      # Kept for section 4's weekly review: which commands failed matters more
+      # than that the run was red.
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_number }}
+          path: eval-results.xml
+          if-no-files-found: ignore
+          retention-days: 30
