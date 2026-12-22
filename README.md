@@ -95,6 +95,9 @@ uv run --project core python scripts/fetch_models.py
 uv run --project core python scripts/fetch_models.py --check
 ```
 
+The tests that run a real model are skipped until it is installed, so the suite
+passes on a clean clone and says what it skipped.
+
 Run the core on its own — it starts, logs one health line and exits:
 
 ```powershell

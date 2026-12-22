@@ -24,7 +24,13 @@ from scout.audio.source import (
     MicrophoneError,
     MicrophoneSource,
 )
-from scout.audio.vad import MODEL_FILENAME, SileroVad, VadError, VoiceActivityDetector
+from scout.audio.vad import (
+    MODEL_FILENAME,
+    SileroVad,
+    VadError,
+    VoiceActivityDetector,
+    default_model_path,
+)
 
 __all__ = [
     "FORMAT",
@@ -42,4 +48,5 @@ __all__ = [
     "StopReason",
     "VadError",
     "VoiceActivityDetector",
+    "default_model_path",
 ]

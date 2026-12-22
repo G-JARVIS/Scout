@@ -49,7 +49,9 @@ check-typed-exception = true
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, use magic numbers and build fixtures; none of that is a smell.
-"tests/**/*.py" = ["S101", "S105", "S106", "PLR2004", "ANN401", "ARG001", "ARG002"]
+"tests/**/*.py" = ["S101", "S105", "S106", "PLR2004", "ANN401",
+    # Test signals, not keys: random audio for the voice detector.
+    "S311", "ARG001", "ARG002"]
 # Stubs describe someone else's API; its shape is not ours to tighten.
 "core/stubs/**/*.pyi" = ["ANN401"]
 # A command-line script talks to the console; that is its interface.
