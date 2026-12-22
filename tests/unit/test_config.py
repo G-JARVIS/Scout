@@ -7,8 +7,7 @@ from pathlib import Path
 import keyring
 import pytest
 import structlog
-from keyring.backend import KeyringBackend
-from keyring.errors import KeyringError, PasswordDeleteError
+from keyring.errors import KeyringError
 
 from scout.config import (
     ConfigError,
@@ -22,28 +21,7 @@ from scout.config import (
     write_secret,
 )
 from scout.config.secrets import SERVICE_NAME, SecretStoreError
-
-
-class InMemoryKeyring(KeyringBackend):
-    """A keyring that keeps nothing on the machine running the tests."""
-
-    priority = 1
-
-    def __init__(self) -> None:
-        # keyring ships no type information for its backend base class.
-        super().__init__()  # type: ignore[no-untyped-call]
-        self.store: dict[tuple[str, str], str] = {}
-
-    def get_password(self, service: str, username: str) -> str | None:
-        return self.store.get((service, username))
-
-    def set_password(self, service: str, username: str, password: str) -> None:
-        self.store[(service, username)] = password
-
-    def delete_password(self, service: str, username: str) -> None:
-        if (service, username) not in self.store:
-            raise PasswordDeleteError(username)
-        del self.store[(service, username)]
+from tests.unit.conftest import InMemoryKeyring
 
 
 class BrokenKeyring(InMemoryKeyring):
@@ -54,16 +32,6 @@ class BrokenKeyring(InMemoryKeyring):
 
     def set_password(self, service: str, username: str, password: str) -> None:
         raise KeyringError("no credential store")
-
-
-@pytest.fixture
-def credential_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryKeyring:
-    backend = InMemoryKeyring()
-    monkeypatch.setattr(keyring, "get_keyring", lambda: backend)
-    monkeypatch.setattr(keyring, "get_password", backend.get_password)
-    monkeypatch.setattr(keyring, "set_password", backend.set_password)
-    monkeypatch.setattr(keyring, "delete_password", backend.delete_password)
-    return backend
 
 
 # Paths

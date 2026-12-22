@@ -50,6 +50,8 @@ check-typed-exception = true
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, use magic numbers and build fixtures; none of that is a smell.
 "tests/**/*.py" = ["S101", "S105", "S106", "PLR2004", "ANN401", "ARG001", "ARG002"]
+# Stubs describe someone else's API; its shape is not ours to tighten.
+"core/stubs/**/*.pyi" = ["ANN401"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -67,7 +69,8 @@ strict = true
 # plugins/ joins this list with the first built-in plugin (T1.21); mypy errors
 # on a directory that holds no Python files.
 files = ["core/src", "scripts", "tests"]
-mypy_path = "core/src:scripts"
+# core/stubs holds hand-written stubs for sqlcipher3, which ships none.
+mypy_path = "core/src:core/stubs:scripts"
 namespace_packages = true
 explicit_package_bases = true
 warn_unreachable = true
