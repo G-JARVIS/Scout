@@ -206,26 +206,15 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo fmt --all --check
 
-      # TEMPORARY, this pull request only: T1.1 adds tauri-plugin-global-shortcut
-      # and there is no Rust toolchain on the machine the change was written on,
-      # so the committed lock has no entry for it yet. This run regenerates the
-      # lock and uploads it; the next commit on this branch commits that file and
-      # puts --locked back.
+      # --locked throughout: Cargo.lock is committed (T0.17), so a dependency
+      # that does not match it is a change somebody has to make on purpose.
       - name: Clippy
         working-directory: desktop/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Rust tests
         working-directory: desktop/src-tauri
-        run: cargo test
-
-      - name: Upload Cargo.lock
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cargo-lock
-          path: desktop/src-tauri/Cargo.lock
-          if-no-files-found: warn
+        run: cargo test --locked
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
@@ -249,11 +238,12 @@ jobs:
       - name: Audit Python dependencies
         run: |
           uv export --project core --frozen --no-dev --no-emit-project --format requirements-txt > requirements.txt
-          # --no-deps: the export is already a complete, pinned list. Without it
-          # pip-audit resolves it again in a throwaway environment, which on a
-          # different Python picks wheels the lock has no hashes for and fails
-          # on the hash check rather than on a vulnerability.
-          uvx pip-audit --requirement requirements.txt --no-deps --strict
+          # --python 3.12: pip-audit resolves the list again in a throwaway
+          # environment, and on any other Python it picks wheels the lock has no
+          # hashes for — which fails on the hash check rather than on a
+          # vulnerability, hiding the thing this job exists to find. The core
+          # supports one Python version; audit that one.
+          uvx --python 3.12 pip-audit --requirement requirements.txt --strict
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

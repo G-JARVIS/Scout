@@ -73,6 +73,10 @@ impl PressState {
     }
 
     /// Whether the key is held right now.
+    ///
+    /// Only the tests read this today. The orb needs it to show a held key
+    /// (F9), which is why it is here rather than inlined into the handler.
+    #[cfg(test)]
     pub fn is_down(&self) -> bool {
         self.down.load(Ordering::SeqCst)
     }
