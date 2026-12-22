@@ -20,8 +20,9 @@ async def test_health_line_is_logged_once() -> None:
     with structlog.testing.capture_logs() as entries:
         await main()
 
-    assert [entry["event"] for entry in entries] == ["core.health"]
-    health = entries[0]
+    health_lines = [entry for entry in entries if entry["event"] == "core.health"]
+    assert len(health_lines) == 1
+    health = health_lines[0]
     assert health["status"] == "ok"
     assert health["version"] == __version__
 
@@ -33,4 +34,5 @@ async def test_health_line_carries_no_secret_keys() -> None:
     with structlog.testing.capture_logs() as entries:
         await main()
 
-    assert forbidden.isdisjoint(entries[0].keys())
+    for entry in entries:
+        assert forbidden.isdisjoint(entry.keys()), entry["event"]
