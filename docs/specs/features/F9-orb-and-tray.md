@@ -1,0 +1,148 @@
+# F9 — Orb and tray
+
+> Status: Draft · Release: v0.1 · Priority: P0 · Owner role: IP
+> Tasks: T1.19 (orb), T1.20 (tray menu), T1.21 (confirmation panel)
+
+## 1. Problem
+
+A voice assistant with no visible state is unnerving: the user cannot tell
+whether it is listening, thinking, or has quietly died. The orb is how Scout
+says what it is doing without saying anything.
+
+## 2. Scope
+
+**In.** The floating orb and its seven states, the microphone level animation,
+the tray icon and menu, and the confirmation panel the Guard needs for clicked
+confirmations.
+
+**Out.** The action log and undo panel (F17), settings and onboarding (F18), and
+the usage dashboard (F23).
+
+## 3. User stories
+
+- As a user, I want to see at a glance whether Scout is listening, so that I am
+  never talking to something that is not.
+- As a user, I want a confirmation I can click, so that a risky action never
+  depends on a word being heard correctly.
+- As a user, I want to quit or mute from the tray, so that I am never stuck with
+  it running.
+
+## 4. Behaviour
+
+1. The orb reflects `state.changed`: `idle`, `listening`, `transcribing`,
+   `thinking`, `confirming`, `acting`, `speaking`
+   (`05-ipc-protocol.md` §5). While `listening`, it animates with `level`.
+2. The orb is always on top, click-through when idle, and draggable. Its
+   position persists between launches.
+3. The tray menu offers: open the panel, mute or unmute the microphone, enable
+   or disable the wake word, and quit.
+4. `confirmation.requested` opens the confirmation panel showing the one-line
+   summary, the risk tier, the masked `args_preview`, and a mark when the turn
+   involved untrusted content. Buttons follow `accepts`: a T3 request offers no
+   voice option at all.
+5. If the core connection drops, the orb shows a disconnected state rather than
+   idle — a dead core must not look like a resting one. The shell reconnects
+   with a fresh token and port (`05-ipc-protocol.md` §2).
+
+## 5. Interfaces
+
+| Direction | Message | Notes |
+| --- | --- | --- |
+| ← | `state.changed` | Drives the orb; `level` animates it |
+| ← | `confirmation.requested` | Opens the panel; `accepts` decides the buttons |
+| → | `confirmation.answered` | `kind: "click"` or `"typed"` |
+| ← | `action.started` / `action.finished` | Progress while `acting` |
+| ← | `shutdown` | Core is going away; show it |
+| → | `mic.mute`, `mode.activate`, `cancel` | From the tray and the orb |
+
+This feature adds no tools: the shell asks the core, it never acts itself.
+
+## 6. Risk tier and Guard rules
+
+No tier — the shell performs no action. But it carries two of the Guard's
+guarantees, so it has rules of its own:
+
+- **The panel shows the masked preview, never raw arguments.** `args_preview`
+  arrives masked and is displayed as received; the shell never asks for more.
+- **The buttons are exactly `accepts`.** A T3 confirmation offers click or typed
+  only. The shell may not add a voice option, and a `confirmation.answered` with
+  a `kind` outside `accepts` is refused by the core anyway — both sides, as the
+  protocol requires.
+- **Untrusted turns are marked.** When `untrusted` is true, the panel says where
+  the content came from, because that is the case where a user most needs to know
+  why they are being asked at all.
+
+## 7. Privacy
+
+- The shell holds no secrets and no database key. It receives only what the core
+  sends, already masked.
+- The orb's position and size are non-secret settings in `config.toml`.
+- Nothing the orb displays is logged by the shell; the core logs the state
+  changes it sent.
+
+## 8. Acceptance criteria
+
+- **AC1.** Given a capture opens, when `state.changed` arrives, then the orb
+  shows `listening` and animates with the microphone level.
+- **AC2.** Given each of the seven states, when it arrives, then the orb shows a
+  visibly distinct state for it.
+- **AC3.** Given the orb is idle, when the user clicks through it, then the click
+  reaches the window underneath.
+- **AC4.** Given the user drags the orb, when Scout restarts, then it reappears
+  where it was left.
+- **AC5.** Given a T2 confirmation with `accepts: ["click", "voice"]`, when the
+  panel opens, then both options are offered and the masked preview is shown.
+- **AC6.** Given a T3 confirmation, when the panel opens, then no voice option is
+  offered.
+- **AC7.** Given a confirmation whose turn is untrusted, when the panel opens,
+  then it says the turn involved untrusted content.
+- **AC8.** Given the core connection drops, when the shell notices, then the orb
+  shows disconnected, not idle, and a reconnect is attempted.
+- **AC9.** Given the tray menu, when the user chooses quit, then the core is
+  asked to shut down and both processes exit.
+
+## 9. Test plan
+
+| Suite | What it covers |
+| --- | --- |
+| Unit | State-to-appearance mapping; buttons derived from `accepts`; the masked preview rendered as received |
+| Integration | Orb driven by real IPC frames; confirmation round trip; reconnect after the core restarts |
+| Evaluation | Not applicable: the golden set asserts routes and tool calls, not pixels |
+| Safety | A confirmation whose summary contains injected text is displayed as text, never interpreted as markup or an instruction |
+| Manual | Orb over full-screen applications and games; tray on a 125% and 150% display; dark and light themes |
+
+## 10. Performance budget
+
+| Stage | Target | Source |
+| --- | --- | --- |
+| State change to orb update | under 50 ms | This spec (the design spec gives no figure) |
+| Confirmation panel open | under 300 ms | This spec |
+
+## 11. Evaluation commands
+
+The orb and tray have no commands of their own; these exercise the states the
+orb must show and the panel it must open.
+
+| Text | Language | Route | Expected tool calls |
+| --- | --- | --- | --- |
+| cancel that | en-IN | rule | none — returns the orb to idle |
+| yes | en-IN | rule | none — answers a pending confirmation |
+| no | en-IN | rule | none — denies a pending confirmation |
+| what are you doing | en-IN | llm | none |
+| quit scout | en-IN | rule | `quit` |
+| rehne do | hinglish | rule | none — cancels |
+| haan kar do | hinglish | rule | none — answers a pending confirmation |
+| nahi | hinglish | rule | none — denies |
+| kya kar rahe ho | hinglish | llm | none |
+| scout band karo | hinglish | rule | `quit` |
+
+## 12. Open questions
+
+- The design spec describes orb states but no colours or shapes. The seven
+  states need a visual language before the UI can be reviewed.
+- Click-through while idle and draggable at the same time is a conflict: the
+  user needs a modifier or an edge to grab. Undecided.
+- Whether the panel is a separate window or an expansion of the orb is a UI
+  decision this spec leaves open.
+- "Disconnected" is not one of the protocol's seven states. The shell needs it,
+  so either the orb has an eighth local state or the protocol gains one.

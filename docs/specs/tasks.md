@@ -41,7 +41,7 @@ means infrastructure with no feature ID of its own.
 | T0.15 | Branch protection on `main`: pull request required, one approving review, CI must pass, no direct pushes | INF | All | Done |
 | T0.16 | Commit-message hook, blocked-word checks for messages and file names, dependabot, pull request template, actions pinned to commit SHAs, `cargo audit` | INF | BD | Done |
 | T0.17 | Commit `Cargo.lock` so the Rust tree is pinned like the other two | INF | IP | Done |
-| T0.18 | Feature specs for F1 to F9 from a template, plus `tests/eval/commands.yaml` with the first 50 commands | INF | All | Not started |
+| T0.18 | Feature specs for F1 to F9 from a template, plus `tests/eval/commands.yaml` with the first 50 commands | INF | All | Done |
 
 ## Phase 1 — v0.1 Core loop (M1, F1–F9)
 
