@@ -132,6 +132,7 @@ These are not optional and are enforced in code, never only in a prompt.
 - One branch per task, named `<task-id>-<short-slug>` (for example `t1.4-guard-tiers`).
 - A merge to `main` needs one review. Release tags are `vX.Y.Z`.
 - Never commit secrets, `.env`, model files, databases or build output. `gitleaks` runs in pre-commit and CI.
+- A `commit-msg` hook rejects a non-conforming subject, a co-author trailer of any kind or a blocked word; CI checks file names against the same list.
 
 ## Definition of done
 

@@ -1,0 +1,61 @@
+version: 2
+
+# Weekly, because a dependency advisory that waits a month is a supply-chain
+# risk (OWASP LLM03) and one that arrives daily is noise nobody reads.
+#
+# Every ecosystem is grouped into one pull request for patch and minor bumps, so
+# a week costs four reviews at most. Majors arrive on their own, since they are
+# the ones that need a decision rather than a glance.
+
+updates:
+  - package-ecosystem: uv
+    directory: /core
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      core-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      desktop-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      shell-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Actions are pinned to commit SHAs, so this is the only thing that moves
+  # them; without it a pinned action is a frozen one.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

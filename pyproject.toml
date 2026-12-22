@@ -8,7 +8,7 @@
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["core/src", "plugins", "tests"]
+src = ["core/src", "plugins", "scripts", "tests"]
 extend-exclude = ["desktop", "website", ".venv"]
 
 [tool.ruff.lint]
@@ -66,8 +66,8 @@ python_version = "3.12"
 strict = true
 # plugins/ joins this list with the first built-in plugin (T1.21); mypy errors
 # on a directory that holds no Python files.
-files = ["core/src", "tests"]
-mypy_path = "core/src"
+files = ["core/src", "scripts", "tests"]
+mypy_path = "core/src:scripts"
 namespace_packages = true
 explicit_package_bases = true
 warn_unreachable = true

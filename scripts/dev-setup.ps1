@@ -52,10 +52,27 @@ if (-not $SkipCore) {
             if ($LASTEXITCODE -ne 0) { throw "uv sync failed with exit code $LASTEXITCODE" }
             Write-Ok "core dependencies installed from core/uv.lock"
 
-            # Installs both stages: pre-commit (fast) and pre-push (slow).
+            # Installs all three stages: pre-commit, commit-msg and pre-push.
             uv run --project core pre-commit install
             if ($LASTEXITCODE -ne 0) { throw "pre-commit install failed with exit code $LASTEXITCODE" }
             Write-Ok "git hooks installed"
+
+            # The blocked-word list is never committed. The repository variable
+            # is the single source of truth; this writes the local copy from it.
+            # Without the GitHub CLI the checks warn and skip, rather than
+            # blocking a developer who cannot reach the variable.
+            $wordList = Join-Path $repo '.git-blocked-words'
+            if (Get-Command gh -ErrorAction SilentlyContinue) {
+                $words = & gh variable get BLOCKED_WORDS --repo G-JARVIS/Scout 2>$null
+                if ($LASTEXITCODE -eq 0 -and $words) {
+                    Set-Content -Path $wordList -Value $words -Encoding utf8
+                    Write-Ok "blocked-word list written to .git-blocked-words"
+                } else {
+                    Write-Warn "could not read the BLOCKED_WORDS variable; the name and message checks will skip"
+                }
+            } else {
+                Write-Warn "GitHub CLI not found; .git-blocked-words not written, so the name and message checks will skip"
+            }
         }
         finally {
             Pop-Location

@@ -35,10 +35,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30 # a hung provider call must not burn an hour
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: core/uv.lock
@@ -90,7 +90,7 @@ jobs:
       # than that the run was red.
       - name: Upload the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eval-results-${{ github.run_number }}
           path: eval-results.xml
