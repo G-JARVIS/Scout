@@ -96,9 +96,10 @@ pub fn parse(combination: &str) -> Result<Shortcut, String> {
 /// it, which usually means another application already holds it.
 pub fn register<R: Runtime>(app: &AppHandle<R>, combination: &str) -> Result<(), String> {
     let shortcut = parse(combination)?;
-    let state: Arc<PressState> = app
-        .try_state::<Arc<PressState>>()
-        .map_or_else(|| Arc::new(PressState::new()), |state| state.inner().clone());
+    let state: Arc<PressState> = app.try_state::<Arc<PressState>>().map_or_else(
+        || Arc::new(PressState::new()),
+        |state| state.inner().clone(),
+    );
 
     let handler_state = state.clone();
     app.global_shortcut()

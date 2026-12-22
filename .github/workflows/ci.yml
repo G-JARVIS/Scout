@@ -249,7 +249,11 @@ jobs:
       - name: Audit Python dependencies
         run: |
           uv export --project core --frozen --no-dev --no-emit-project --format requirements-txt > requirements.txt
-          uvx pip-audit --requirement requirements.txt --strict
+          # --no-deps: the export is already a complete, pinned list. Without it
+          # pip-audit resolves it again in a throwaway environment, which on a
+          # different Python picks wheels the lock has no hashes for and fails
+          # on the hash check rather than on a vulnerability.
+          uvx pip-audit --requirement requirements.txt --no-deps --strict
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
