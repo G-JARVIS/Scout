@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 
 from scout.audio.format import FORMAT, AudioFormat
+from scout.config import app_paths
 from scout.log import get_logger
 
 __all__ = [
@@ -26,11 +27,19 @@ __all__ = [
     "SileroVad",
     "VadError",
     "VoiceActivityDetector",
+    "default_model_path",
 ]
 
 log = get_logger(__name__)
 
 MODEL_FILENAME: Final = "silero_vad.onnx"
+
+
+def default_model_path() -> Path:
+    """Where `scripts/fetch_models.py` puts the model."""
+    return app_paths().models_dir / MODEL_FILENAME
+
+
 DEFAULT_THRESHOLD: Final = 0.5
 
 
@@ -59,11 +68,14 @@ class SileroVad:
 
     def __init__(
         self,
-        model_path: Path,
+        model_path: Path | None = None,
         *,
         threshold: float = DEFAULT_THRESHOLD,
         audio_format: AudioFormat = FORMAT,
     ) -> None:
+        # Default to where the fetcher installs it, so the common case needs no
+        # path and the tests can still point somewhere else.
+        model_path = model_path or default_model_path()
         if not model_path.is_file():
             raise VadError(
                 f"{model_path} is missing. Run python scripts/fetch_models.py to download it."
