@@ -32,7 +32,7 @@ jobs:
     name: secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # gitleaks scans history, not just the tip
       - name: Scan for secrets
@@ -46,10 +46,10 @@ jobs:
     name: core (lint, typecheck, test)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: core/uv.lock
@@ -82,10 +82,10 @@ jobs:
     name: evaluation and safety suites
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: core/uv.lock
@@ -100,12 +100,17 @@ jobs:
       - name: Run the gating suites
         shell: pwsh
         run: |
+          # pwsh runs workflow steps with $ErrorActionPreference = 'Stop', which
+          # turns anything uv writes to stderr into a terminating error before
+          # the exit code can be read. The suites decide this step, not stderr.
+          $ErrorActionPreference = 'Continue'
           uv run --project core pytest tests/eval tests/safety
-          if ($LASTEXITCODE -eq 5) {
+          $code = $LASTEXITCODE
+          if ($code -eq 5) {
             Write-Host "::notice::No golden or safety cases yet (T1.30, T2.22, T2.23)"
             exit 0
           }
-          exit $LASTEXITCODE
+          exit $code
 
   desktop:
     name: desktop (lint, typecheck, test, build)
@@ -114,7 +119,7 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v4
         with:
@@ -145,7 +150,7 @@ jobs:
     name: shell (Rust)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v4
         with:
@@ -185,14 +190,17 @@ jobs:
     name: dependency vulnerabilities
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v6
 
+      # --no-emit-project leaves scout-core itself out: it is an editable local
+      # path, which pip-audit cannot hash, and auditing our own unpublished
+      # package against an advisory database tells us nothing anyway.
       - name: Audit Python dependencies
         run: |
-          uv export --project core --frozen --no-dev --format requirements-txt > requirements.txt
+          uv export --project core --frozen --no-dev --no-emit-project --format requirements-txt > requirements.txt
           uvx pip-audit --requirement requirements.txt --strict
 
       - uses: pnpm/action-setup@v4
