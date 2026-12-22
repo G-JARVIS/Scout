@@ -7,7 +7,6 @@
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::Manager;
 
 /// Build and run the shell.
 ///
