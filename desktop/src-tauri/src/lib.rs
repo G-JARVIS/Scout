@@ -1,9 +1,11 @@
 //! Scout desktop shell.
 //!
-//! T0.4 is deliberately the smallest thing that proves the shell builds: one
-//! window titled Scout and a tray icon with a Quit item. The core sidecar
-//! (T1.28), the IPC handshake (T1.25) and the orb (F9) each arrive with their
-//! own task.
+//! One window, a tray icon, and the push-to-talk hotkey (T1.1). The core
+//! sidecar (T1.28), the IPC handshake (T1.25) and the orb (F9) each arrive with
+//! their own task, so the hotkey's events currently reach the webview and stop
+//! there.
+
+mod hotkey;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -17,7 +19,15 @@ use tauri::tray::TrayIconBuilder;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
+            // A hotkey another application already holds is a clash to report,
+            // not a reason to refuse to start: Ctrl+Space (T1.9) and the tray
+            // still work without it.
+            if let Err(error) = hotkey::register(app.handle(), hotkey::DEFAULT_HOTKEY) {
+                eprintln!("scout: push-to-talk hotkey unavailable: {error}");
+            }
+
             let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit])?;
 

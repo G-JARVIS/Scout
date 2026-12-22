@@ -1,7 +1,7 @@
 # F1 — Activation
 
 > Status: Draft · Release: v0.1 · Priority: P0 · Owner role: VC
-> Tasks: T1.1 (hotkey), T1.2 (wake word), T1.3 (capture and silence)
+> Tasks: T1.1 (hotkey), T1.2 (capture and silence), T1.3 and T1.4 (wake word), T1.11 (hard mute)
 
 ## 1. Problem
 
@@ -147,6 +147,11 @@ precedes a command. The trigger is recorded; the assertion is on the route.
 
 - The design spec does not say whether the wake word stays armed while a command
   is being handled. This spec assumes it does not: one capture at a time.
+- **Silence before any speech.** 0.8 s of silence ends a capture, but a user who
+  presses the hotkey and then thinks for a second has not finished speaking. The
+  spec does not cover that case. T1.2 decided it: the 0.8 s timer starts at the
+  first speech, and a separate, longer patience (4 s, `no_speech_ms`) ends a
+  capture in which nothing was ever said.
 - No second hotkey is specified for dictation (F5). The command box uses
   `Ctrl+Space` (F3), so dictation currently needs a spoken route.
 - Whether a failed hotkey registration (another application owns the

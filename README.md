@@ -86,6 +86,15 @@ uv run --project core mypy ; pnpm --dir desktop typecheck
 uv run --project core pytest ; pnpm --dir desktop test
 ```
 
+Scout's models are downloaded, not committed. Every one is listed in
+`models.toml` with the digest it must have, and the fetcher refuses an entry
+with no pinned digest and deletes a download that does not match:
+
+```powershell
+uv run --project core python scripts/fetch_models.py
+uv run --project core python scripts/fetch_models.py --check
+```
+
 Run the core on its own — it starts, logs one health line and exits:
 
 ```powershell

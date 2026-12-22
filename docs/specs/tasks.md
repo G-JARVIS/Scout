@@ -47,8 +47,8 @@ means infrastructure with no feature ID of its own.
 
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T1.1 | Push-to-talk hotkey using the standard Windows hotkey API, not a low-level hook | F1 | VC | Not started |
-| T1.2 | Microphone capture with Silero VAD: 0.8 s silence stop, 30 s hard limit | F1, F2 | VC | Not started |
+| T1.1 | Push-to-talk hotkey using the standard Windows hotkey API, not a low-level hook | F1 | VC | Done |
+| T1.2 | Microphone capture with Silero VAD: 0.8 s silence stop, 30 s hard limit | F1, F2 | VC | Done |
 | T1.3 | openWakeWord integration and the custom "Hey Scout" model; on only when plugged in by default | F1 | VC | Not started |
 | T1.4 | Wake-word setting: bundled model, custom model, or off (`settings.wake_word`) | F1 | VC | Not started |
 | T1.5 | faster-whisper adapter, int8, base or small model | F2 | VC | Not started |

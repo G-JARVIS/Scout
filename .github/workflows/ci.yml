@@ -206,11 +206,26 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo fmt --all --check
 
-      # --locked throughout: Cargo.lock is committed (T0.17), so a dependency
-      # that does not match it is a change somebody has to make on purpose.
+      # TEMPORARY, this pull request only: T1.1 adds tauri-plugin-global-shortcut
+      # and there is no Rust toolchain on the machine the change was written on,
+      # so the committed lock has no entry for it yet. This run regenerates the
+      # lock and uploads it; the next commit on this branch commits that file and
+      # puts --locked back.
       - name: Clippy
         working-directory: desktop/src-tauri
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+      - name: Upload Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-lock
+          path: desktop/src-tauri/Cargo.lock
+          if-no-files-found: warn
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
