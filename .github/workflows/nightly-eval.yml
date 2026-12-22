@@ -54,8 +54,12 @@ jobs:
         shell: pwsh
         env:
           SCOUT_PROVIDER_API_KEY: ${{ secrets.SCOUT_PROVIDER_API_KEY }}
+          # Read through the environment, never interpolated into the script:
+          # an expression pasted into a run block is how a workflow becomes a
+          # script-injection target.
+          SCOUT_EVAL_MODE_INPUT: ${{ inputs.mode || 'live' }}
         run: |
-          $mode = '${{ inputs.mode || "live" }}'
+          $mode = $env:SCOUT_EVAL_MODE_INPUT
           if ($mode -eq 'live' -and -not $env:SCOUT_PROVIDER_API_KEY) {
             Write-Host "::notice::no SCOUT_PROVIDER_API_KEY secret — running against recordings instead (T0.8)"
             $mode = 'recorded'
