@@ -49,7 +49,15 @@ hook.
 `main` takes changes only through a pull request with **one review from a
 teammate** and green CI. Nobody pushes to `main` directly — that rule comes from
 the design spec's release pipeline, not from preference, and it is enforced by a
-branch protection rule on GitHub.
+branch protection rule on GitHub: the `ci` check must pass, the branch must be
+up to date with `main`, review threads must be resolved, and force pushes and
+branch deletion are refused.
+
+**Include administrators** is deliberately off while Scout has a single
+maintainer: with it on and one approval required, nobody could merge anything,
+since GitHub does not let you approve your own pull request. The rule therefore
+binds collaborators today and the owner merges with an admin override. Turn it
+on the day a second maintainer can review.
 
 Keep a branch to one task. If you find something else on the way, add it to
 `tasks.md` rather than widening the change.
