@@ -206,28 +206,18 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo fmt --all --check
 
+      # --locked throughout: Cargo.lock is committed (T0.17), so a dependency
+      # that does not match it is a change somebody has to make on purpose.
       - name: Clippy
         working-directory: desktop/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
-      # cargo audit needs Cargo.lock, which the build above generates. The
-      # lock file is not committed yet: see T0.17.
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
 
       - name: Audit Rust dependencies
         working-directory: desktop/src-tauri
         run: cargo audit --deny warnings
-
-      # Uploaded so the generated lock file can be committed (T0.17) instead of
-      # being regenerated, unpinned, on every run.
-      - name: Upload Cargo.lock
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cargo-lock
-          path: desktop/src-tauri/Cargo.lock
-          if-no-files-found: warn
 
   deps:
     name: dependency vulnerabilities
