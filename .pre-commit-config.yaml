@@ -19,6 +19,10 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=lf]
+        # .gitattributes checks these out with CRLF on purpose, because that is
+        # what cmd.exe and PowerShell expect. Without this the hook rewrites
+        # them to LF on every run and git reports them as changed.
+        exclude: '\.(bat|cmd|ps1)$'
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-yaml

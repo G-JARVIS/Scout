@@ -29,7 +29,7 @@ means infrastructure with no feature ID of its own.
 | T0.3 | ruff and `mypy --strict` config, pre-commit hooks, gitleaks | INF | BD | Done |
 | T0.4 | Tauri 2 + React + TypeScript + Vite + Tailwind skeleton, ESLint, Vitest | INF | IP | Done |
 | T0.5 | `ci.yml`: lint, typecheck, unit, integration, eval, dependency scan, secret scan | INF | BD | Done |
-| T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Not started |
+| T0.6 | `release.yml` and `nightly-eval.yml` skeletons on Windows runners | INF | VC | Done |
 | T0.7 | `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` (MIT) and `.gitignore` | INF | All | Done |
 | T0.8 | Each member obtains a provider key and stores it in Credential Manager | INF | All | Not started |
 | T0.9 | Reference laptop set up; latency benchmark harness that can record per-stage timings | INF | VC | Not started |
