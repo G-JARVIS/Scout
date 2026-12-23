@@ -54,7 +54,7 @@ means infrastructure with no feature ID of its own.
 | T1.5 | faster-whisper adapter, int8, base or small model | F2 | VC | Done |
 | T1.6 | Speech-to-text adapter interface plus the opt-in Groq Whisper cloud implementation | F2 | VC | Done |
 | T1.7 | Audio is discarded right after transcription, with a test that proves nothing is written | F2 | VC | Done |
-| T1.8 | Hinglish vocabulary hints and the team's own recorded test clips | F2 | VC | Not started |
+| T1.8 | Hinglish vocabulary hints and the team's own recorded test clips | F2 | VC | Hints done; clips need the team |
 | T1.9 | Ctrl+Space command box | F3 | IP | Not started |
 | T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
 | T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |

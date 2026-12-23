@@ -41,6 +41,7 @@ from scout.stt.base import (
     confidence_of,
     language_of,
 )
+from scout.stt.hinglish import HINT
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from faster_whisper import WhisperModel
@@ -106,27 +107,20 @@ LANGUAGE_CODES: Final = {"en": "en", "hi": "hi", "auto": None}
 which is what Hinglish needs: there is no code for it."""
 
 
-HINGLISH_HINT: Final = (
-    "chrome kholo, volume thirty kar do, gaana chala do youtube pe, "
-    "mujhe python decorators samjhao, kal ka kaam kya tha."
-)
-"""A few words of Hinglish, handed to the decoder as the text that came before.
+HINGLISH_HINT: Final = HINT
+"""The vocabulary the decoder is biased towards, from `hinglish.py`.
 
-Whisper biases towards the vocabulary of its initial prompt, which is the only
-lever a caller has over an engine that has no Hinglish language code at all.
-The words are F2's own evaluation commands; T1.8 replaces them with the team's
-recorded vocabulary.
-
-It is not used when a language is forced: someone who set `language = "en"` is
-asking for English, and seeding Hindi words would work against them.
+Whisper leans towards English spellings of Hindi words without it — "cholo" for
+"kholo" — and a misspelled verb is a command the router cannot match. It is not
+used when a language is forced: see `hint_for`.
 """
 
 
 def hint_for(language: str | None, hint: str | None = HINGLISH_HINT) -> str | None:
     """The initial prompt to decode with, if any.
 
-    None when a language is forced: someone who set `language = "en"` asked for
-    English, and seeding Hindi words would work against them.
+    None when a language is forced: somebody who set `language = "en"` asked
+    for English, and seeding Hindi words would work against them.
     """
     return None if language else hint
 

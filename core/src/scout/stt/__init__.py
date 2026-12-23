@@ -31,6 +31,7 @@ from scout.stt.engine import (
     transcriber_for,
     with_local_fallback,
 )
+from scout.stt.hinglish import HINT, looks_hinglish, markers_in
 from scout.stt.whisper import (
     COMPUTE_TYPE,
     DEFAULT_SIZE,
@@ -52,6 +53,7 @@ __all__ = [
     "GROQ_MODEL",
     "GROQ_SECRET_REF",
     "HINGLISH_HINT",
+    "HINT",
     "MODEL_DIR_NAME",
     "MODEL_FILES",
     "MODEL_SIZES",
@@ -66,6 +68,8 @@ __all__ = [
     "engine_language",
     "hint_for",
     "language_of",
+    "looks_hinglish",
+    "markers_in",
     "model_dir_name",
     "model_path",
     "transcribe_capture",
