@@ -24,6 +24,7 @@ import re
 from dataclasses import dataclass
 from typing import Final, Protocol, runtime_checkable
 
+from scout.ipc.messages import ErrorCode
 from scout.ipc.protocol import Language
 
 __all__ = [
@@ -43,7 +44,29 @@ class TranscriptionError(Exception):
     Not raised for silence, or for a transcript nobody can make sense of —
     those are empty transcripts, and the turn ends with "I didn't catch that"
     rather than an error (F2 §4.3).
+
+    It carries the IPC error code and whether trying again could work, because
+    the engine is the only thing that knows: a missing model file will still be
+    missing in a second, and a provider that returned 503 might not be. The
+    pipeline turns this into an `error` frame (F2 §5) without having to guess.
+
+    Args:
+        message: One user-facing sentence, as `ErrorPayload` requires: no stack
+            traces, no paths outside Scout's folders, no secrets.
+        code: Which `ErrorCode` this is.
+        retryable: Whether the same request could succeed if repeated.
     """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: ErrorCode = "internal",
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.code: Final[ErrorCode] = code
+        self.retryable: Final[bool] = retryable
 
 
 DEVANAGARI: Final = re.compile(r"[\u0900-\u097F]")
