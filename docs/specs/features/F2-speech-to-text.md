@@ -92,7 +92,19 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 
 ## 7. Privacy
 
-- Audio stays in memory; only text is persisted (`06-data-model.md`).
+- Audio stays in memory; only text is persisted (`06-data-model.md`). A capture
+  is held in a mutable buffer so that discarding it **overwrites** the
+  recording rather than dropping a reference to it: immutable bytes would stay
+  in the process until the allocator happened to reuse the page, which is not
+  the same thing as discarding them.
+- Transcribing goes through `transcribe_capture`, which discards in a `finally`.
+  "The pipeline calls discard when it is done" holds until someone returns
+  early, raises, or adds a branch; a `finally` holds regardless.
+- What Scout cannot overwrite is a copy made by something else — numpy's
+  float32 version inside the engine, whatever an HTTP library buffered. Those
+  belong to their libraries and go when the call returns. The capture, and the
+  WAV container built for a cloud request, are the copies Scout owns, and both
+  are overwritten.
 - The transcript is stored in `commands.text` inside the encrypted database.
 - Transcripts are logged at **DEBUG only** and masked; INFO carries `stt_ms`,
   the language and the confidence, never the words
@@ -130,7 +142,7 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 | Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs; the size setting; the hint withheld when a language is forced |
 | Integration | Recorded clips through capture to `transcript.final`, partials in order; the real engine over a real recording, and the five-second measurement |
 | Evaluation | All 100 golden commands run from recorded audio where available, from text otherwise |
-| Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+; the provider key never reaches a log file, read back from the file rather than a recorder |
+| Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+; the provider key never reaches a log file, read back from the file rather than a recorder; a whole turn writes no audio anywhere, and a discarded capture is overwritten rather than forgotten (`tests/safety/test_audio_is_not_kept.py`) |
 | Manual | Accented English, fan noise, two people talking |
 
 ## 10. Performance budget

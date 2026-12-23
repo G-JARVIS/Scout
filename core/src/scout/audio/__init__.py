@@ -19,6 +19,7 @@ from scout.audio.capture import (
     CaptureResult,
     MutedError,
     StopReason,
+    zero_bytes,
 )
 from scout.audio.format import FORMAT, AudioFormat
 from scout.audio.listener import (
@@ -80,4 +81,5 @@ __all__ = [
     "detector_for",
     "policy_for",
     "resolve_model",
+    "zero_bytes",
 ]

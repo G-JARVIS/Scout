@@ -136,11 +136,15 @@ class Transcriber(Protocol):
         """What to call this engine in logs and in the interface."""
         ...
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         """Turn 16 kHz mono int16 audio into text.
 
         Args:
-            audio: The capture, as `AudioFormat` describes it.
+            audio: The capture, as `AudioFormat` describes it. A `bytearray`
+                because that is what a capture holds: it can be overwritten
+                when the turn is done (T1.7).
             language: An engine language code to force, or None to let the
                 engine decide — which is what Hinglish needs, since it is not a
                 language any engine has a code for.

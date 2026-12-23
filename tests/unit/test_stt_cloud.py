@@ -359,7 +359,9 @@ class Failing:
         self.retryable = retryable
         self.calls = 0
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         self.calls += 1
         raise TranscriptionError("nope", code="provider_unavailable", retryable=self.retryable)
 
@@ -370,7 +372,9 @@ class Working:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         self.calls += 1
         return Transcript("open chrome", "en-IN", 0.9, 1.0, "working")
 
@@ -401,7 +405,9 @@ async def test_the_language_reaches_the_standby_too() -> None:
     class Remembering(Working):
         language: str | None = None
 
-        async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+        async def transcribe(
+            self, audio: bytes | bytearray, *, language: str | None = None
+        ) -> Transcript:
             self.language = language
             return await super().transcribe(audio, language=language)
 

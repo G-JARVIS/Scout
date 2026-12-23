@@ -15,15 +15,50 @@ find out their key is wrong.
 
 from __future__ import annotations
 
+from scout.audio.capture import CaptureResult
 from scout.config import Settings
 from scout.log import get_logger
 from scout.stt.base import Transcriber, Transcript, TranscriptionError
 from scout.stt.cloud import GroqWhisper
 from scout.stt.whisper import FasterWhisper
 
-__all__ = ["FallbackTranscriber", "transcriber_for", "with_local_fallback"]
+__all__ = [
+    "FallbackTranscriber",
+    "transcribe_capture",
+    "transcriber_for",
+    "with_local_fallback",
+]
 
 log = get_logger(__name__)
+
+
+async def transcribe_capture(
+    capture: CaptureResult,
+    transcriber: Transcriber,
+    *,
+    language: str | None = None,
+) -> Transcript:
+    """Transcribe a capture and destroy the audio, whatever happens.
+
+    This exists so that discarding is structural rather than remembered
+    (T1.7). "The pipeline calls `discard` when it is done" is a sentence that
+    holds until the day someone returns early, raises, or adds a branch; a
+    `finally` holds regardless. Any code that transcribes a capture goes
+    through here.
+
+    The transcript that comes back has the words in it — that is the point of
+    transcribing — and those are stored in the encrypted database
+    (`06-data-model.md`). The *audio* is what never outlives the turn.
+
+    Args:
+        capture: The capture to transcribe. Its audio is gone afterwards.
+        transcriber: Whichever engine the user chose.
+        language: An engine language code to force, or None to let it decide.
+    """
+    try:
+        return await transcriber.transcribe(capture.audio, language=language)
+    finally:
+        capture.discard()
 
 
 class FallbackTranscriber:
@@ -43,7 +78,9 @@ class FallbackTranscriber:
     def name(self) -> str:
         return f"{self._primary.name} then {self._standby.name}"
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         try:
             return await self._primary.transcribe(audio, language=language)
         except TranscriptionError as error:

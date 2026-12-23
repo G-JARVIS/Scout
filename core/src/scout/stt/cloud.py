@@ -31,6 +31,7 @@ from typing import Any, Final
 
 import httpx
 
+from scout.audio.capture import zero_bytes
 from scout.audio.format import BYTES_PER_SAMPLE, FORMAT, AudioFormat
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
@@ -70,7 +71,7 @@ against a bug rather than a real constraint."""
 RETRYABLE_STATUS: Final = frozenset({408, 429, 500, 502, 503, 504})
 
 
-def wav_bytes(audio: bytes, audio_format: AudioFormat = FORMAT) -> bytes:
+def wav_bytes(audio: bytes | bytearray, audio_format: AudioFormat = FORMAT) -> bytearray:
     """Wrap raw PCM in a WAV container.
 
     The capture path carries bare samples; the API wants a file it can
@@ -84,7 +85,9 @@ def wav_bytes(audio: bytes, audio_format: AudioFormat = FORMAT) -> bytes:
         container.setsampwidth(BYTES_PER_SAMPLE)
         container.setframerate(audio_format.sample_rate)
         container.writeframes(audio)
-    return buffer.getvalue()
+    # A bytearray so the caller can overwrite it once the request is done: this
+    # is a second complete copy of the user's voice (T1.7).
+    return bytearray(buffer.getvalue())
 
 
 class GroqWhisper:
@@ -112,7 +115,9 @@ class GroqWhisper:
     def name(self) -> str:
         return f"groq ({self._model})"
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         """Send one capture to Groq and return what it heard.
 
         Raises:
@@ -139,7 +144,13 @@ class GroqWhisper:
                 code="internal",
             )
 
-        body = await self._post(payload, language)
+        try:
+            body = await self._post(payload, language)
+        finally:
+            # The container was a copy of the recording. Whatever the request
+            # did, Scout does not keep it a moment longer than the call.
+            zero_bytes(payload)
+            payload.clear()
         segments = [
             Segment(
                 text=str(segment.get("text", "")),
@@ -167,7 +178,7 @@ class GroqWhisper:
         log.debug("stt.transcript", text=transcript.text)
         return transcript
 
-    async def _post(self, payload: bytes, language: str | None) -> dict[str, Any]:
+    async def _post(self, payload: bytearray, language: str | None) -> dict[str, Any]:
         key = self._key()
         data: dict[str, str] = {
             "model": self._model,
@@ -224,11 +235,11 @@ class GroqWhisper:
             ) from exc
         return body
 
-    async def _send(self, key: str, payload: bytes, data: dict[str, str]) -> httpx.Response:
+    async def _send(self, key: str, payload: bytearray, data: dict[str, str]) -> httpx.Response:
         # Authorization header, not a query parameter: a URL ends up in logs,
         # proxies and error messages, and a key must not.
         headers = {"Authorization": f"Bearer {key}"}
-        files = {"file": ("capture.wav", payload, "audio/wav")}
+        files = {"file": ("capture.wav", bytes(payload), "audio/wav")}
 
         if self._client is not None:
             return await self._client.post(GROQ_ENDPOINT, headers=headers, files=files, data=data)

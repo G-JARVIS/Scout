@@ -207,10 +207,13 @@ async def test_the_result_counts_only_the_speech_frames() -> None:
 
 
 def test_discarding_keeps_the_record_and_drops_the_audio() -> None:
-    result = CaptureResult(audio=SPEECH, reason=StopReason.SILENCE, duration_ms=32, speech_ms=32)
+    result = CaptureResult(
+        audio=bytearray(SPEECH), reason=StopReason.SILENCE, duration_ms=32, speech_ms=32
+    )
     result.discard()
 
     assert result.audio == b""
+    assert result.discarded
     assert result.duration_ms == 32
     assert result.reason is StopReason.SILENCE
 
