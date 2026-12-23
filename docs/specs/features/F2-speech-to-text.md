@@ -54,7 +54,17 @@ not in scope: Hinglish stays Hinglish unless the dictation route asks otherwise.
    as its initial prompt — the only lever an engine with no Hinglish code
    offers. A forced language gets no hint: somebody who set `language = "en"`
    asked for English.
-9. Transcription runs off the event loop. The core is one asyncio loop serving
+9. `settings.stt_engine` chooses where transcription happens: `local` (the
+    default, and the only one that keeps the voice on the machine) or `groq`.
+    Nothing in Scout changes that setting for the user.
+10. A cloud engine that fails in a way that might be temporary — a timeout, a
+    rate limit, a 5xx — falls back to the local engine rather than losing a
+    capture. A failure that will not change, such as a missing or rejected key,
+    is reported instead: falling back would leave the user believing they are
+    using the engine they configured.
+11. Silence is never uploaded. It is answered locally, whichever engine is
+    chosen.
+12. Transcription runs off the event loop. The core is one asyncio loop serving
    IPC, and a second of decoding on it would stop the orb animating and a
    cancel from being heard.
 
@@ -64,7 +74,7 @@ not in scope: Hinglish stays Hinglish unless the dictation route asks otherwise.
 | --- | --- | --- |
 | ← | `transcript.partial` | Text so far; may be revised by the next one |
 | ← | `transcript.final` | Text, language, confidence, `stt_ms` |
-| ← | `error` | `model_missing` |
+| ← | `error` | `model_missing` (local), `provider_unavailable` (cloud) |
 
 This feature adds no tools.
 
@@ -87,7 +97,14 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 - Transcripts are logged at **DEBUG only** and masked; INFO carries `stt_ms`,
   the language and the confidence, never the words
   (`04-security-privacy.md` §7).
-- Nothing is sent to a provider on this route: the default model is local.
+- Nothing is sent to a provider **by default**: `stt_engine` is `local`, and
+  only the user changes it. When they do, every request is logged at INFO with
+  the provider's host and the number of bytes, so §6's "the user sees which AI
+  provider receives their text" is something the log can answer afterwards and
+  not only a sentence in a settings screen.
+- The provider key is read from Credential Manager at the moment of use, never
+  held on an object, never put in a URL, and never logged: it travels in an
+  `Authorization` header, and `scout.log` redacts anything shaped like a key.
 
 ## 8. Acceptance criteria
 
@@ -113,7 +130,7 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 | Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs; the size setting; the hint withheld when a language is forced |
 | Integration | Recorded clips through capture to `transcript.final`, partials in order; the real engine over a real recording, and the five-second measurement |
 | Evaluation | All 100 golden commands run from recorded audio where available, from text otherwise |
-| Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+ |
+| Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+; the provider key never reaches a log file, read back from the file rather than a recorder |
 | Manual | Accented English, fan noise, two people talking |
 
 ## 10. Performance budget

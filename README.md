@@ -121,7 +121,16 @@ wake_word = "bundled"            # the phrase Scout ships with
 # wake_word = "custom:hey_scout_v1.onnx"   # a model in Scout's models folder
 wake_word_on_battery = false     # listening costs battery, so this is off
 stt_model = "base"               # Whisper weights: tiny, base or small
+stt_engine = "local"             # local keeps your voice on this machine
 language = "auto"                # en, hi, or auto for Hinglish
+```
+
+`stt_engine = "groq"` sends captures to Groq instead, which is faster and more
+accurate and means your voice leaves the machine. It needs a key in Windows
+Credential Manager under `Scout` / `provider/groq`:
+
+```powershell
+uv run --project core python -c "from scout.config.secrets import write_secret; write_secret('provider/groq', input('key: '))"
 ```
 
 `language = "auto"` is what Hinglish needs: no engine has a code for it, so

@@ -151,6 +151,11 @@ class Settings(BaseModel):
     # not have fails with the fetcher named rather than downloading weights
     # nobody reviewed (F2 §4.6).
     stt_model: Literal["tiny", "base", "small"] = "base"
+    # Where transcription happens. `local` keeps the user's voice on their own
+    # machine and is the default for that reason alone; `groq` is faster and
+    # more accurate and sends the audio to a company, which is a choice only
+    # the user gets to make (`04-security-privacy.md` §6).
+    stt_engine: Literal["local", "groq"] = "local"
     hotkey: str = "ctrl+alt+space"
 
     # Interface

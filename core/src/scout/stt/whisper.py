@@ -57,7 +57,6 @@ __all__ = [
     "hint_for",
     "model_dir_name",
     "model_path",
-    "transcriber_for",
 ]
 
 log = get_logger(__name__)
@@ -177,13 +176,16 @@ class FasterWhisper:
         if missing:
             raise TranscriptionError(
                 f"the speech model in {self._directory} is missing {', '.join(missing)}. "
-                "Run python scripts/fetch_models.py to download it."
+                "Run python scripts/fetch_models.py to download it.",
+                code="model_missing",
             )
 
         try:
             from faster_whisper import WhisperModel  # noqa: PLC0415 - costs a second to import
         except ImportError as exc:  # pragma: no cover - the dependency is declared
-            raise TranscriptionError("faster-whisper is required for transcription") from exc
+            raise TranscriptionError(
+                "faster-whisper is required for transcription", code="model_missing"
+            ) from exc
 
         try:
             self._model: WhisperModel = WhisperModel(
@@ -259,15 +261,10 @@ class FasterWhisper:
                 for segment in segments
             ]
         except Exception as exc:
-            raise TranscriptionError("the speech engine failed on a capture") from exc
+            raise TranscriptionError(
+                "the speech engine failed on a capture", code="internal", retryable=True
+            ) from exc
         return collected, str(info.language)
-
-
-def transcriber_for(settings: Settings, *, directory: Path | None = None) -> FasterWhisper:
-    """Build the local transcriber from settings. T1.6 adds the cloud engine."""
-    transcriber = FasterWhisper(directory, size=settings.stt_model)
-    log.info("stt.selected", engine=transcriber.name, language=settings.language)
-    return transcriber
 
 
 def engine_language(settings: Settings) -> str | None:

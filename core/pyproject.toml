@@ -8,6 +8,7 @@ license = "MIT"
 
 dependencies = [
     "faster-whisper>=1.2,<2",
+    "httpx>=0.28,<0.29",
     "keyring>=25.5,<26",
     "numpy>=2.1,<3",
     "onnxruntime>=1.20,<2",
