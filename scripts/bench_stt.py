@@ -46,8 +46,9 @@ class Measurement:
     seconds: float
     stt_ms: float
     ratio: float
-    """Milliseconds of work per second of audio: the figure that carries over
-    to a clip of a different length."""
+    """Milliseconds of work per second of audio. Useful for comparing clips,
+    but it does not carry over to a clip of a different length: the cost is a
+    fixed 30 s window, not the audio."""
 
     language: str
     confidence: float
@@ -99,10 +100,13 @@ async def run(size: str, repeat: int, clips: list[Path]) -> tuple[list[Measureme
         runs.extend(await measure(engine, clip, read_wav(clip), repeat))
 
     budget = BUDGETS[Stage.TRANSCRIBE]
-    # Every clip scaled to the five seconds the budget is written for, so a
-    # two-second fixture cannot flatter the result.
-    scaled = [run.ratio * 5 for run in runs]
-    median = statistics.median(scaled)
+    # Measured time, not time scaled to five seconds. Whisper pads every call
+    # to a 30 s window, so a one-second clip costs about what a five-second one
+    # costs (F2 §10) and scaling by duration would turn a short fixture into a
+    # fictional disaster. The clip lengths are in the table above: a fixture
+    # much shorter than five seconds flatters the result only slightly, and
+    # `five-seconds.wav` is there so it does not have to.
+    median = statistics.median(run.stt_ms for run in runs)
 
     width = max(len(run.clip) for run in runs)
     print(f"{'clip':<{width}}  {'audio':>7}  {'stt':>8}  {'ms/s':>7}  lang      conf  chars")
@@ -114,8 +118,9 @@ async def run(size: str, repeat: int, clips: list[Path]) -> tuple[list[Measureme
         )
 
     print(
-        f"\nmedian for five seconds of audio: {median:.0f} ms"
-        f" (budget {budget.floor_ms:.0f}-{budget.ceiling_ms:.0f} ms, {len(runs)} runs)"
+        f"\nmedian transcription: {median:.0f} ms"
+        f" (budget {budget.floor_ms:.0f}-{budget.ceiling_ms:.0f} ms for a 5 s command,"
+        f" {len(runs)} run{'s' if len(runs) != 1 else ''})"
     )
     if median > budget.ceiling_ms:
         print(f"OVER BUDGET by {median - budget.ceiling_ms:.0f} ms")

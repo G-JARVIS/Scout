@@ -127,6 +127,26 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 `tests/fixtures/audio` and exits non-zero if the median misses the ceiling, so
 the budget is a check rather than a hope.
 
+**Measured, and it does not fit.** On an i5-12500H (plugged in, no GPU — the
+class of machine `00-product.md` names), faster-whisper `base` int8 costs:
+
+| Audio | Time | Note |
+| --- | --- | --- |
+| 1 s of speech | 3.1 s | The floor: Whisper pads every call to a 30 s window |
+| 5 s, mostly silence | 3.6 s | A typical command |
+| 5 s, all speech | 8.9 s | Decoding dominates once there are tokens to emit |
+| 10 s, all speech | 22.8 s | Superlinear in tokens, not in audio |
+| Model load | 0.7–1.4 s | Once; the engine is built at startup, not on the first command |
+
+int8 is genuinely active — float32 measures 6.2 s against int8's 3.4 s on the
+same call — and the thread count makes no reliable difference. Neither does a
+warm-up decode: the first call after loading measured 3513 ms and the second
+3519 ms, so there is no cold-start cost to move off the user's first command,
+and a `warm_up` written to do that was removed again. Only the model load is
+worth doing early. So the 500–900 ms
+target is roughly 4× out with these weights, and the cost barely depends on how
+long the command was.
+
 ## 11. Evaluation commands
 
 | Text | Language | Route | Expected tool calls |
@@ -144,6 +164,16 @@ the budget is a check rather than a hope.
 
 ## 12. Open questions
 
+- **The transcription budget does not survive its first measurement.** §10 has
+  the figures: `base` int8 costs about 3.1 s for *any* command on an i5-12500H,
+  against a 500–900 ms target, because the cost is a fixed 30 s window rather
+  than the length of what was said. Three ways out, and the choice is the
+  product's rather than this task's: accept a slower local default, ship `tiny`
+  (two to three times faster, less accurate, and Hinglish is where it will show
+  first), or make the cloud engine (T1.6) the default and accept that audio
+  leaves the machine — which inverts the privacy promise in §7. `stt_model` and
+  the T1.6 interface make all three a configuration change rather than a
+  rewrite, so nothing here is blocked on deciding.
 - The design spec names faster-whisper but not the model size. T1.5 ships
   **`base`, multilingual, int8, greedy decoding**: `base.en` cannot do Hinglish
   at all, int8 is what the architecture requires, and beam search costs more

@@ -207,9 +207,9 @@ class FasterWhisper:
         """Transcribe one capture.
 
         Silence is answered with an empty transcript rather than an error: the
-        turn ends with "I didn't catch that" (F2 §4.3), and loading the engine's
-        decoder to confirm that nothing was said is a second of CPU spent on
-        nothing.
+        turn ends with "I didn't catch that" (F2 §4.3). It does not reach the
+        engine at all, which is worth more than it sounds: decoding silence was
+        measured at over two seconds of CPU to produce no words.
         """
         started = time.perf_counter()
         if not audio.strip(b"\x00"):
