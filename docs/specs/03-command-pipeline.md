@@ -125,7 +125,8 @@ confirmation kind, status and undo data. Schema in `06-data-model.md`.
 ## Open questions
 
 - The wake word and the hotkey can both fire; the spec does not define what happens if a trigger arrives while a request is already in flight (queue, ignore, or cancel and restart?).
-- "Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.
+- ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead.
+- `F2-speech-to-text.md` §11 expects "what's the time" to take the **rule** route and call **no tool**. Nothing in F1 to F9 declares a tool that answers it, and a rule names a plugin and a tool, so there is currently nothing for that row to route to. Either a plugin declares a clock tool or the rule route needs a reply-only kind of rule. Not invented either way (T1.12).
 - Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
 - The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?
 - "Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.
