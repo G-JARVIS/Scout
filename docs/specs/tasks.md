@@ -58,7 +58,7 @@ means infrastructure with no feature ID of its own.
 | T1.9 | Ctrl+Space command box | F3 | IP | Not started |
 | T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
 | T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |
-| T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Not started |
+| T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Done |
 | T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Not started |
 | T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Not started |
 | T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Not started |

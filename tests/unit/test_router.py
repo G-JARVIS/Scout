@@ -1,0 +1,340 @@
+"""Tests for the rule route (T1.12).
+
+The acceptance criteria are `F2-speech-to-text.md` §11's command table and
+`03-command-pipeline.md` §1 stage 5: a match at confidence 0.85 or more goes
+straight to the tool with no AI call, and everything else goes to the brain.
+
+The phrases here are the ones the F6 and F7 plugins will declare when they are
+built (T1.21 to T1.23). They are written out in this file rather than imported
+because the plugins do not exist yet, and because a routing test that shared a
+phrase list with the thing it tests would only prove the list is spelled
+consistently.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from scout.router import (
+    CONFIDENCE_FLOOR,
+    Decision,
+    Rule,
+    RuleError,
+    RuleRouter,
+    rules_from_manifest,
+)
+
+APPS = {
+    "id": "apps",
+    "tools": [
+        {
+            "name": "open_app",
+            "risk_tier": 0,
+            "phrases": ["open {name}", "launch {name}", "{name} kholo", "{name} khol do"],
+            "params": {"name": {"type": "string", "maxLength": 100}},
+        }
+    ],
+}
+
+SEARCH = {
+    "id": "search",
+    "tools": [
+        {
+            "name": "web_search",
+            "risk_tier": 0,
+            "phrases": ["search for {query}", "google {query}", "{query} search karo"],
+            "params": {"query": {"type": "string", "maxLength": 500}},
+        },
+        {
+            "name": "youtube_search",
+            "risk_tier": 0,
+            "phrases": [
+                "play {query} on youtube",
+                "youtube pe {query} chalao",
+                "{query} chala do youtube pe",
+            ],
+            "params": {"query": {"type": "string", "maxLength": 500}},
+        },
+    ],
+}
+
+SYSTEM = {
+    "id": "system",
+    "tools": [
+        {
+            "name": "set_volume",
+            "risk_tier": 1,
+            "phrases": [
+                "set volume to {percent}",
+                "volume {percent} kar do",
+                "set the volume to {percent}",
+            ],
+            "params": {"percent": {"type": "integer"}},
+        },
+        {
+            "name": "lock_screen",
+            "risk_tier": 1,
+            "phrases": ["lock the screen", "lock my computer"],
+        },
+        {
+            "name": "shutdown",
+            "risk_tier": 3,
+            "phrases": ["shut down the computer", "shut down my computer"],
+        },
+    ],
+}
+
+
+@pytest.fixture
+def router() -> RuleRouter:
+    rules: list[Rule] = []
+    for manifest in (APPS, SEARCH, SYSTEM):
+        rules.extend(rules_from_manifest(manifest))
+    return RuleRouter(rules)
+
+
+# F2 §11, the rows that name a tool
+
+
+@pytest.mark.parametrize(
+    ("text", "tool", "arguments"),
+    [
+        ("open chrome", "open_app", {"name": "chrome"}),
+        ("set volume to thirty", "set_volume", {"percent": 30}),
+        ("search for python decorators", "web_search", {"query": "python decorators"}),
+        ("play music on youtube", "youtube_search", {"query": "music"}),
+        ("chrome kholo", "open_app", {"name": "chrome"}),
+        ("volume thirty kar do", "set_volume", {"percent": 30}),
+        ("gaana chala do youtube pe", "youtube_search", {"query": "gaana"}),
+    ],
+)
+def test_the_evaluation_commands_route_to_their_tools(
+    router: RuleRouter, text: str, tool: str, arguments: dict[str, object]
+) -> None:
+    """`F2-speech-to-text.md` §11, every row with an expected tool call."""
+    decision = router.route(text)
+
+    assert decision.route == "rule", decision.reason
+    assert decision.tool == tool
+    assert decision.arguments == arguments
+    assert decision.confidence >= CONFIDENCE_FLOOR
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mujhe python decorators samjhao",
+        "kal ka kaam kya tha",
+    ],
+)
+def test_the_evaluation_commands_that_belong_to_the_brain_go_there(
+    router: RuleRouter, text: str
+) -> None:
+    """The other half of §11: these two must not be routed."""
+    decision = router.route(text)
+
+    assert decision.route == "llm", f"routed to {decision.intent}"
+
+
+# The floor
+
+
+def test_a_match_under_the_floor_goes_to_the_brain(router: RuleRouter) -> None:
+    decision = router.route("could you maybe open chrome for me now please")
+
+    assert decision.route == "llm"
+    assert decision.runner_up == "apps.open_app", "the near miss should still be recorded"
+
+
+def test_the_floor_is_the_number_the_spec_gives() -> None:
+    assert CONFIDENCE_FLOOR == 0.85
+
+
+def test_a_misheard_word_still_matches(router: RuleRouter) -> None:
+    """Transcription is imperfect and the router is the first thing to see it.
+    "volyum" is a mishearing of "volume", not a different command."""
+    decision = router.route("set volyum to forty")
+
+    assert decision.route == "rule"
+    assert decision.arguments == {"percent": 40}
+
+
+def test_a_different_word_does_not_match(router: RuleRouter) -> None:
+    """The other side of that: fuzzy matching that accepts anything is a
+    router that routes everything."""
+    assert router.route("set value to forty").route == "llm"
+
+
+# Words nobody accounted for
+
+
+def test_a_command_buried_in_a_longer_sentence_is_not_routed(router: RuleRouter) -> None:
+    """The safety-relevant case.
+
+    Without a penalty for unaccounted-for words, a short phrase matches the
+    start of any sentence at full confidence, and a tool runs because its name
+    was buried in a longer request.
+    """
+    decision = router.route("lock the screen and then delete all my files")
+
+    assert decision.route == "llm", f"routed to {decision.intent}"
+
+
+def test_a_phrase_ending_in_a_slot_still_swallows_the_rest(router: RuleRouter) -> None:
+    """A limit of this design, asserted rather than hidden.
+
+    "open {name}" has nothing after the slot, so the slot takes every word to
+    the end of the sentence and there is nothing left over to penalise. The
+    command routes, and `open_app` is handed a name no application has —
+    which F6 §4.2 answers by naming what was not found.
+
+    That is harmless for a launcher and wrong for anything the Guard would ask
+    about, which is why a phrase above T1 may not end in a slot at all
+    (`test_a_risky_phrase_may_not_end_in_a_slot`). The two tests are the whole
+    of this design's answer to compound sentences; the brain is what actually
+    understands them.
+    """
+    decision = router.route("open chrome and then delete all my files")
+
+    assert decision.route == "rule"
+    assert decision.arguments == {"name": "chrome and then delete all my files"}
+
+
+def test_a_risky_phrase_may_not_end_in_a_slot() -> None:
+    """The half of that which would matter, refused when the rule is built.
+
+    A plugin cannot declare "delete {path}" for a T3 tool, because the slot
+    would take the rest of the sentence and the Guard would then confirm an
+    argument the user never said.
+    """
+    with pytest.raises(RuleError, match="ends in a slot"):
+        Rule(
+            plugin="files",
+            tool="delete",
+            phrase="delete {path}",
+            risk_tier=3,
+            params={"path": {"type": "string"}},
+        )
+
+    assert (
+        Rule(
+            plugin="files",
+            tool="delete",
+            phrase="delete {path} permanently",
+            risk_tier=3,
+            params={"path": {"type": "string"}},
+        ).intent
+        == "files.delete"
+    )
+
+
+def test_a_number_slot_does_not_take_a_sentence(router: RuleRouter) -> None:
+    """`percent` is "thirty" or "forty five", never nine words of opinion."""
+    assert router.route("set volume to whatever you think is reasonable").route == "llm"
+
+
+def test_one_polite_word_does_not_break_a_command(router: RuleRouter) -> None:
+    """It still has to work for people who say please."""
+    assert router.route("please open chrome").route == "rule"
+
+
+def test_a_slot_takes_the_words_it_should(router: RuleRouter) -> None:
+    """ "search for X" where X is long is still that command: the words are
+    inside the slot, not outside it."""
+    decision = router.route("search for how to pin a dependency in python")
+
+    assert decision.route == "rule"
+    assert decision.arguments == {"query": "how to pin a dependency in python"}
+
+
+# Ambiguity
+
+
+def test_two_rules_that_are_too_close_go_to_the_brain() -> None:
+    """Picking the higher of two near-identical scores is picking by load
+    order. The brain can ask which was meant."""
+    router = RuleRouter(
+        [
+            Rule(plugin="a", tool="first", phrase="open the file"),
+            Rule(plugin="b", tool="second", phrase="open the files"),
+        ]
+    )
+
+    decision = router.route("open the file")
+
+    assert decision.route == "llm"
+    assert "too close" in decision.reason
+
+
+def test_two_phrases_for_the_same_tool_are_not_a_tie() -> None:
+    """A tool with an English and a Hinglish phrase for the same command is
+    the normal case, not an ambiguity."""
+    router = RuleRouter(rules_from_manifest(APPS))
+
+    assert router.route("chrome kholo").route == "rule"
+
+
+# Nothing at all
+
+
+@pytest.mark.parametrize("text", ["", "   ", "uh", "mmm hmm"])
+def test_nothing_useful_goes_to_the_brain(router: RuleRouter, text: str) -> None:
+    assert router.route(text).route == "llm"
+
+
+def test_the_router_never_raises_on_strange_input(router: RuleRouter) -> None:
+    """A transcript is user content (F2 §6). Anything it does not understand
+    is a brain-route decision, never an exception."""
+    for text in ["{query}", "}{", "🙂", "a" * 5000, "open open open open"]:
+        assert router.route(text).route in {"rule", "llm"}
+
+
+# What gets recorded
+
+
+def test_a_decision_logs_what_it_decided_and_not_what_was_said(router: RuleRouter) -> None:
+    """`04-security-privacy.md` §7: an INFO line carries the event and the
+    outcome, never the transcript or the arguments."""
+    decision = router.route("search for my home address")
+
+    fields = decision.as_log_fields()
+
+    assert fields["route"] == "rule"
+    assert fields["intent"] == "search.web_search"
+    assert "my home address" not in str(fields)
+    assert "arguments" not in fields
+
+
+def test_the_decision_carries_what_the_guard_needs(router: RuleRouter) -> None:
+    decision = router.route("lock the screen")
+
+    assert decision.plugin == "system"
+    assert decision.tool == "lock_screen"
+    assert decision.risk_tier == 1
+
+
+def test_a_routed_decision_is_not_permission_to_run(router: RuleRouter) -> None:
+    """Stage 7 applies to the rule route too: a T3 command is routed, and the
+    Guard is what stops it. The router's job is to say which tool was meant."""
+    decision = router.route("shut down the computer")
+
+    assert decision.route == "rule"
+    assert decision.risk_tier == 3
+
+
+def test_an_unroutable_command_says_why(router: RuleRouter) -> None:
+    assert router.route("what is the capital of france").reason == "no phrase matched"
+
+
+def test_decisions_are_frozen(router: RuleRouter) -> None:
+    """The pipeline passes this to the Guard and the log; neither may edit it."""
+    decision = router.route("open chrome")
+
+    with pytest.raises(AttributeError):
+        decision.confidence = 1.0  # type: ignore[misc]
+
+
+def test_an_empty_router_routes_nothing() -> None:
+    """With no plugins loaded there are no phrases, and every command is the
+    brain's. Uninstalling a plugin takes its commands away with it."""
+    assert RuleRouter([]).route("open chrome") == Decision(route="llm", reason="no phrase matched")

@@ -31,7 +31,11 @@ simple alias list.
 
 1. The rule router matches the command against its intent patterns. A match at
    **confidence ≥ 0.85** runs directly; below that the command goes to the brain
-   route (`02-architecture.md`).
+   route (`02-architecture.md`). The patterns are the `phrases` this plugin
+   declares in its manifest, English and Hinglish in the same list; the router
+   keeps no command list of its own, so uninstalling a plugin takes its phrases
+   away. How the confidence is computed is **ADR 0008** (T1.12), including the
+   rule that a phrase for a T2 or higher tool may not end in a slot.
 2. `open_app` resolves a name through an alias table and the Start-menu index,
    then launches it. An unknown name produces a short reply naming what was not
    found, not a guess at a different application.
