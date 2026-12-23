@@ -1,0 +1,52 @@
+id = "web"
+name = "Web"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Open URLs and search the web or YouTube"
+permissions = ["browser.open"]
+
+[[tools]]
+name = "open_url"
+description = "Open a web address in the default browser"
+risk_tier = 0
+undoable = false
+phrases = ["open the website {url}", "go to {url}"]
+
+[tools.params]
+# format = "url" is what makes the Guard refuse file:, javascript: and
+# every other scheme, for any implementation of the browser capability
+# (`04-security-privacy.md` §4).
+url = { type = "string", format = "url", maxLength = 2000 }
+
+[[tools]]
+name = "web_search"
+description = "Search the web for something and show the results"
+risk_tier = 0
+undoable = false
+phrases = [
+    "search for {query}",
+    "search the web for {query}",
+    "google {query}",
+    "look up {query}",
+    "{query} search karo",
+    "{query} dhoondo",
+]
+
+[tools.params]
+query = { type = "string", maxLength = 500 }
+
+[[tools]]
+name = "youtube_search"
+description = "Search YouTube for something and show the results"
+risk_tier = 0
+undoable = false
+phrases = [
+    "play {query} on youtube",
+    "search youtube for {query}",
+    "youtube pe {query} chalao",
+    "{query} chala do youtube pe",
+    "{query} ka gaana chalao",
+]
+
+[tools.params]
+query = { type = "string", maxLength = 500 }

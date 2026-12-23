@@ -52,15 +52,18 @@ target and are checked by the Guard against that target."""
 
 #: Which scope puts which attribute on the context. A scope with no entry grants
 #: no API of its own — `notify` and `memory.*` arrive with their features.
-SCOPE_ATTRIBUTES: Final[dict[str, str]] = {
-    "apps.launch": "apps",
-    "browser.open": "browser",
-    "system.audio": "audio",
-    "system.display": "display",
-    "system.power": "power",
-    "clipboard.read": "clipboard",
-    "clipboard.write": "clipboard",
-    "keyboard.type": "keyboard",
+SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
+    "apps.launch": ("apps",),
+    "browser.open": ("browser",),
+    # Media keys are part of what `system.audio` grants: a plugin that may set
+    # the volume may also pause what is playing, and splitting them would mean
+    # a scope nobody would ever grant separately.
+    "system.audio": ("audio", "media"),
+    "system.display": ("display",),
+    "system.power": ("power",),
+    "clipboard.read": ("clipboard",),
+    "clipboard.write": ("clipboard",),
+    "keyboard.type": ("keyboard",),
 }
 
 
@@ -86,6 +89,11 @@ class Browser(Protocol):
 class Audio(Protocol):
     async def volume(self) -> int: ...
     async def set_volume(self, percent: int) -> None: ...
+
+
+@runtime_checkable
+class Media(Protocol):
+    async def press(self, key: str) -> None: ...
 
 
 @runtime_checkable
@@ -123,6 +131,7 @@ class Capabilities:
     apps: Apps | None = None
     browser: Browser | None = None
     audio: Audio | None = None
+    media: Media | None = None
     display: Display | None = None
     power: Power | None = None
     keyboard: Keyboard | None = None
@@ -150,6 +159,7 @@ class Context:
     apps: Apps
     browser: Browser
     audio: Audio
+    media: Media
     display: Display
     power: Power
     keyboard: Keyboard
@@ -172,16 +182,16 @@ class Context:
         self.untrusted = untrusted
         self._capabilities = capabilities
         for scope in granted:
-            attribute = SCOPE_ATTRIBUTES.get(scope)
-            if attribute is None:
-                continue
-            value = getattr(capabilities, attribute, None)
-            if value is not None:
-                object.__setattr__(self, attribute, value)
+            for attribute in SCOPE_ATTRIBUTES.get(scope, ()):
+                value = getattr(capabilities, attribute, None)
+                if value is not None:
+                    object.__setattr__(self, attribute, value)
 
     def __getattr__(self, name: str) -> NoReturn:
         """Only reached for an attribute that was not granted."""
-        needed = sorted(scope for scope, attribute in SCOPE_ATTRIBUTES.items() if attribute == name)
+        needed = sorted(
+            scope for scope, attributes in SCOPE_ATTRIBUTES.items() if name in attributes
+        )
         if needed:
             raise AttributeError(
                 f"{self.plugin} has no {name} API: it was not granted {' or '.join(needed)}"

@@ -168,3 +168,52 @@ def test_a_tool_with_no_parameters_takes_none() -> None:
 
     with pytest.raises(ValidationError, match="not a parameter"):
         validate_arguments({}, {"now": True})
+
+
+# URLs (`04-security-privacy.md` §4: http(s) only)
+
+URL = {"url": {"type": "string", "format": "url", "maxLength": 2000}}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///C:/Windows/System32",
+        "javascript:alert(1)",
+        "ms-settings:privacy",
+        "data:text/html,<script>",
+        "vbscript:msgbox",
+        "FILE:///C:/",
+        "jAvAsCrIpT:alert(1)",
+    ],
+)
+def test_only_http_and_https_are_accepted(url: str) -> None:
+    """An allow-list, not a block-list: the set of schemes Windows will act on
+    grows with every installed application and is not knowable from here."""
+    with pytest.raises(ValidationError, match="only opens http"):
+        validate_arguments(URL, {"url": url})
+
+
+@pytest.mark.parametrize("url", ["https://example.com", "http://localhost:8000/path?q=1"])
+def test_web_addresses_are_accepted(url: str) -> None:
+    assert validate_arguments(URL, {"url": url})
+
+
+def test_a_bare_word_is_not_a_url() -> None:
+    with pytest.raises(ValidationError, match="must be a full web address"):
+        validate_arguments(URL, {"url": "example.com"})
+
+
+def test_a_url_with_no_host_is_refused() -> None:
+    with pytest.raises(ValidationError, match="no host"):
+        validate_arguments(URL, {"url": "https:///nowhere"})
+
+
+def test_an_unknown_format_is_a_schema_error() -> None:
+    with pytest.raises(SchemaError, match="expected one of"):
+        validate_arguments({"x": {"type": "string", "format": "email"}}, {"x": "a@b.c"})
+
+
+def test_a_format_on_a_number_is_a_schema_error() -> None:
+    with pytest.raises(SchemaError, match="format on a integer"):
+        validate_arguments({"x": {"type": "integer", "format": "url"}}, {"x": 1})

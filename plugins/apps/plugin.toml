@@ -1,0 +1,23 @@
+id = "apps"
+name = "Apps"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Launch applications by name"
+permissions = ["apps.launch"]
+
+[[tools]]
+name = "open_app"
+description = "Open an application by name, for example Chrome or Notepad"
+risk_tier = 0
+undoable = false
+phrases = [
+    "open {name}",
+    "launch {name}",
+    "start {name}",
+    "{name} kholo",
+    "{name} khol do",
+    "{name} open karo",
+]
+
+[tools.params]
+name = { type = "string", maxLength = 100 }

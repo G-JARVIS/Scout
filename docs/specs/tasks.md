@@ -67,10 +67,10 @@ means infrastructure with no feature ID of its own.
 | T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Not started |
 | T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Not started |
 | T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Not started |
-| T1.21 | `apps` plugin: launch applications | F6 | IP | Not started |
-| T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Not started |
-| T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Not started |
-| T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Not started |
+| T1.21 | `apps` plugin: launch applications | F6 | IP | Done |
+| T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Done |
+| T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Done |
+| T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Done |
 | T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Not started |
 | T1.26 | Orb overlay with all seven states | F9 | IP | Not started |
 | T1.27 | Tray icon and menu | F9 | IP | Not started |

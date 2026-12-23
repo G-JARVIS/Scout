@@ -30,12 +30,14 @@ from scout.sdk.context import (
     Context,
     Display,
     Keyboard,
+    Media,
     PermissionDeniedError,
     Power,
     context_for,
 )
 from scout.sdk.result import Result, ResultError
 from scout.sdk.schema import (
+    FORMATS,
     KINDS,
     MAX_STRING,
     SchemaError,
@@ -45,6 +47,7 @@ from scout.sdk.schema import (
 from scout.sdk.tools import ToolSpec, ToolSpecError, tool, tools_in
 
 __all__ = [
+    "FORMATS",
     "KINDS",
     "MAX_STRING",
     "SCOPES",
@@ -56,6 +59,7 @@ __all__ = [
     "Context",
     "Display",
     "Keyboard",
+    "Media",
     "PermissionDeniedError",
     "Power",
     "Result",

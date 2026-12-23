@@ -15,6 +15,12 @@ dependencies = [
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
     "rapidfuzz>=4.0,<5",
+    # Windows audio and WMI, for the system plugin's volume and brightness.
+    # Imported inside the capability methods: both initialise COM, and a core
+    # that could not start on a machine with no audio device would be a worse
+    # failure than a volume command that says so.
+    "pycaw>=20260927",
+    "comtypes>=1.5.1,<2",
     "sqlcipher3>=0.7,<1",
     "sounddevice>=0.5,<0.6",
     "sqlite-vec>=0.1.9,<0.2",

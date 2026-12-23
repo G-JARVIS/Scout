@@ -29,11 +29,23 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 __all__ = [
+    "FORMATS",
     "KINDS",
     "SchemaError",
     "ValidationError",
     "validate_arguments",
 ]
+
+FORMATS: Final = ("url",)
+"""Extra shapes a string can be required to have.
+
+Only `url`, because `04-security-privacy.md` §4 and ADR 0004 make one specific
+promise about one specific shape: "URLs must be **`http(s)`**". Enforcing that
+here rather than in whichever capability happens to open the URL is the
+difference between a rule and a habit — a second browser implementation, a test
+double or a future plugin API would each have to remember the habit, and the
+first one that forgets is the one that opens `file:///C:/Windows`.
+"""
 
 KINDS: Final = ("string", "integer", "number", "boolean")
 """What a parameter may be.
@@ -76,6 +88,8 @@ class Parameter:
     kind: str
     required: bool = True
     max_length: int | None = None
+    shape: str = ""
+    """A `format` from `FORMATS`, where the manifest declared one."""
     minimum: int | float | None = None
     maximum: int | float | None = None
     choices: tuple[str, ...] = ()
@@ -95,11 +109,19 @@ class Parameter:
         choices = declaration.get("enum", ())
         if choices and kind != "string":
             raise SchemaError(f"{name} declares enum on a {kind}")
+        shape = declaration.get("format", "")
+        if shape and shape not in FORMATS:
+            raise SchemaError(
+                f"{name} declares format {shape!r}; expected one of {', '.join(FORMATS)}"
+            )
+        if shape and kind != "string":
+            raise SchemaError(f"{name} declares format on a {kind}")
         return cls(
             name=name,
             kind=str(kind),
             required=not declaration.get("optional", False),
             max_length=max_length,
+            shape=str(shape),
             minimum=declaration.get("minimum"),
             maximum=declaration.get("maximum"),
             choices=tuple(str(choice) for choice in choices),
@@ -165,7 +187,27 @@ def _string_problems(parameter: Parameter, value: object) -> list[str]:
         problems.append(f"{name} is {len(value)} characters, over the {limit} declared")
     if parameter.choices and value not in parameter.choices:
         problems.append(f"{name} must be one of {', '.join(parameter.choices)}")
+    if parameter.shape == "url":
+        problems.extend(_url_problems(name, value))
     return problems
+
+
+def _url_problems(name: str, value: str) -> list[str]:
+    """`04-security-privacy.md` §4: `http(s)` only.
+
+    Not `file:`, not `javascript:`, not `ms-settings:` — and the check is a
+    scheme allow-list rather than a block-list, because the list of schemes
+    Windows will act on is long, grows with every installed application, and is
+    not knowable from here.
+    """
+    scheme, separator, rest = value.partition(":")
+    if not separator:
+        return [f"{name} must be a full web address, starting with https://"]
+    if scheme.lower() not in {"http", "https"}:
+        return [f"{name} is a {scheme} address, and Scout only opens http and https"]
+    if not rest.startswith("//") or not rest.removeprefix("//").split("/")[0]:
+        return [f"{name} has no host"]
+    return []
 
 
 def _number_problems(parameter: Parameter, value: object) -> list[str]:

@@ -1,0 +1,20 @@
+id = "dictation"
+name = "Dictation"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Type what was said into the focused window"
+permissions = ["keyboard.type"]
+
+# No phrases. `F5-talk-to-type.md` §4.1: "Dictation is chosen explicitly ...
+# The router does not guess — a normal command and a dictated sentence look the
+# same." A phrase here would be the router guessing.
+
+[[tools]]
+name = "type_text"
+description = "Type a passage of text into whatever window has focus"
+risk_tier = 2
+undoable = false
+phrases = []
+
+[tools.params]
+text = { type = "string", maxLength = 2000 }
