@@ -100,6 +100,18 @@ passes on a clean clone and says what it skipped. A few entries are fixtures for
 those tests rather than models Scout needs; they are fetched only when named, or
 with `--all`.
 
+`fetch_models.py` downloads about 150 MB, nearly all of it the speech model,
+and verifies every file against the digest pinned in `models.toml`.
+
+Transcription is measured against the budget rather than assumed to fit it:
+
+```powershell
+uv run --project core python scripts/bench_stt.py
+```
+
+It transcribes the clips in `tests/fixtures/audio` and exits non-zero if the
+median for five seconds of audio misses the 900 ms ceiling.
+
 Settings live in `%APPDATA%\Scout\config.toml`, and no secret ever goes there.
 The wake word is one of three values:
 
@@ -108,7 +120,12 @@ wake_word = "bundled"            # the phrase Scout ships with
 # wake_word = "off"              # push-to-talk only
 # wake_word = "custom:hey_scout_v1.onnx"   # a model in Scout's models folder
 wake_word_on_battery = false     # listening costs battery, so this is off
+stt_model = "base"               # Whisper weights: tiny, base or small
+language = "auto"                # en, hi, or auto for Hinglish
 ```
+
+`language = "auto"` is what Hinglish needs: no engine has a code for it, so
+Scout lets Whisper decide and hints it with Hinglish vocabulary.
 
 Run the core on its own — it starts, logs one health line and exits:
 

@@ -145,6 +145,12 @@ class Settings(BaseModel):
     # the wake-word choice (bundled, custom, or off).
     wake_word_on_battery: bool = False
     language: Literal["en", "hi", "auto"] = "auto"
+    # Which Whisper weights to transcribe with. `base` is what `models.toml`
+    # pins and what the 500-900 ms budget was measured against; a larger size
+    # has to be pinned before it can be chosen, so asking for one Scout does
+    # not have fails with the fetcher named rather than downloading weights
+    # nobody reviewed (F2 §4.6).
+    stt_model: Literal["tiny", "base", "small"] = "base"
     hotkey: str = "ctrl+alt+space"
 
     # Interface

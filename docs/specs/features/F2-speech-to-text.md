@@ -1,7 +1,8 @@
 # F2 — Speech-to-text
 
 > Status: Draft · Release: v0.1 · Priority: P0 · Owner role: VC
-> Tasks: T1.4 (transcription), T1.5 (language handling)
+> Tasks: T1.5 (local engine), T1.6 (interface and cloud engine), T1.7 (audio
+> discarded), T1.8 (Hinglish hints)
 
 ## 1. Problem
 
@@ -42,6 +43,20 @@ not in scope: Hinglish stays Hinglish unless the dictation route asks otherwise.
    (F6, `03-command-pipeline.md`).
 5. If the model files are missing, the core answers `error` /
    `model_missing`, `retryable: false`, and setup points at the download.
+6. The engine loads **only** from Scout's models folder. faster-whisper will
+   fetch weights from the internet on first use if allowed to; every other
+   model Scout loads is pinned by digest in `models.toml` (ADR 0007), and
+   145 MB of weights that decide what the user is taken to have said is not the
+   place to make an exception.
+7. `settings.stt_model` chooses the weights (`tiny`, `base`, `small`); `base`
+   is the default and the only size `models.toml` pins today.
+8. When no language is forced, the decoder is given a short Hinglish vocabulary
+   as its initial prompt — the only lever an engine with no Hinglish code
+   offers. A forced language gets no hint: somebody who set `language = "en"`
+   asked for English.
+9. Transcription runs off the event loop. The core is one asyncio loop serving
+   IPC, and a second of decoding on it would stop the orb animating and a
+   cancel from being heard.
 
 ## 5. Interfaces
 
@@ -95,8 +110,8 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 
 | Suite | What it covers |
 | --- | --- |
-| Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs |
-| Integration | Recorded clips through capture to `transcript.final`, partials in order |
+| Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs; the size setting; the hint withheld when a language is forced |
+| Integration | Recorded clips through capture to `transcript.final`, partials in order; the real engine over a real recording, and the five-second measurement |
 | Evaluation | All 100 golden commands run from recorded audio where available, from text otherwise |
 | Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+ |
 | Manual | Accented English, fan noise, two people talking |
@@ -107,6 +122,10 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 | --- | --- | --- |
 | Transcription of a 5 s command | 500–900 ms | `03-command-pipeline.md` §7 |
 | First partial | under 300 ms after speech starts | This spec (the design spec gives no figure) |
+
+`scripts/bench_stt.py` measures the first of these against the clips in
+`tests/fixtures/audio` and exits non-zero if the median misses the ceiling, so
+the budget is a check rather than a hope.
 
 ## 11. Evaluation commands
 
@@ -125,11 +144,27 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 
 ## 12. Open questions
 
-- The design spec names faster-whisper but not the model size. Accuracy and the
-  500–900 ms budget on a Core i5 with no GPU pull in opposite directions; the
-  choice needs a measurement on the reference laptop (T0.9).
+- The design spec names faster-whisper but not the model size. T1.5 ships
+  **`base`, multilingual, int8, greedy decoding**: `base.en` cannot do Hinglish
+  at all, int8 is what the architecture requires, and beam search costs more
+  time than the accuracy is worth inside a 900 ms budget. Whether `small` fits
+  the budget is still a measurement on the reference laptop (T0.9), and
+  `tests/integration/test_whisper_model.py` records the figure wherever it runs.
 - No confidence threshold is stated. `03-command-pipeline.md` fixes the router's
   floor at 0.85 for rule matching, which is a different number from transcript
-  confidence; the relationship is undecided.
+  confidence; the relationship is undecided. T1.5 had to produce *some* figure,
+  so transcript confidence is the duration-weighted mean of the engine's log
+  probabilities, exponentiated, reduced by its no-speech probability. It is
+  comparable between runs and **not calibrated**, and the router must not treat
+  it as the same kind of number as its own floor.
+- Hinglish has no language code, so the language is decided from Whisper's code
+  and the script of the text: Devanagari is `hi-IN`, an Indic code in Latin
+  letters is `hinglish`, anything else is `en-IN`. The case this cannot catch
+  is Hinglish that Whisper confidently labels English; T1.8's vocabulary hints
+  are where that gets fixed.
+- **Partial transcripts (AC2) are not implemented yet.** faster-whisper has no
+  streaming interface: a partial means transcribing the audio so far, which is
+  a decision for the capture pipeline about how often to spend a decode, not
+  for the engine adapter. T1.5 ships final transcripts only.
 - Whether a partial transcript may be shown in the orb's text box before the
   final one arrives, given it can be revised, is a UI decision (F9).

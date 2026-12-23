@@ -76,3 +76,45 @@ bytes = 30508
 licence = "Apache-2.0"
 optional = true
 why = "a real recording of a wake phrase, so the pipeline is tested against speech"
+
+# Speech to text (T1.5): faster-whisper's base model, converted to CTranslate2
+# and quantised to int8 at load. `base`, not `base.en`, because Hinglish needs
+# the multilingual weights.
+#
+# A model is a folder here, so each file is its own entry with its own digest,
+# all under whisper-base/. The URLs name a commit rather than a branch: "main"
+# is a moving target, and a pinned digest against a moving file would fail for
+# the wrong reason. Together they are about 148 MB, nearly all of it the
+# weights.
+
+[whisper_base_config]
+file = "whisper-base/config.json"
+url = "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json"
+sha256 = ""  # to pin: python scripts/fetch_models.py whisper_base_config --pin
+bytes = 2309
+licence = "MIT"
+why = "the model's own settings"
+
+[whisper_base_weights]
+file = "whisper-base/model.bin"
+url = "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin"
+sha256 = ""  # to pin: python scripts/fetch_models.py whisper_base_weights --pin
+bytes = 145217532
+licence = "MIT"
+why = "the weights; the bulk of the download"
+
+[whisper_base_tokenizer]
+file = "whisper-base/tokenizer.json"
+url = "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json"
+sha256 = ""  # to pin: python scripts/fetch_models.py whisper_base_tokenizer --pin
+bytes = 2203239
+licence = "MIT"
+why = "text to tokens and back"
+
+[whisper_base_vocabulary]
+file = "whisper-base/vocabulary.txt"
+url = "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt"
+sha256 = ""  # to pin: python scripts/fetch_models.py whisper_base_vocabulary --pin
+bytes = 459861
+licence = "MIT"
+why = "the token vocabulary"
