@@ -8,9 +8,13 @@ team's own voices, which is personal data, and `04-security-privacy.md` keeps
 voice out of the repo as a matter of course. Record your own into this folder:
 
 ```powershell
-# One command per file, named for what was said.
-python scripts/record_clip.py open-chrome.wav      # T1.8 adds this script
+uv run --project core python scripts/record_clip.py --list
+uv run --project core python scripts/record_clip.py open-chrome.wav
 ```
+
+`--list` shows which clips the suites are still waiting for and what to say
+into each one. Recording goes through the same capture path Scout uses, so a
+clip that transcribes here stands for what Scout will hear.
 
 What belongs here, from `F2-speech-to-text.md` §9 and §11:
 

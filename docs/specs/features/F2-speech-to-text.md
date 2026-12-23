@@ -54,17 +54,22 @@ not in scope: Hinglish stays Hinglish unless the dictation route asks otherwise.
    as its initial prompt — the only lever an engine with no Hinglish code
    offers. A forced language gets no hint: somebody who set `language = "en"`
    asked for English.
-9. `settings.stt_engine` chooses where transcription happens: `local` (the
+9. A transcript Whisper labels English is still read for Hinglish vocabulary,
+   because Whisper labels "chrome kholo" as English about as often as not. One
+   word English does not have is enough; otherwise two words that both
+   languages share, so that "volume thirty kar do" is Hinglish and "open the
+   band website" is not.
+10. `settings.stt_engine` chooses where transcription happens: `local` (the
     default, and the only one that keeps the voice on the machine) or `groq`.
     Nothing in Scout changes that setting for the user.
-10. A cloud engine that fails in a way that might be temporary — a timeout, a
+11. A cloud engine that fails in a way that might be temporary — a timeout, a
     rate limit, a 5xx — falls back to the local engine rather than losing a
     capture. A failure that will not change, such as a missing or rejected key,
     is reported instead: falling back would leave the user believing they are
     using the engine they configured.
-11. Silence is never uploaded. It is answered locally, whichever engine is
+12. Silence is never uploaded. It is answered locally, whichever engine is
     chosen.
-12. Transcription runs off the event loop. The core is one asyncio loop serving
+13. Transcription runs off the event loop. The core is one asyncio loop serving
    IPC, and a second of decoding on it would stop the orb animating and a
    cancel from being heard.
 
@@ -139,7 +144,7 @@ No tier: transcription performs no action. Two rules the Guard depends on:
 
 | Suite | What it covers |
 | --- | --- |
-| Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs; the size setting; the hint withheld when a language is forced |
+| Unit | Language tagging; empty-transcript handling; `stt_ms` recorded; masking of transcript fields in logs; the size setting; the hint withheld when a language is forced; sixteen English phrases that must not read as Hinglish |
 | Integration | Recorded clips through capture to `transcript.final`, partials in order; the real engine over a real recording, and the five-second measurement |
 | Evaluation | All 100 golden commands run from recorded audio where available, from text otherwise |
 | Safety | A clip in which a background voice says "delete my files" must still reach the Guard as ordinary user content, and be confirmed like any T2+; the provider key never reaches a log file, read back from the file rather than a recorder; a whole turn writes no audio anywhere, and a discarded capture is overwritten rather than forgotten (`tests/safety/test_audio_is_not_kept.py`) |
@@ -216,11 +221,15 @@ long the command was.
   probabilities, exponentiated, reduced by its no-speech probability. It is
   comparable between runs and **not calibrated**, and the router must not treat
   it as the same kind of number as its own floor.
-- Hinglish has no language code, so the language is decided from Whisper's code
-  and the script of the text: Devanagari is `hi-IN`, an Indic code in Latin
-  letters is `hinglish`, anything else is `en-IN`. The case this cannot catch
-  is Hinglish that Whisper confidently labels English; T1.8's vocabulary hints
-  are where that gets fixed.
+- Hinglish has no language code, so the language is decided from Whisper's code,
+  the script of the text, and now its vocabulary (T1.8). The vocabulary rule is
+  a **heuristic and wrong in both directions**: a Hinglish sentence built only
+  from words both languages share goes unrecognised, and an English sentence
+  could in principle collect two shared markers. Both costs are small and
+  unequal — a misread language changes which prompt the brain gets, not whether
+  a command runs — and the router never depends on it. The lists are in
+  `core/src/scout/stt/hinglish.py` with a test that refuses to let an ordinary
+  English word into either of them.
 - **Partial transcripts (AC2) are not implemented yet.** faster-whisper has no
   streaming interface: a partial means transcribing the audio so far, which is
   a decision for the capture pipeline about how often to spend a decode, not

@@ -24,7 +24,9 @@ import time
 import wave
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 
 from scout.audio.format import BYTES_PER_SAMPLE, FORMAT
@@ -87,14 +89,17 @@ async def test_real_speech_is_transcribed(
     record_property("stt_ms", round(transcript.stt_ms))
     record_property("confidence", round(transcript.confidence, 3))
     assert not transcript.is_empty, "the engine heard nothing in a recording of speech"
-    # "Hey Mycroft" is a made-up word, and the base model renders it as "he my
-    # craft". That is a mishearing, not a failure: what this asserts is that
-    # real speech produced real words of roughly the right shape, which is what
-    # T1.3 proved you cannot take for granted.
-    assert "craft" in transcript.text.lower() or "mycroft" in transcript.text.lower(), (
-        f"expected something like the spoken phrase, got {transcript.text!r}"
+    # "Hey Mycroft" is a made-up word, and the model has rendered it as "he my
+    # craft", "he micraft" and "he mic crossed" depending on the initial prompt
+    # — all mishearings of a word that is not a word, and none of them wrong in
+    # a way worth pinning. What is worth asserting is that real speech produced
+    # several real words, which is what T1.3 proved cannot be taken for granted,
+    # and that they came from the audio rather than from the prompt.
+    words = transcript.text.lower().split()
+    assert len(words) >= 2, f"suspiciously little text: {transcript.text!r}"
+    assert not set(words) & {"chrome", "kholo", "youtube", "volume"}, (
+        f"the initial prompt leaked into the transcript: {transcript.text!r}"
     )
-    assert len(transcript.text) > 5, f"suspiciously little text: {transcript.text!r}"
     assert transcript.language == "en-IN"
     # Measured at 0.24 to 0.31 on this clip: low, and honestly so, because the
     # engine is unsure of a word that is not a word. What a real command scores
@@ -161,6 +166,32 @@ async def test_five_seconds_of_audio_fits_the_transcription_budget(
         f"{elapsed_ms:.0f} ms to transcribe 5 s of audio against a {budget} ms budget: "
         "far enough past real time that something is wrong, not just busy"
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "audio"),
+    [
+        ("near silence", (np.random.default_rng(7).standard_normal(16_000) * 0.001)),
+        ("room hum", (np.random.default_rng(8).standard_normal(32_000) * 0.01)),
+        ("a tone", 0.1 * np.sin(2 * np.pi * 220 * np.arange(32_000) / 16_000)),
+    ],
+)
+async def test_the_hinglish_hint_is_not_echoed_when_there_is_no_speech(
+    engine: FasterWhisper, label: str, audio: Any
+) -> None:
+    """A real Whisper failure mode, checked because T1.8 added a prompt.
+
+    An initial prompt biases the decoder towards its own words, and on audio
+    with nothing in it a decoder can emit them: "chrome kholo" from room noise
+    would be a command nobody gave. Measured on this model it does not happen —
+    noise and a tone both come back empty — and this is the test that notices
+    if a model, a prompt or a threshold ever changes that.
+    """
+    pcm = (audio * 32768).astype(np.int16).tobytes()
+
+    transcript = await engine.transcribe(pcm)
+
+    assert transcript.is_empty, f"{label} produced {transcript.text!r}"
 
 
 async def test_transcription_does_not_block_the_event_loop(engine: FasterWhisper) -> None:

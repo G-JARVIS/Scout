@@ -26,6 +26,7 @@ from typing import Final, Protocol, runtime_checkable
 
 from scout.ipc.messages import ErrorCode
 from scout.ipc.protocol import Language
+from scout.stt.hinglish import looks_hinglish
 
 __all__ = [
     "DEVANAGARI",
@@ -161,15 +162,17 @@ def language_of(detected: str, text: str) -> Language:
     - Devanagari in the text means Hindi, whatever the code says.
     - An Indic code with Latin text means Hinglish — Hindi written in Latin
       letters is exactly what Hinglish is.
+    - An English code with Hindi words in the text is Hinglish too. Whisper
+      labels "chrome kholo" as English about as often as not, and the code
+      alone cannot tell; `hinglish.looks_hinglish` reads the words (T1.8).
     - Anything else is treated as Indian English, because that is the only
       other language v0.1 claims to handle (`00-product.md` §2).
-
-    T1.8 adds vocabulary hints, which will catch the case this cannot: Hinglish
-    that Whisper confidently labels English.
     """
     if DEVANAGARI.search(text):
         return "hi-IN"
     if detected.lower().split("-")[0] in INDIC_CODES:
+        return "hinglish"
+    if looks_hinglish(text):
         return "hinglish"
     return "en-IN"
 
