@@ -56,8 +56,8 @@ means infrastructure with no feature ID of its own.
 | T1.7 | Audio is discarded right after transcription, with a test that proves nothing is written | F2 | VC | Done |
 | T1.8 | Hinglish vocabulary hints and the team's own recorded test clips | F2 | VC | Hints done; clips need the team |
 | T1.9 | Ctrl+Space command box | F3 | IP | Not started |
-| T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
-| T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |
+| T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Done |
+| T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Done |
 | T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Done |
 | T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Done |
 | T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Done |
@@ -78,7 +78,7 @@ means infrastructure with no feature ID of its own.
 | T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Not started |
 | T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
 | T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Not started |
-| T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Not started |
+| T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Done |
 | T1.33 | Train the custom "Hey Scout" model and pin it; until then the bundled phrase is openWakeWord's "Hey Jarvis" | F1 | VC | Not started |
 
 ## Phase 2 — v0.2 Friends beta (M2, F10–F16)

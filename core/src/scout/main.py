@@ -67,7 +67,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
         except TokenMissingError as error:
             # Not a crash and not a silent fallback. The shell starts the core;
             # a person running it by hand gets told how to check it instead.
-            log.error("core.no_token", problem=str(error))
+            log.warning("core.no_token", problem=str(error))
             return 2
 
         await session.server.start()

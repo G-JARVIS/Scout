@@ -12,6 +12,9 @@ dependencies = [
     "keyring>=25.5,<26",
     "numpy>=2.1,<3",
     "onnxruntime>=1.20,<2",
+    # Spoken replies (F4). Offline on CPU, and the voice model is a file Scout
+    # pins rather than a service it calls.
+    "piper-tts>=1.9,<2",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
     "rapidfuzz>=4.0,<5",

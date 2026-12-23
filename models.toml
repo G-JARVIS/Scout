@@ -118,3 +118,32 @@ sha256 = "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
 bytes = 459861
 licence = "MIT"
 why = "the token vocabulary"
+
+# The voice for spoken replies (F4, T1.10). Piper's own `en_US-lessac-medium`,
+# which is what its documentation uses as the default English voice; the medium
+# size is the one that fits the 300 ms budget on the reference laptop.
+#
+# Two files, because Piper needs both: the model and the configuration beside
+# it, which carries the sample rate and the phoneme type the model was trained
+# with. A model loaded against the wrong configuration produces noise.
+#
+# Digests checked on 2026-12-23. The `.onnx` digest is the `lfs.oid` Hugging
+# Face publishes for the file through its API, which is the sha256 of the
+# bytes it will serve; the `.json` was fetched and hashed here. Neither is a
+# digest somebody typed from the model card.
+
+[piper_voice]
+file = "en_US-lessac-medium.onnx"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+sha256 = "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
+bytes = 63201294
+licence = "MIT"
+why = "spoken replies; offline, so no reply text leaves the machine to be spoken"
+
+[piper_voice_config]
+file = "en_US-lessac-medium.onnx.json"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+sha256 = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
+bytes = 4885
+licence = "MIT"
+why = "the voice's sample rate and phoneme type; a model read against the wrong one produces noise"
