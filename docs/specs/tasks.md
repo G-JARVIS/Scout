@@ -71,10 +71,10 @@ means infrastructure with no feature ID of its own.
 | T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Done |
 | T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Done |
 | T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Done |
-| T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Not started |
+| T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Done |
 | T1.26 | Orb overlay with all seven states | F9 | IP | Not started |
 | T1.27 | Tray icon and menu | F9 | IP | Not started |
-| T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Not started |
+| T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Done |
 | T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Not started |
 | T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
 | T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Not started |

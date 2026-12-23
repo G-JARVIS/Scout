@@ -29,7 +29,7 @@ from scout.brain import (
     ToolSchema,
     collect,
 )
-from scout.brain.gemini import GEMINI_SECRET_REF, GeminiProvider
+from scout.brain.google import GEMINI_SECRET_REF, GeminiProvider
 from scout.brain.openai_compat import GROQ_MODEL, groq
 from scout.config.secrets import write_secret
 

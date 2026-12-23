@@ -1,11 +1,10 @@
 //! Scout desktop shell.
 //!
-//! One window, a tray icon, and the push-to-talk hotkey (T1.1). The core
-//! sidecar (T1.28), the IPC handshake (T1.25) and the orb (F9) each arrive with
-//! their own task, so the hotkey's events currently reach the webview and stop
-//! there.
+//! One window, a tray icon, the push-to-talk hotkey (T1.1) and the core
+//! sidecar (T1.28). The orb (F9) arrives with its own task.
 
 mod hotkey;
+mod sidecar;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -20,6 +19,11 @@ use tauri::tray::TrayIconBuilder;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(sidecar::CoreProcess::default())
+        .invoke_handler(tauri::generate_handler![
+            sidecar::start_core,
+            sidecar::stop_core
+        ])
         .setup(|app| {
             // A hotkey another application already holds is a clash to report,
             // not a reason to refuse to start: Ctrl+Space (T1.9) and the tray

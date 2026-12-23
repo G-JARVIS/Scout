@@ -25,6 +25,10 @@ dependencies = [
     "sounddevice>=0.5,<0.6",
     "sqlite-vec>=0.1.9,<0.2",
     "structlog>=24.4",
+    # The IPC server (`05-ipc-protocol.md`). websockets rather than a web
+    # framework: the core serves one path, to one client, on the loopback
+    # interface, and has no use for routing, templates or an ASGI server.
+    "websockets>=17.0,<18",
 ]
 
 [project.scripts]

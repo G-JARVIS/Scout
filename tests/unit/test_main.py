@@ -19,16 +19,18 @@ def _temporary_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 async def test_main_exits_cleanly() -> None:
-    assert await main() == 0
+    """--health is how an installation is checked; without it the core listens
+    for a shell and does not return until it is stopped."""
+    assert await main(["--health"]) == 0
 
 
 def test_run_exits_cleanly() -> None:
-    assert run() == 0
+    assert run(["--health"]) == 0
 
 
 async def test_health_line_is_logged_once() -> None:
     with structlog.testing.capture_logs() as entries:
-        await main()
+        await main(["--health"])
 
     health_lines = [entry for entry in entries if entry["event"] == "core.health"]
     assert len(health_lines) == 1
@@ -42,7 +44,7 @@ async def test_health_line_carries_no_secret_keys() -> None:
     forbidden = {"token", "api_key", "key", "secret", "transcript", "password"}
 
     with structlog.testing.capture_logs() as entries:
-        await main()
+        await main(["--health"])
 
     for entry in entries:
         assert forbidden.isdisjoint(entry.keys()), entry["event"]

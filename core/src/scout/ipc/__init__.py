@@ -23,18 +23,28 @@ from scout.ipc.protocol import (
     Payload,
     protocol_major,
 )
+from scout.ipc.server import (
+    ALLOWED_ORIGIN,
+    HANDSHAKE_SECONDS,
+    IpcServer,
+    TokenMissingError,
+)
 
 __all__ = [
+    "ALLOWED_ORIGIN",
+    "HANDSHAKE_SECONDS",
     "MESSAGES",
     "PROTOCOL_VERSION",
     "CloseCode",
     "Direction",
     "Frame",
+    "IpcServer",
     "Message",
     "MessageError",
     "Payload",
     "ToCoreMessage",
     "ToShellMessage",
+    "TokenMissingError",
     "parse_frame",
     "protocol_major",
 ]

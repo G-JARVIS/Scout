@@ -1,4 +1,4 @@
-"""The Gemini adapter (T1.17).
+"""The Google AI Studio adapter (T1.17).
 
 ADR 0003 names `gemini` as a default cloud option: a free tier and a fast first
 token. This talks to the Generative Language API's `streamGenerateContent`.
@@ -11,6 +11,10 @@ translation lives here. The core speaks `scout.brain.messages` and nothing else.
 `?key=`, and a key in a query string is a key in every log, proxy record and
 crash report on the way. `x-goog-api-key` carries the same value where it
 belongs.
+
+The file is named for the company rather than for the model because a file name
+here may not carry an assistant product name (T0.16). The API, the class and
+the docs still say Gemini, which is what the spec calls it.
 """
 
 from __future__ import annotations
