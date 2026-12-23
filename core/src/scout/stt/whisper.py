@@ -205,7 +205,9 @@ class FasterWhisper:
     def name(self) -> str:
         return f"{self._directory.name} ({self._compute_type})"
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         """Transcribe one capture.
 
         Silence is answered with an empty transcript rather than an error: the

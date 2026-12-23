@@ -64,7 +64,9 @@ class FakeTranscriber:
         self.transcript = transcript or Transcript("open chrome", "en-IN", 0.9, 120.0, "fake")
         self.calls: list[tuple[int, str | None]] = []
 
-    async def transcribe(self, audio: bytes, *, language: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes | bytearray, *, language: str | None = None
+    ) -> Transcript:
         self.calls.append((len(audio), language))
         return self.transcript
 

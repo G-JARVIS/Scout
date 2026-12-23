@@ -85,6 +85,11 @@ per-launch secret token. Connections from other origins are rejected. See
 ## 6. Privacy commitments
 
 - **No raw audio is ever stored.** Screenshots are deleted right after use.
+  The audio claim is enforced by `tests/safety/test_audio_is_not_kept.py`,
+  which records every write-mode file open during a whole capture-and-
+  transcribe turn and compares the contents of Scout's folders by size and
+  modification time, not only by name — a dump written to the same path every
+  turn is invisible to a comparison by name alone.
 - The user **sees which AI provider receives their text** and can switch to
   offline mode.
 - **One-click export** of all data and **one-click delete** of all data.

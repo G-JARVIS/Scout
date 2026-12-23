@@ -25,7 +25,12 @@ from scout.stt.base import (
     language_of,
 )
 from scout.stt.cloud import GROQ_ENDPOINT, GROQ_MODEL, GROQ_SECRET_REF, GroqWhisper, wav_bytes
-from scout.stt.engine import FallbackTranscriber, transcriber_for, with_local_fallback
+from scout.stt.engine import (
+    FallbackTranscriber,
+    transcribe_capture,
+    transcriber_for,
+    with_local_fallback,
+)
 from scout.stt.whisper import (
     COMPUTE_TYPE,
     DEFAULT_SIZE,
@@ -63,6 +68,7 @@ __all__ = [
     "language_of",
     "model_dir_name",
     "model_path",
+    "transcribe_capture",
     "transcriber_for",
     "wav_bytes",
     "with_local_fallback",

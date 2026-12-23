@@ -88,12 +88,15 @@ class CaptureLimits:
 class CaptureResult:
     """What a capture produced.
 
-    `audio` is held in memory and nowhere else. T1.7 adds the test that proves
-    nothing reaches the disk; `discard` is what the pipeline calls the moment
-    transcription is done.
+    The audio is held in memory and nowhere else: no temporary file, no cache,
+    no copy in the database (`04-security-privacy.md` §6). It is a `bytearray`
+    rather than `bytes` for one reason — `discard` can overwrite a `bytearray`
+    in place. Dropping a reference to immutable `bytes` leaves the recording in
+    the process's memory until the garbage collector happens to reuse the page,
+    which is not the same thing as discarding it.
     """
 
-    audio: bytes
+    audio: bytearray
     reason: StopReason
     duration_ms: float
     speech_ms: float
@@ -104,12 +107,37 @@ class CaptureResult:
     def has_speech(self) -> bool:
         return self.speech_ms > 0
 
+    @property
+    def discarded(self) -> bool:
+        """Whether the audio is gone. The rest of the result outlives it."""
+        return len(self.audio) == 0
+
     def discard(self) -> None:
-        """Drop the audio. The result stays, as a record of what happened."""
-        self.audio = b""
+        """Destroy the audio, keeping the record of what happened.
+
+        Zeroed before it is emptied, so that a reference held anywhere else —
+        a frame on a traceback, a slice someone kept — sees silence rather
+        than the user's voice. What this cannot reach is a copy made by
+        something else: numpy's float32 version inside the engine, or whatever
+        an HTTP library buffered. Those are owned by their libraries and are
+        released when the call returns; the capture itself is the one copy
+        Scout is in a position to destroy, and it does.
+        """
+        zero_bytes(self.audio)
+        self.audio.clear()
 
 
 _MS_PER_SECOND: Final = 1000
+
+
+def zero_bytes(buffer: bytearray) -> None:
+    """Overwrite a buffer with zeros, in place.
+
+    `buffer[:] = b"\x00" * len(buffer)` would allocate a second copy of the
+    recording to do it, so this writes through a memoryview instead.
+    """
+    if buffer:
+        memoryview(buffer)[:] = b"\x00" * len(buffer)
 
 
 class Capture:
@@ -200,10 +228,11 @@ class Capture:
                     reason = StopReason.LIMIT
                     break
 
-        audio = b"".join(chunks)
+        audio = bytearray(b"".join(chunks))
         if reason is StopReason.CANCELLED:
             # A cancelled capture keeps nothing: the user said to forget it.
-            audio = b""
+            zero_bytes(audio)
+            audio.clear()
 
         result = CaptureResult(
             audio=audio,
