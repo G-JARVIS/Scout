@@ -12,7 +12,7 @@ from pathlib import Path
 
 from structlog.typing import EventDict
 
-from scout.log import REDACTED, configure_logging, mask_sensitive
+from scout.log import REDACTED, configure_logging, get_logger, mask_sensitive
 
 
 def mask(method: str, **event: object) -> EventDict:
@@ -124,3 +124,29 @@ def test_a_log_directory_gets_a_daily_file(tmp_path: Path) -> None:
     assert any(getattr(handler, "backupCount", 0) == 14 for handler in handlers)
 
     logging.getLogger().handlers = []
+    for handler in handlers:
+        handler.close()
+
+
+def test_a_log_line_reaches_the_file(tmp_path: Path) -> None:
+    """The handler being configured is not the promise. The line arriving is.
+
+    `04-security-privacy.md` §7 says logs are written to
+    `%LOCALAPPDATA%\\Scout\\logs` and kept for 14 days; for a while the
+    handler was installed correctly and structlog still printed straight to
+    stderr, so the directory existed and stayed empty.
+    """
+    log_dir = tmp_path / "logs"
+    configure_logging(logging.INFO, log_dir=log_dir, force=True)
+
+    get_logger("test.file").info("probe.event", stt_ms=12.3)
+
+    handlers = logging.getLogger().handlers
+    for handler in handlers:
+        handler.flush()
+        handler.close()
+    logging.getLogger().handlers = []
+
+    written = (log_dir / "scout.log").read_text(encoding="utf-8")
+    assert "probe.event" in written
+    assert "stt_ms=12.3" in written
