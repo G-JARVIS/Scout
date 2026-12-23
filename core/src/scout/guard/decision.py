@@ -1,0 +1,66 @@
+"""What the Guard decided, and why (T1.14).
+
+Every tool call produces one of these, and `06-data-model.md` writes it to the
+append-only `actions` log with the confirmation kind and the outcome. The
+reason string is written for a person reading that log a week later, not for a
+test to match on.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from scout.guard.tiers import Confirmation, Tier
+
+__all__ = ["Outcome", "Verdict"]
+
+
+class Outcome(StrEnum):
+    """What the Guard did with a call."""
+
+    ALLOWED = "allowed"
+    """It may run now."""
+
+    NEEDS_CONFIRMATION = "needs_confirmation"
+    """It may run once the user says so. The call is held, not dropped."""
+
+    REFUSED = "refused"
+    """It may not run at all: a missing permission, a T4 tool, arguments that
+    do not fit the schema, or a target outside what was granted."""
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """One Guard decision."""
+
+    outcome: Outcome
+    tier: Tier
+    confirmation: Confirmation
+    reason: str
+    plugin: str = ""
+    tool: str = ""
+    untrusted_turn: bool = False
+    problems: tuple[str, ...] = field(default_factory=tuple)
+    """Every reason it was refused, where there is more than one."""
+
+    @property
+    def allowed(self) -> bool:
+        return self.outcome is Outcome.ALLOWED
+
+    @property
+    def needs_confirmation(self) -> bool:
+        return self.outcome is Outcome.NEEDS_CONFIRMATION
+
+    def as_log_fields(self) -> dict[str, Any]:
+        """INFO-safe: never the arguments, which is where the content is."""
+        return {
+            "outcome": str(self.outcome),
+            "plugin": self.plugin,
+            "tool": self.tool,
+            "risk_tier": self.tier.label,
+            "confirmation": str(self.confirmation),
+            "untrusted_turn": self.untrusted_turn,
+            "reason": self.reason,
+        }

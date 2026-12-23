@@ -1,0 +1,214 @@
+"""What a tool is given, and what it is not (T1.13).
+
+`02-architecture.md` §4 states the rule this module exists to keep:
+
+> `ctx` carries only the APIs the granted permissions allow — an ungranted API
+> is **absent, not merely refused**.
+
+Absent matters. A refused API is a call a plugin can make and handle; an absent
+one is an `AttributeError` the plugin author sees the first time they run their
+tool, before any user has granted anything. It also means a plugin that was
+granted `apps.launch` and nothing else has no object through which to open a
+browser, read a clipboard or type a key — not a disabled one, none at all.
+
+The capabilities themselves are written in the core (T1.21 to T1.24), not in
+the plugins, so that each thing Scout can do to a Windows machine has one
+implementation that gets reviewed once. A plugin is phrases, a manifest and a
+few lines that call them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final, NoReturn, Protocol, runtime_checkable
+
+__all__ = [
+    "SCOPES",
+    "Capabilities",
+    "Context",
+    "PermissionDeniedError",
+    "context_for",
+]
+
+SCOPES: Final = (
+    "apps.launch",
+    "browser.open",
+    "browser.automate",
+    "system.audio",
+    "system.display",
+    "system.power",
+    "clipboard.read",
+    "clipboard.write",
+    "screen.capture",
+    "keyboard.type",
+    "notify",
+    "memory.read",
+    "memory.write",
+    "tasks",
+)
+"""The permission scopes from `02-architecture.md` §4, less the parameterised
+ones (`fs.read:<folder>`, `fs.write:<folder>`, `net:<domain>`), which carry a
+target and are checked by the Guard against that target."""
+
+#: Which scope puts which attribute on the context. A scope with no entry grants
+#: no API of its own — `notify` and `memory.*` arrive with their features.
+SCOPE_ATTRIBUTES: Final[dict[str, str]] = {
+    "apps.launch": "apps",
+    "browser.open": "browser",
+    "system.audio": "audio",
+    "system.display": "display",
+    "system.power": "power",
+    "clipboard.read": "clipboard",
+    "clipboard.write": "clipboard",
+    "keyboard.type": "keyboard",
+}
+
+
+class PermissionDeniedError(Exception):
+    """A capability was asked for that the plugin was not granted.
+
+    Not named `PermissionError`: that is a built-in, and it means something else
+    entirely (the filesystem said no).
+    """
+
+
+@runtime_checkable
+class Apps(Protocol):
+    async def launch(self, name: str) -> str: ...
+
+
+@runtime_checkable
+class Browser(Protocol):
+    async def open(self, url: str) -> None: ...
+
+
+@runtime_checkable
+class Audio(Protocol):
+    async def volume(self) -> int: ...
+    async def set_volume(self, percent: int) -> None: ...
+
+
+@runtime_checkable
+class Display(Protocol):
+    async def brightness(self) -> int: ...
+    async def set_brightness(self, percent: int) -> None: ...
+
+
+@runtime_checkable
+class Power(Protocol):
+    async def lock(self) -> None: ...
+    async def shutdown(self, delay_seconds: int) -> None: ...
+    async def restart(self, delay_seconds: int) -> None: ...
+
+
+@runtime_checkable
+class Keyboard(Protocol):
+    async def type_text(self, text: str) -> None: ...
+
+
+@runtime_checkable
+class Clipboard(Protocol):
+    async def read(self) -> str: ...
+    async def write(self, text: str) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Capabilities:
+    """Everything the core can do, before permissions narrow it down.
+
+    Held in one object so that the thing a test fakes and the thing production
+    builds are the same shape.
+    """
+
+    apps: Apps | None = None
+    browser: Browser | None = None
+    audio: Audio | None = None
+    display: Display | None = None
+    power: Power | None = None
+    keyboard: Keyboard | None = None
+    clipboard: Clipboard | None = None
+
+
+class Context:
+    """The `ctx` a tool is handed.
+
+    Attributes exist only for granted scopes, so `ctx.audio` raises
+    `AttributeError` in a plugin that was not granted `system.audio`. The
+    message says which permission is missing, because a plugin author reading
+    a traceback should not have to guess.
+
+    The capabilities are annotated below for the type checker's benefit, which
+    is a deliberate and visible compromise: a type checker cannot express
+    "present only when granted", so a plugin's `ctx.audio` type-checks whether
+    or not that plugin was granted `system.audio`, and the runtime is what
+    enforces it. Annotating them is still worth it — a plugin author gets
+    `set_volume` checked against the real signature — and the alternative
+    (nothing annotated) makes every attribute on `ctx` untyped, which hides
+    real mistakes to prevent one the tests already cover.
+    """
+
+    apps: Apps
+    browser: Browser
+    audio: Audio
+    display: Display
+    power: Power
+    keyboard: Keyboard
+    clipboard: Clipboard
+
+    def __init__(
+        self,
+        *,
+        plugin: str,
+        granted: frozenset[str],
+        capabilities: Capabilities,
+        untrusted: bool = False,
+    ) -> None:
+        self.plugin = plugin
+        self.granted = granted
+        #: Whether this turn has seen untrusted content (T1.15). A tool that
+        #: acts differently when it has is the exception, not the rule: the
+        #: Guard is what stops the call. It is here so a tool that builds a
+        #: prompt of its own can pass it along.
+        self.untrusted = untrusted
+        self._capabilities = capabilities
+        for scope in granted:
+            attribute = SCOPE_ATTRIBUTES.get(scope)
+            if attribute is None:
+                continue
+            value = getattr(capabilities, attribute, None)
+            if value is not None:
+                object.__setattr__(self, attribute, value)
+
+    def __getattr__(self, name: str) -> NoReturn:
+        """Only reached for an attribute that was not granted."""
+        needed = sorted(scope for scope, attribute in SCOPE_ATTRIBUTES.items() if attribute == name)
+        if needed:
+            raise AttributeError(
+                f"{self.plugin} has no {name} API: it was not granted {' or '.join(needed)}"
+            )
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def grants(self, scope: str) -> bool:
+        return scope in self.granted
+
+
+def context_for(
+    plugin: str,
+    permissions: list[str] | frozenset[str],
+    capabilities: Capabilities,
+    *,
+    untrusted: bool = False,
+) -> Context:
+    """Build a context from a manifest's `permissions` list.
+
+    Unknown scopes are kept rather than dropped: `net:youtube.com` and
+    `fs.read:Documents` are real permissions the Guard checks against a target,
+    and silently losing one here would turn a permission the user approved into
+    a permission nobody enforces.
+    """
+    return Context(
+        plugin=plugin,
+        granted=frozenset(permissions),
+        capabilities=capabilities,
+        untrusted=untrusted,
+    )

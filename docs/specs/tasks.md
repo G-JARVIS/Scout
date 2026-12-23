@@ -59,10 +59,10 @@ means infrastructure with no feature ID of its own.
 | T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
 | T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |
 | T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Done |
-| T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Not started |
-| T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Not started |
-| T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Not started |
-| T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Not started |
+| T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Done |
+| T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Done |
+| T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Done |
+| T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Done |
 | T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Not started |
 | T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Not started |
 | T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Not started |
