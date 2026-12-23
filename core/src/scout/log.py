@@ -26,8 +26,9 @@ import logging
 import logging.handlers
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import structlog
 from structlog.typing import EventDict, WrappedLogger
@@ -147,6 +148,7 @@ def mask_sensitive(
 
 
 def _file_handler(directory: Path) -> logging.Handler:
+    """A daily log file, kept for the retention `04-security-privacy.md` sets."""
     directory.mkdir(parents=True, exist_ok=True)
     handler = logging.handlers.TimedRotatingFileHandler(
         directory / "scout.log",
@@ -179,10 +181,21 @@ def configure_logging(
     if structlog.is_configured() and not force:
         return
 
-    if log_dir is not None:
+    # With a log directory, the rendered line goes through the standard
+    # library so that the rotating file handler actually receives it, and a
+    # stderr handler keeps the console output. Printing straight to stderr —
+    # which is what a bare `python -m scout` wants — would leave the file
+    # empty, however correctly the handler was configured.
+    factory: Callable[..., Any]
+    if log_dir is None:
+        factory = structlog.PrintLoggerFactory(file=sys.stderr)
+    else:
         root = logging.getLogger()
-        root.handlers = [_file_handler(log_dir)]
+        root.handlers = [_file_handler(log_dir), logging.StreamHandler(sys.stderr)]
+        for handler in root.handlers:
+            handler.setFormatter(logging.Formatter("%(message)s"))
         root.setLevel(level)
+        factory = structlog.stdlib.LoggerFactory()
 
     structlog.configure(
         processors=[
@@ -195,7 +208,7 @@ def configure_logging(
             structlog.dev.ConsoleRenderer(colors=False),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level),
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
+        logger_factory=factory,
         cache_logger_on_first_use=True,
     )
 
