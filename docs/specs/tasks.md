@@ -63,10 +63,10 @@ means infrastructure with no feature ID of its own.
 | T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Done |
 | T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Done |
 | T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Done |
-| T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Not started |
-| T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Not started |
-| T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Not started |
-| T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Not started |
+| T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Done |
+| T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Done |
+| T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Done |
+| T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Done |
 | T1.21 | `apps` plugin: launch applications | F6 | IP | Done |
 | T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Done |
 | T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Done |

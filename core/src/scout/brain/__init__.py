@@ -1,0 +1,72 @@
+"""The brain: the provider adapter, the prompt, and the agent loop.
+
+ADR 0003 (bring your own key) and ADR 0006 (own agent loop). This is the only
+module that talks to an AI provider (`02-architecture.md` §2), and the only
+thing it can do with what a model says is ask the Guard to run a tool.
+"""
+
+from __future__ import annotations
+
+from scout.brain.loop import (
+    MAX_FAILURES,
+    MAX_STEPS,
+    REQUEST_SECONDS,
+    TOOL_SECONDS,
+    AgentLoop,
+    Ending,
+    Turn,
+)
+from scout.brain.messages import Conversation, Message, Role, ToolRequest, ToolSchema
+from scout.brain.prompt import (
+    MAX_MEMORIES,
+    MAX_TURNS,
+    MODES,
+    SYSTEM_RULES,
+    PromptInputs,
+    build,
+    tools_for,
+)
+from scout.brain.provider import (
+    Budget,
+    BudgetExceededError,
+    Chunk,
+    ChunkKind,
+    FallbackProvider,
+    Provider,
+    ProviderError,
+    Reply,
+    Usage,
+    collect,
+)
+
+__all__ = [
+    "MAX_FAILURES",
+    "MAX_MEMORIES",
+    "MAX_STEPS",
+    "MAX_TURNS",
+    "MODES",
+    "REQUEST_SECONDS",
+    "SYSTEM_RULES",
+    "TOOL_SECONDS",
+    "AgentLoop",
+    "Budget",
+    "BudgetExceededError",
+    "Chunk",
+    "ChunkKind",
+    "Conversation",
+    "Ending",
+    "FallbackProvider",
+    "Message",
+    "PromptInputs",
+    "Provider",
+    "ProviderError",
+    "Reply",
+    "Role",
+    "ToolRequest",
+    "ToolSchema",
+    "Turn",
+    "Usage",
+    "build",
+    "collect",
+    "tools_for",
+]
