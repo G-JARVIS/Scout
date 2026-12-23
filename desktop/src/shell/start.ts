@@ -1,0 +1,77 @@
+// Starting the shell (T1.26, T1.27, T1.28).
+//
+// This is the only file that knows about Tauri. Everything else takes a
+// `CoreLink`, a `Host` or a frame, which is why the rest of the shell can be
+// tested without a Tauri build -- and why this file holds no logic worth
+// testing: it wires, and nothing else.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+import { connect } from "../ipc/client";
+import { Supervisor, randomToken, type Endpoint, type Host } from "../core/supervisor";
+import { SupervisorLink } from "./link";
+
+/** The shell's own version, reported in the handshake. */
+const CLIENT_VERSION = "0.1.0";
+
+/** Start the core, connect to it, and return the link the interface uses. */
+export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
+  const link = new SupervisorLink();
+
+  const host: Host = {
+    startCore: (token) => invoke<Endpoint>("start_core", { token }),
+    stopCore: async () => {
+      await invoke("stop_core");
+    },
+    onCoreExit: (handler) => {
+      const pending = listen("core://exited", () => {
+        handler();
+      });
+      return () => {
+        void pending.then((unlisten) => {
+          unlisten();
+        });
+      };
+    },
+    connect,
+    randomToken,
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => performance.now(),
+  };
+
+  const supervisor = new Supervisor({
+    host,
+    clientVersion: CLIENT_VERSION,
+    onFrame: link.deliver,
+    onStatus: link.report,
+  });
+  link.attach(supervisor);
+
+  // The tray does nothing itself; each entry asks the core through the same
+  // link the interface uses (F9 §5).
+  void listen<boolean>("scout://set-mute", (event) => {
+    supervisor.send("mic.mute", { muted: event.payload });
+  });
+  void listen<boolean>("scout://set-wake-word", (event) => {
+    supervisor.send("settings.set", { key: "wake_word.enabled", value: event.payload });
+  });
+  void listen("scout://quit", () => {
+    // There is no shell-to-core "please shut down": `shutdown` travels the
+    // other way, and the core is this process's child. So quitting is stopping
+    // the child and then exiting, in that order, which is also what F9 AC9
+    // asks for -- both processes gone.
+    void supervisor.stop().then(() => invoke("quit_shell"));
+  });
+
+  // Push-to-talk (T1.1) reaches the core the same way.
+  void listen("scout://capture-start", () => {
+    supervisor.send("capture.start", { trigger: "hotkey", dictation: false });
+  });
+  void listen("scout://capture-stop", () => {
+    supervisor.send("capture.stop", { reason: "hotkey_released" });
+  });
+
+  void supervisor.start();
+  return { link, supervisor };
+}

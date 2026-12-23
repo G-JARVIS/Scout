@@ -86,6 +86,14 @@ export class Supervisor {
     await this.launch();
   }
 
+  /** Send a message to the core, if there is one to send it to. */
+  send<T extends { type: string; payload: unknown }>(type: T["type"], payload: T["payload"]): void {
+    // Dropped rather than queued while the core is restarting: a confirmation
+    // answered during a restart is an answer to a question nothing is asking
+    // any more.
+    this.connection?.send(type as never, payload as never);
+  }
+
   /** Stop the core and stay stopped. */
   async stop(): Promise<void> {
     this.stopped = true;

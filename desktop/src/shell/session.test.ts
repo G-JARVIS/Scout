@@ -1,0 +1,154 @@
+// Tests for what the shell knows (T1.26).
+//
+// Real frames, no DOM. The interesting cases are the ones where the orb must
+// not show idle, because that is F9's actual requirement: a user has to be able
+// to tell a listening Scout from a dead one.
+
+import { describe, expect, it } from "vitest";
+
+import type { UnknownFrame } from "../ipc";
+import { INITIAL, mayAnswer, reduce, type SessionState } from "./session";
+
+function frame(type: string, payload: Record<string, unknown>): UnknownFrame {
+  return {
+    protocol: "1.0",
+    id: crypto.randomUUID(),
+    ts: new Date().toISOString(),
+    corr_id: null,
+    type,
+    payload,
+  };
+}
+
+function connected(): SessionState {
+  return reduce(INITIAL, { kind: "connected", muted: false });
+}
+
+function after(state: SessionState, type: string, payload: Record<string, unknown>): SessionState {
+  return reduce(state, { kind: "frame", frame: frame(type, payload) });
+}
+
+describe("the orb's state", () => {
+  it("starts disconnected, not idle", () => {
+    // Before the handshake there is no core, and the orb should say so.
+    expect(INITIAL.view).toBe("disconnected");
+  });
+
+  it("follows state.changed", () => {
+    const state = after(connected(), "state.changed", { state: "listening", level: 0.4 });
+
+    expect(state.view).toBe("listening");
+    expect(state.level).toBe(0.4);
+  });
+
+  it("goes back to disconnected when the core goes away", () => {
+    const state = reduce(connected(), { kind: "disconnected" });
+
+    expect(state.view).toBe("disconnected");
+  });
+
+  it("shows disconnected when the core says it is shutting down", () => {
+    const state = after(connected(), "shutdown", { reason: "user" });
+
+    expect(state.view).toBe("disconnected");
+  });
+
+  it("ignores a message it does not know rather than blanking", () => {
+    // The protocol grows; a shell one version behind should keep showing an orb.
+    const listening = after(connected(), "state.changed", { state: "listening", level: 0.5 });
+
+    const state = after(listening, "something.new", { whatever: true });
+
+    expect(state.view).toBe("listening");
+  });
+});
+
+describe("the confirmation panel", () => {
+  const request = {
+    confirmation_id: "c1",
+    command_id: "d1",
+    plugin_id: "system",
+    tool: "shutdown",
+    summary: "Shut down the computer",
+    risk_tier: 3,
+    accepts: ["click", "typed"],
+    args_preview: {},
+    untrusted: false,
+  };
+
+  it("opens when the core asks", () => {
+    const state = after(connected(), "confirmation.requested", request);
+
+    expect(state.confirmation?.summary).toBe("Shut down the computer");
+    expect(state.view).toBe("confirming");
+  });
+
+  it("closes when the core moves on", () => {
+    const asked = after(connected(), "confirmation.requested", request);
+
+    const state = after(asked, "state.changed", { state: "idle", level: null });
+
+    expect(state.confirmation).toBeNull();
+  });
+
+  it("closes when the core goes away", () => {
+    // Answering a core that is gone is not possible, and leaving the panel up
+    // invites exactly that.
+    const asked = after(connected(), "confirmation.requested", request);
+
+    const state = reduce(asked, { kind: "disconnected" });
+
+    expect(state.confirmation).toBeNull();
+  });
+
+  it("allows only the kinds accepts names", () => {
+    const asked = after(connected(), "confirmation.requested", request);
+
+    expect(mayAnswer(asked, "click")).toBe(true);
+    expect(mayAnswer(asked, "typed")).toBe(true);
+    expect(mayAnswer(asked, "voice")).toBe(false);
+  });
+
+  it("allows nothing when there is no confirmation open", () => {
+    expect(mayAnswer(connected(), "click")).toBe(false);
+  });
+});
+
+describe("the caption", () => {
+  it("shows what has been heard so far", () => {
+    const state = after(connected(), "transcript.partial", {
+      session_id: "s1",
+      text: "open chrome",
+    });
+
+    expect(state.partial).toBe("open chrome");
+  });
+
+  it("clears when the transcript is final", () => {
+    const partial = after(connected(), "transcript.partial", { session_id: "s1", text: "open ch" });
+
+    const state = after(partial, "transcript.final", { session_id: "s1", text: "open chrome" });
+
+    expect(state.partial).toBe("");
+  });
+});
+
+describe("the microphone state", () => {
+  it("comes from the handshake", () => {
+    expect(reduce(INITIAL, { kind: "connected", muted: true }).muted).toBe(true);
+  });
+
+  it("follows a settings change", () => {
+    // The only core-to-shell signal there is; see the open question this
+    // raised in 05-ipc-protocol.md.
+    const state = after(connected(), "settings.changed", { key: "mic.muted", value: true });
+
+    expect(state.muted).toBe(true);
+  });
+
+  it("ignores a settings change about something else", () => {
+    const state = after(connected(), "settings.changed", { key: "language", value: "hi-IN" });
+
+    expect(state.muted).toBe(false);
+  });
+});

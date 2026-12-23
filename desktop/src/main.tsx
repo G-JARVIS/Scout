@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { startShell } from "./shell/start";
 import "./index.css";
 
 const container = document.getElementById("root");
@@ -9,8 +10,12 @@ if (container === null) {
   throw new Error("index.html is missing the #root element");
 }
 
+// The core is started before the interface is drawn, so the orb's first state
+// is the real one rather than a guess that has to be corrected.
+const { link } = startShell();
+
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <App link={link} />
   </StrictMode>,
 );

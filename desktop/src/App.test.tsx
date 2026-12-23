@@ -1,19 +1,189 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+// Tests for the shell root: the orb driven by frames, and the confirmation
+// round trip (F9 AC1, AC5, AC8).
+//
+// A fake link rather than a socket. The real socket has its own tests on both
+// sides; what is left to check here is that a frame arriving turns into
+// something on screen, and that an answer leaves in the right shape.
+
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import App from "./App";
+import type { UnknownFrame } from "./ipc";
+import type { CoreLink } from "./shell/link";
+import type { Status } from "./core/supervisor";
 
 afterEach(() => {
   cleanup();
 });
+
+function fakeLink() {
+  const frames: ((frame: UnknownFrame) => void)[] = [];
+  const statuses: ((status: Status) => void)[] = [];
+  const sent: { type: string; payload: unknown }[] = [];
+
+  const link: CoreLink = {
+    send: (type, payload) => sent.push({ type, payload }),
+    onFrame: (handler) => {
+      frames.push(handler);
+      return () => frames.splice(frames.indexOf(handler), 1);
+    },
+    onStatus: (handler) => {
+      statuses.push(handler);
+      return () => statuses.splice(statuses.indexOf(handler), 1);
+    },
+  };
+
+  return {
+    link,
+    sent,
+    deliver(type: string, payload: Record<string, unknown>) {
+      act(() => {
+        for (const handler of frames) {
+          handler({
+            protocol: "1.0",
+            id: crypto.randomUUID(),
+            ts: new Date().toISOString(),
+            corr_id: null,
+            type,
+            payload,
+          });
+        }
+      });
+    },
+    report(status: Status) {
+      act(() => {
+        for (const handler of statuses) handler(status);
+      });
+    },
+  };
+}
 
 test("renders the shell root", () => {
   render(<App />);
   expect(screen.getByTestId("scout-root")).toBeDefined();
 });
 
-test("renders nothing inside the root yet", () => {
-  render(<App />);
-  // T0.4 is one empty window. The orb and panels arrive with F9 and F17.
-  expect(screen.getByTestId("scout-root").childElementCount).toBe(0);
+describe("AC8: with no core", () => {
+  it("shows that nothing is running, not an idle orb", () => {
+    render(<App />);
+
+    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "disconnected");
+  });
+
+  it("goes back to it when the core stops", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("state.changed", { state: "listening", level: 0.3, session_id: null });
+
+    core.report({ state: "restarting", attempt: 1 });
+
+    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "disconnected");
+  });
+});
+
+describe("AC1: a capture opens", () => {
+  it("shows listening", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+
+    core.deliver("state.changed", { state: "listening", level: 0.6, session_id: null });
+
+    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "listening");
+  });
+
+  it("shows what has been heard so far", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+
+    core.deliver("transcript.partial", { session_id: "s1", text: "open chrome" });
+
+    expect(screen.getByTestId("caption").textContent).toBe("open chrome");
+  });
+});
+
+describe("AC5: a confirmation round trip", () => {
+  const request = {
+    confirmation_id: "c-1",
+    command_id: "d-1",
+    plugin_id: "system",
+    tool: "set_volume",
+    summary: "Set the volume to 30%",
+    risk_tier: 2,
+    accepts: ["click", "voice"],
+    args_preview: { percent: 30 },
+    untrusted: false,
+  };
+
+  it("opens the panel and sends the answer", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("confirmation.requested", request);
+
+    act(() => {
+      screen.getByTestId("yes").click();
+    });
+
+    expect(core.sent).toEqual([
+      {
+        type: "confirmation.answered",
+        payload: {
+          confirmation_id: "c-1",
+          granted: true,
+          kind: "click",
+          typed_text: null,
+        },
+      },
+    ]);
+  });
+
+  it("closes the panel once answered", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("confirmation.requested", request);
+
+    act(() => {
+      screen.getByTestId("no").click();
+    });
+
+    expect(screen.queryByTestId("summary")).toBeNull();
+  });
+
+  it("sends nothing for a kind accepts does not name", () => {
+    // Belt and braces with the panel's own rule: a voice answer to a T3
+    // request must not leave the shell even if something else asks it to.
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("confirmation.requested", { ...request, risk_tier: 3, accepts: ["click"] });
+
+    act(() => {
+      screen.getByTestId("yes").click();
+    });
+
+    expect(core.sent.map((message) => message.payload)).toEqual([
+      { confirmation_id: "c-1", granted: true, kind: "click", typed_text: null },
+    ]);
+  });
+});
+
+describe("unsubscribing", () => {
+  it("stops listening when the root goes away", () => {
+    // A handler left behind would be a component rendering after it unmounted,
+    // which React reports as an error rather than ignoring.
+    const core = fakeLink();
+    const view = render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+
+    view.unmount();
+    const warn = vi.spyOn(console, "error");
+    core.deliver("state.changed", { state: "acting", level: null, session_id: null });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
 });

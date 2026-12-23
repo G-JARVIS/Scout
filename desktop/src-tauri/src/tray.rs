@@ -1,0 +1,106 @@
+//! The tray icon and its menu (T1.27).
+//!
+//! F9 §4.3 names four entries: open the panel, mute or unmute the microphone,
+//! enable or disable the wake word, and quit. Each one **emits an event to the
+//! webview** rather than doing anything itself, for the same reason the shell
+//! has no plugins: the core decides, the shell asks. Quit is the exception, and
+//! even that asks the core to shut down first.
+//!
+//! The two toggles carry their new value in the event. Reading it from a menu
+//! item's label would make the label the state, and a label that drifts from
+//! the core's actual state is how a muted microphone comes to look live.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+/// The user asked to see the panel.
+pub const EVENT_SHOW: &str = "scout://show-panel";
+/// The user asked to mute or unmute. Payload: `true` when muting.
+pub const EVENT_MUTE: &str = "scout://set-mute";
+/// The user asked to turn the wake word on or off. Payload: `true` when on.
+pub const EVENT_WAKE_WORD: &str = "scout://set-wake-word";
+/// The user asked to quit. The webview tells the core before the app exits.
+pub const EVENT_QUIT: &str = "scout://quit";
+
+/// Exit the shell, once the webview has stopped the core.
+///
+/// Quitting is two steps in a fixed order -- stop the child, then exit -- and
+/// the webview drives both so that the core is never orphaned by a shell that
+/// exited first.
+#[tauri::command]
+pub fn quit_shell<R: Runtime>(app: AppHandle<R>) {
+    app.exit(0);
+}
+
+/// Build the tray icon and its menu.
+///
+/// # Errors
+///
+/// Returns an error if the icon or the menu cannot be created: with neither
+/// there is no way to reach Scout once the window is hidden.
+pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Open Scout", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Mute the microphone", true, None::<&str>)?;
+    let wake = MenuItem::with_id(app, "wake", "Turn off the wake word", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &mute, &wake, &quit])?;
+
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or_else(|| tauri::Error::InvalidIcon(std::io::Error::other("no default window icon")))?;
+
+    let muted = Arc::new(AtomicBool::new(false));
+    let wake_word = Arc::new(AtomicBool::new(true));
+
+    TrayIconBuilder::with_id("scout-tray")
+        .icon(icon)
+        .tooltip("Scout")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "show" => {
+                let _ = app.emit(EVENT_SHOW, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "mute" => {
+                // The new value, not the label: a label that drifts from the
+                // core's state is how a muted microphone comes to look live.
+                let next = !muted.load(Ordering::Relaxed);
+                muted.store(next, Ordering::Relaxed);
+                let _ = mute.set_text(if next {
+                    "Unmute the microphone"
+                } else {
+                    "Mute the microphone"
+                });
+                let _ = app.emit(EVENT_MUTE, next);
+            }
+            "wake" => {
+                let next = !wake_word.load(Ordering::Relaxed);
+                wake_word.store(next, Ordering::Relaxed);
+                let _ = wake.set_text(if next {
+                    "Turn off the wake word"
+                } else {
+                    "Turn on the wake word"
+                });
+                let _ = app.emit(EVENT_WAKE_WORD, next);
+            }
+            "quit" => {
+                // F9 AC9: the core is asked to shut down, and both processes
+                // exit. The webview sends `shutdown` and then exits; if it
+                // cannot, the core dies with its parent's pipe anyway.
+                let _ = app.emit(EVENT_QUIT, ());
+            }
+            _ => {}
+        })
+        .build(app)?;
+
+    Ok(())
+}
