@@ -241,7 +241,7 @@ CREATE INDEX idx_memories_kind ON memories(kind, last_used_at);
 ## Open questions
 
 - No stated default for `settings` keys — which keys exist at first run, and with what values?
-- `actions.row_hash`: the hashing input (which columns, which order, which encoding) and the algorithm are not specified. Neither is how the chain starts (`prev_hash` of the first row).
+- ~~`actions.row_hash`: the hashing input (which columns, which order, which encoding) and the algorithm are not specified. Neither is how the chain starts (`prev_hash` of the first row).~~ **Answered in T1.29 by ADR 0009:** SHA-256 over a canonical JSON object of every column the row asserts, `prev_hash` included and `undo_json` excluded, keys sorted, no spaces, UTF-8. The first row's `prev_hash` is the empty string.
 - Retention windows are per data type, but `messages` has no row; it presumably follows "conversations and commands" at 90 days — not stated.
 - `metrics_daily` keeps 1 year, but there is no stated rule for what happens to `commands` rows after 90 days when the metrics derived from them are still live.
 - `memory_vectors` is a virtual table with no `ON DELETE` link to `memories`; deleting a memory must delete its vector in application code — undocumented.

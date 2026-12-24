@@ -1,25 +1,29 @@
 //! Scout desktop shell.
 //!
-//! One window, a tray icon, and the push-to-talk hotkey (T1.1). The core
-//! sidecar (T1.28), the IPC handshake (T1.25) and the orb (F9) each arrive with
-//! their own task, so the hotkey's events currently reach the webview and stop
-//! there.
+//! One window, the tray icon and menu (T1.27), the push-to-talk hotkey (T1.1)
+//! and the core sidecar (T1.28). Everything the user sees is drawn by the
+//! webview; this crate only starts things and passes events on.
 
 mod hotkey;
-
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+mod sidecar;
+mod tray;
 
 /// Build and run the shell.
 ///
 /// # Panics
 ///
-/// Panics if the bundled window icon or the tray cannot be created: without
-/// either of them there is no interface to recover into.
+/// Panics if the shell cannot start at all: with no window and no tray there
+/// is no interface to recover into.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(sidecar::CoreProcess::default())
+        .invoke_handler(tauri::generate_handler![
+            sidecar::start_core,
+            sidecar::stop_core,
+            tray::quit_shell
+        ])
         .setup(|app| {
             // A hotkey another application already holds is a clash to report,
             // not a reason to refuse to start: Ctrl+Space (T1.9) and the tray
@@ -28,25 +32,15 @@ pub fn run() {
                 eprintln!("scout: push-to-talk hotkey unavailable: {error}");
             }
 
-            let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&quit])?;
+            // Ctrl+Space is held by some IMEs. Losing it costs the typed route
+            // and nothing else, so it is reported the same way.
+            if let Err(error) =
+                hotkey::register_command_box(app.handle(), hotkey::COMMAND_BOX_HOTKEY)
+            {
+                eprintln!("scout: command box hotkey unavailable: {error}");
+            }
 
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .expect("bundle must provide a default window icon");
-
-            TrayIconBuilder::with_id("scout-tray")
-                .icon(icon)
-                .tooltip("Scout")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| {
-                    if event.id.as_ref() == "quit" {
-                        app.exit(0);
-                    }
-                })
-                .build(app)?;
+            tray::install(app.handle())?;
 
             Ok(())
         })

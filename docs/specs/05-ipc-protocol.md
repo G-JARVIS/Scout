@@ -505,6 +505,13 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 
 ## Open questions
 
+- **Nothing tells the shell the microphone state changed.** `hello.ok` carries
+  `muted` at connect and `mic.mute` goes shell → core, but there is no
+  core → shell message for it. A hard mute the core applied on its own (F4's
+  mute, a policy, or a second shell) would leave the orb showing an unmuted
+  microphone. Either `state.changed` gains `muted`, or there is a `mic.state`
+  message. Found while building the orb (T1.26).
+
 - ~~**Schema sharing.**~~ **Decided (T0.14).** The core's Pydantic models are the
   definition; `desktop/src/ipc/generated.ts` is generated from them by
   `scripts/generate_ipc_types.py`, and CI runs `--check` so the two cannot

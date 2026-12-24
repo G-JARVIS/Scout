@@ -124,12 +124,13 @@ confirmation kind, status and undo data. Schema in `06-data-model.md`.
 
 ## Open questions
 
+- A tool that passes the 10 s timeout is given up on by the loop but is **not** stopped: a plugin's own call may still be running, and nothing in the spec says what should happen to it. In v0.1 it is left to finish and its result discarded (T1.18).
 - The wake word and the hotkey can both fire; the spec does not define what happens if a trigger arrives while a request is already in flight (queue, ignore, or cancel and restart?).
 - ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead.
 - `F2-speech-to-text.md` §11 expects "what's the time" to take the **rule** route and call **no tool**. Nothing in F1 to F9 declares a tool that answers it, and a rule names a plugin and a tool, so there is currently nothing for that row to route to. Either a plugin declares a clock tool or the rule route needs a reply-only kind of rule. Not invented either way (T1.12).
 - Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
 - The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?
-- "Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.
+- ~~"Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.~~ **Answered in T1.18:** two failures anywhere in the request. A model that cannot get one tool to work usually tries a different tool next, so counting per tool would let a turn fail five times before stopping, and three failures in a row costs the same latency either way.
 - Partial transcripts are shown in the UI (`transcript.partial`) but the spec does not say whether local speech-to-text streams or only returns a final result.
 - Nothing defines behaviour when the active window changes between transcription and typing in the dictation route.
 - No defined behaviour for a T2+ confirmation that the user never answers (timeout? treated as no, like a suggestion?).

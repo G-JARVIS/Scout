@@ -39,6 +39,15 @@ simple alias list.
 2. `open_app` resolves a name through an alias table and the Start-menu index,
    then launches it. An unknown name produces a short reply naming what was not
    found, not a guess at a different application.
+   **"The Start-menu index" is the shell's Applications folder, not a scan for
+   shortcut files** (T1.21). Measured on the development machine, a `.lnk` scan
+   finds 138 entries and none of Notepad, Calculator or Terminal, because those
+   ship as packaged applications with no shortcut anywhere; the shell's own list
+   has 202. A packaged application is launched through Explorer by its
+   identifier rather than by a path. Thirteen of those 202 entries are
+   documentation links (`file://`, `https://`) rather than applications and are
+   filtered out of the index, so that `open_app` cannot become a way to open a
+   `file:` URL around the `http(s)`-only rule.
 3. `open_url` opens an absolute `http`/`https` URL in the default browser.
    Nothing else: no `file:`, no `javascript:`, no custom scheme.
 4. `web_search` and `youtube_search` build a search URL from the query and open

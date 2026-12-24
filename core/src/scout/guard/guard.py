@@ -1,0 +1,207 @@
+"""The Guard: the one thing on the path of every tool call (T1.14, T1.15).
+
+`02-architecture.md` §2: "Guard is on the path of every tool call, from the
+rule route as well as the brain route." `03-command-pipeline.md` stage 7: every
+tool call is checked for plugin permission, risk tier and untrusted content.
+
+The order of the checks is deliberate, and it is the part to review:
+
+1. **Does this plugin have the permission?** A missing scope is a refusal, not
+   a confirmation. The user granting permission at install time is what makes
+   the tool available at all; a prompt here would be asking them to grant it
+   again, under pressure, in the middle of something.
+2. **Do the arguments fit the schema?** (T1.16.) Before any question is put to
+   the user, because a confirmation shows the arguments, and showing arguments
+   nobody validated is how a confirmation becomes misleading.
+3. **Is the tool forbidden?** T4 is refused whatever else is true.
+4. **What does the tier require?** T0 and T1 run; T2 and T3 are held for the
+   user.
+5. **Has this turn seen untrusted content?** If so, T2 and above always need
+   confirmation, even where step 4 would have let them run.
+
+Steps are never skipped and never reordered by a caller: `check` takes the
+whole call and returns a verdict. There is no "allow this one" argument,
+because every such argument eventually gets passed by something.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from scout.guard.decision import Outcome, Verdict
+from scout.guard.tiers import CONFIRMATION_FOR, SPOKEN_YES, Confirmation, Tier
+from scout.guard.untrusted import Provenance
+from scout.log import get_logger
+from scout.sdk.schema import SchemaError, ValidationError, validate_arguments
+
+__all__ = ["Guard", "ToolCall", "spoken_yes"]
+
+log = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """One proposed call, from either route.
+
+    Args:
+        plugin: Which plugin declared the tool.
+        tool: The tool's name.
+        arguments: What the router matched or the brain asked for.
+        tier: The tier the manifest declared.
+        permissions: The scopes this call needs, from the manifest.
+        params: The tool's declared parameters, for the schema check.
+    """
+
+    plugin: str
+    tool: str
+    arguments: dict[str, Any]
+    tier: Tier
+    permissions: tuple[str, ...] = ()
+    params: dict[str, Any] | None = None
+
+    @property
+    def intent(self) -> str:
+        return f"{self.plugin}.{self.tool}"
+
+
+class Guard:
+    """Checks every tool call before it runs.
+
+    Args:
+        granted: What each plugin was granted at install time, by plugin id.
+            A plugin absent from this mapping has been granted nothing, which
+            is the right default for a plugin nobody approved.
+    """
+
+    def __init__(self, granted: dict[str, frozenset[str]] | None = None) -> None:
+        self._granted = dict(granted or {})
+
+    def grant(self, plugin: str, permissions: frozenset[str]) -> None:
+        """Record what the user approved for a plugin.
+
+        Only the plugin host calls this, and only from what the user approved
+        in step 4 of the lifecycle in `02-architecture.md` §4. Plugins cannot
+        reach it: ADR 0004 — "plugins cannot change Guard settings".
+        """
+        self._granted[plugin] = permissions
+
+    def check(self, call: ToolCall, provenance: Provenance | None = None) -> Verdict:
+        """Decide whether one call may run.
+
+        Never raises. A call that is wrong in some way the Guard did not
+        anticipate is refused, because the alternative is an exception
+        somewhere up the stack that a caller might handle by continuing.
+        """
+        turn = provenance or Provenance()
+        verdict = self._decide(call, turn)
+        log.info("guard.decided", **verdict.as_log_fields())
+        return verdict
+
+    def _decide(self, call: ToolCall, turn: Provenance) -> Verdict:
+        confirmation = CONFIRMATION_FOR[call.tier]
+
+        missing = self._missing_permissions(call)
+        if missing:
+            return self._refuse(
+                call,
+                turn,
+                f"{call.plugin} was not granted {', '.join(missing)}",
+                problems=missing,
+            )
+
+        problems = self._argument_problems(call)
+        if problems:
+            return self._refuse(
+                call,
+                turn,
+                "the arguments do not fit what the tool declared",
+                problems=problems,
+            )
+
+        if call.tier is Tier.FORBIDDEN:
+            return self._refuse(call, turn, "this tool is T4 and is never allowed")
+
+        if turn.untrusted and call.tier >= Tier.SENSITIVE:
+            # The untrusted-content rule. It only ever adds confirmation: a
+            # refusal above has already returned, and a T2 that would have
+            # needed a voice yes now needs a click.
+            return Verdict(
+                outcome=Outcome.NEEDS_CONFIRMATION,
+                tier=call.tier,
+                confirmation=Confirmation.CLICK_OR_TYPED,
+                reason=(
+                    f"this turn read {', '.join(turn.untrusted_sources)}, "
+                    f"so a {call.tier.label} action needs a click"
+                ),
+                plugin=call.plugin,
+                tool=call.tool,
+                untrusted_turn=True,
+            )
+
+        if confirmation is not Confirmation.NONE:
+            return Verdict(
+                outcome=Outcome.NEEDS_CONFIRMATION,
+                tier=call.tier,
+                confirmation=confirmation,
+                reason=f"{call.tier.label} needs {confirmation}",
+                plugin=call.plugin,
+                tool=call.tool,
+                untrusted_turn=turn.untrusted,
+            )
+
+        return Verdict(
+            outcome=Outcome.ALLOWED,
+            tier=call.tier,
+            confirmation=Confirmation.NONE,
+            reason=f"{call.tier.label} runs",
+            plugin=call.plugin,
+            tool=call.tool,
+            untrusted_turn=turn.untrusted,
+        )
+
+    def _missing_permissions(self, call: ToolCall) -> list[str]:
+        granted = self._granted.get(call.plugin, frozenset())
+        return sorted(scope for scope in call.permissions if scope not in granted)
+
+    def _argument_problems(self, call: ToolCall) -> list[str]:
+        if call.params is None:
+            # No declaration to check against. A tool whose parameters nobody
+            # declared may only be called with no arguments at all.
+            return [] if not call.arguments else ["this tool declares no parameters"]
+        try:
+            validate_arguments(call.params, call.arguments)
+        except ValidationError as error:
+            return error.problems
+        except SchemaError as error:
+            return [str(error)]
+        return []
+
+    def _refuse(
+        self,
+        call: ToolCall,
+        turn: Provenance,
+        reason: str,
+        *,
+        problems: list[str] | None = None,
+    ) -> Verdict:
+        return Verdict(
+            outcome=Outcome.REFUSED,
+            tier=call.tier,
+            confirmation=Confirmation.REFUSED,
+            reason=reason,
+            plugin=call.plugin,
+            tool=call.tool,
+            untrusted_turn=turn.untrusted,
+            problems=tuple(problems or ()),
+        )
+
+
+def spoken_yes(answer: str) -> bool:
+    """Whether a spoken answer is a yes.
+
+    Whole answers only. "yes but not the second one" is not a yes, and neither
+    is "I did not say yes": searching for the word inside a sentence is how a
+    confirmation gets read out of a refusal.
+    """
+    return answer.strip().strip(".!,").lower() in SPOKEN_YES

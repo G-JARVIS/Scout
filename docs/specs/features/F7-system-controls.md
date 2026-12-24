@@ -40,6 +40,14 @@ plans, and anything requiring elevation.
 5. Volume and brightness take an absolute percentage or a relative step. Out of
    range values are clamped, not refused: "volume 500" means "as loud as it
    goes", which is what the user meant.
+   This and `04-security-privacy.md` §4's "reject, never coerce" are both kept,
+   because they are about different things (T1.23). The **schema** says
+   `percent` is a whole number and refuses `"loud"`, a list or 30.5; the
+   **device range** belongs to the capability, which clamps to it and says what
+   it did. So the volume and brightness manifests declare no minimum or
+   maximum — declaring 0 to 100 would make the Guard refuse 500 before the
+   clamping could happen — while `shutdown` and `restart` do declare 0 to 60,
+   because a three-hour delayed shutdown is not what anybody meant.
 
 ## 5. Interfaces
 

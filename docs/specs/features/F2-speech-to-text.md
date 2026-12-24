@@ -167,6 +167,7 @@ class of machine `00-product.md` names), faster-whisper `base` int8 costs:
 | Audio | Time | Note |
 | --- | --- | --- |
 | 1 s of speech | 3.1 s | The floor: Whisper pads every call to a 30 s window |
+| 1 s of speech, measured again by the harness (T1.31) | 3.17 s median over 20 runs | `benchmarks/phase-1-developer-desktop.json`, on an i5-12500H desktop — not the reference laptop |
 | 5 s, mostly silence | 3.6 s | A typical command |
 | 5 s, all speech | 8.9 s | Decoding dominates once there are tokens to emit |
 | 10 s, all speech | 22.8 s | Superlinear in tokens, not in audio |

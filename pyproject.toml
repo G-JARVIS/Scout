@@ -52,8 +52,11 @@ check-typed-exception = true
 "tests/**/*.py" = ["S101", "S105", "S106", "PLR2004", "ANN401",
     # Test signals, not keys: random audio for the voice detector.
     "S311", "ARG001", "ARG002"]
-# Stubs describe someone else's API; its shape is not ours to tighten.
-"core/stubs/**/*.pyi" = ["ANN401"]
+# One property access whose whole purpose is the validation it performs.
+"core/src/scout/plugins/manifest.py" = ["B018"]
+# Stubs describe someone else's API; its shape is not ours to tighten, and
+# that includes the names: COM and Win32 methods are PascalCase.
+"core/stubs/**/*.pyi" = ["ANN401", "N802"]
 # A command-line script talks to the console; that is its interface.
 "scripts/**/*.py" = ["T201"]
 # A code generator dispatches on type: many branches and returns are the shape
@@ -73,10 +76,8 @@ exclude = ["*.md"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# plugins/ joins this list with the first built-in plugin (T1.21); mypy errors
-# on a directory that holds no Python files.
-files = ["core/src", "scripts", "tests"]
-# core/stubs holds hand-written stubs for sqlcipher3, which ships none.
+files = ["core/src", "plugins", "scripts", "tests"]
+# core/stubs holds hand-written stubs for the libraries that ship none.
 mypy_path = "core/src:core/stubs:scripts"
 namespace_packages = true
 explicit_package_bases = true

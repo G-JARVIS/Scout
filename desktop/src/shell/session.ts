@@ -1,0 +1,181 @@
+// What the shell knows, and how a frame changes it (T1.26, T1.27).
+//
+// A reducer rather than state spread through components, for one reason: it can
+// be tested against real frames with no DOM. The rules it carries -- which
+// confirmation is open, whether the orb may show idle -- are the ones F9 calls
+// Guard guarantees, and a rule inside a component is a rule nobody can see.
+
+import type { UnknownFrame } from "../ipc";
+import type {
+  ConfirmationKind,
+  ConfirmationRequestedPayload,
+  StateChangedPayload,
+} from "../ipc/generated";
+import type { OrbView } from "../orb/state";
+
+export interface SessionState {
+  view: OrbView;
+  level: number;
+  /** The confirmation the user is being asked about, if any. */
+  confirmation: ConfirmationRequestedPayload | null;
+  /** True when the microphone is muted (F4, T1.11). */
+  muted: boolean;
+  /** The last partial transcript, for the caption under the orb. */
+  partial: string;
+  /** True while the Ctrl+Space command box is open (F3, T1.9). */
+  boxOpen: boolean;
+  /**
+   * The last reply, shown in the box while it is open (F3 §4.4).
+   *
+   * Kept whether or not the box is open: a reply that arrives after the user
+   * pressed Escape is not shown, but reopening the box should not make Scout
+   * look like it never answered.
+   */
+  reply: string;
+  /** The session a typed command continues, or null to start a new one. */
+  sessionId: string | null;
+}
+
+export const INITIAL: SessionState = {
+  view: "disconnected",
+  level: 0,
+  confirmation: null,
+  muted: false,
+  partial: "",
+  boxOpen: false,
+  reply: "",
+  sessionId: null,
+};
+
+export type Action =
+  | { kind: "connected"; muted: boolean }
+  | { kind: "disconnected" }
+  | { kind: "frame"; frame: UnknownFrame }
+  | { kind: "answered" }
+  | { kind: "box.open" }
+  | { kind: "box.close" }
+  | { kind: "box.submitted" };
+
+/**
+ * The next state after something happens.
+ *
+ * An unknown frame leaves the state alone rather than resetting it: the
+ * protocol grows, and a shell one version behind should keep showing an orb
+ * rather than blanking at the first message it does not recognise.
+ */
+export function reduce(state: SessionState, action: Action): SessionState {
+  switch (action.kind) {
+    case "connected":
+      return { ...state, view: "idle", level: 0, muted: action.muted };
+
+    case "disconnected":
+      // F9 §4.5: a dead core must not look like a resting one. The pending
+      // confirmation goes with it -- answering a core that is gone is not
+      // possible, and leaving the panel up invites exactly that.
+      return { ...state, view: "disconnected", level: 0, confirmation: null, partial: "" };
+
+    case "answered":
+      return { ...state, confirmation: null };
+
+    case "box.open":
+      // The previous reply goes when the box is reopened: a stale answer under
+      // a fresh prompt reads as a reply to what is about to be typed.
+      return { ...state, boxOpen: true, reply: "" };
+
+    case "box.close":
+      return { ...state, boxOpen: false };
+
+    case "box.submitted":
+      return { ...state, reply: "" };
+
+    case "frame":
+      return fromFrame(state, action.frame);
+  }
+}
+
+function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
+  switch (frame.type) {
+    case "state.changed": {
+      const payload = frame.payload as unknown as StateChangedPayload;
+      return {
+        ...state,
+        view: payload.state,
+        level: payload.level ?? 0,
+        // The core names the session; the shell repeats it back so a typed
+        // follow-up continues the same conversation (F3 §4.2).
+        sessionId: payload.session_id,
+        // A state change away from confirming means the core stopped waiting.
+        confirmation: payload.state === "confirming" ? state.confirmation : null,
+      };
+    }
+
+    case "confirmation.requested": {
+      const payload = frame.payload as unknown as ConfirmationRequestedPayload;
+      return { ...state, confirmation: payload, view: "confirming" };
+    }
+
+    case "transcript.partial": {
+      const text = frame.payload["text"];
+      return { ...state, partial: typeof text === "string" ? text : state.partial };
+    }
+
+    case "transcript.final":
+      return { ...state, partial: "" };
+
+    case "reply.text": {
+      const text = frame.payload["text"];
+      return { ...state, reply: typeof text === "string" ? text : state.reply };
+    }
+
+    case "clarification.requested": {
+      // F3 §5: a clarification is answered from the box when it is open, so
+      // the question has to be visible there. The box opens for it if it is
+      // closed -- a question nobody can see is a turn that cannot finish.
+      const question = frame.payload["question"];
+      return typeof question === "string"
+        ? { ...state, reply: question, boxOpen: true }
+        : state;
+    }
+
+    case "settings.changed": {
+      // The protocol has no core-to-shell message for the microphone state:
+      // `hello.ok` carries `muted` at connect and `mic.mute` goes the other
+      // way, so a mute the core decided on its own would never reach the orb.
+      // Recorded as an open question in `05-ipc-protocol.md`; until it is
+      // answered, a settings change is the only signal there is.
+      if (frame.payload["key"] === "mic.muted") {
+        const value = frame.payload["value"];
+        return { ...state, muted: typeof value === "boolean" ? value : state.muted };
+      }
+      return state;
+    }
+
+    case "shutdown":
+      // The core said it is going away, which is different from noticing that
+      // it went: either way the orb must not say idle.
+      return { ...state, view: "disconnected", confirmation: null };
+
+    default:
+      return state;
+  }
+}
+
+/** Whether an answer of this kind may be sent for the open confirmation. */
+/**
+ * Whether a typed command may be sent right now.
+ *
+ * Not while a confirmation is up: F3 §6 is explicit that typing is not a
+ * confirmation, and a command typed into the box while the Guard is waiting
+ * would be a second request, not an answer to the first. The box stays open so
+ * the user can see what is being asked.
+ */
+export function maySubmit(state: SessionState): boolean {
+  return state.view !== "disconnected" && state.confirmation === null;
+}
+
+export function mayAnswer(state: SessionState, kind: ConfirmationKind): boolean {
+  // The second half of "the buttons are exactly `accepts`" (F9 §6): the panel
+  // offers what `accepts` names, and nothing else may be sent even if some
+  // other part of the shell asks for it.
+  return state.confirmation?.accepts.includes(kind) ?? false;
+}

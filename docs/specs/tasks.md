@@ -55,30 +55,30 @@ means infrastructure with no feature ID of its own.
 | T1.6 | Speech-to-text adapter interface plus the opt-in Groq Whisper cloud implementation | F2 | VC | Done |
 | T1.7 | Audio is discarded right after transcription, with a test that proves nothing is written | F2 | VC | Done |
 | T1.8 | Hinglish vocabulary hints and the team's own recorded test clips | F2 | VC | Hints done; clips need the team |
-| T1.9 | Ctrl+Space command box | F3 | IP | Not started |
-| T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Not started |
-| T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Not started |
+| T1.9 | Ctrl+Space command box | F3 | IP | Done |
+| T1.10 | Piper text-to-speech adapter with a mute toggle | F4 | VC | Done |
+| T1.11 | Hard mute that stops capture and the wake word, with a visible mic state | F4 | VC | Done |
 | T1.12 | Rule router: pattern and alias matching with the 0.85 confidence threshold, under 20 ms | INF | VC | Done |
-| T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Not started |
-| T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Not started |
-| T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Not started |
-| T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Not started |
-| T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Not started |
-| T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Not started |
-| T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Not started |
-| T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Not started |
-| T1.21 | `apps` plugin: launch applications | F6 | IP | Not started |
-| T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Not started |
-| T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Not started |
-| T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Not started |
-| T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Not started |
-| T1.26 | Orb overlay with all seven states | F9 | IP | Not started |
-| T1.27 | Tray icon and menu | F9 | IP | Not started |
-| T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Not started |
-| T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Not started |
+| T1.13 | Plugin SDK minimum: `@tool`, `Context`, `Result` | F10 | IP | Done |
+| T1.14 | Guard: risk tiers T0–T4, permission check, confirmation flows, decision logging | INF | BD | Done |
+| T1.15 | Guard: untrusted-content rule and `messages.is_untrusted` propagation through a turn | INF | BD | Done |
+| T1.16 | Tool argument validation against the declared schema; reject, never coerce | INF | BD | Done |
+| T1.17 | LLM provider adapter with Gemini Flash and Groq, native function calling, streaming | INF | BD | Done |
+| T1.18 | Agent loop: 8 steps, 60 s, stop after two failures, 10 s per tool | INF | BD | Done |
+| T1.19 | Prompt builder: system rules, window title, mode, top 5 memories, last 6 turns, allowed tools only | INF | BD | Done |
+| T1.20 | Clarifying question flow — one question, session stays open | F8 | BD | Done |
+| T1.21 | `apps` plugin: launch applications | F6 | IP | Done |
+| T1.22 | `web` plugin: open URLs, web and YouTube search, `http(s)` only | F6 | IP | Done |
+| T1.23 | `system` plugin: volume, brightness, media keys, lock (T1); shutdown and restart (T3) | F7 | IP | Done |
+| T1.24 | `dictation` plugin: clean-up (fillers, punctuation, optional Hinglish-to-English) and type into the focused window | F5 | IP | Done |
+| T1.25 | IPC WebSocket server: localhost bind, ephemeral port, per-launch token handshake, origin rejection | INF | VC | Done |
+| T1.26 | Orb overlay with all seven states | F9 | IP | Done |
+| T1.27 | Tray icon and menu | F9 | IP | Done |
+| T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Done |
+| T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Done |
 | T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
-| T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Not started |
-| T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Not started |
+| T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Harness done; needs the reference laptop |
+| T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Done |
 | T1.33 | Train the custom "Hey Scout" model and pin it; until then the bundled phrase is openWakeWord's "Hey Jarvis" | F1 | VC | Not started |
 
 ## Phase 2 — v0.2 Friends beta (M2, F10–F16)

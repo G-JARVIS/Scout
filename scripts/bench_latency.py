@@ -1,11 +1,25 @@
-"""The latency benchmark harness (T0.9).
+"""The latency benchmark harness (T0.9, extended for T1.31).
 
 Runs every stage that exists today, records per-stage timings, and writes a
-report under ``benchmarks/``. The pipeline stages from
-`03-command-pipeline.md` §7 — transcription, the router, the model, speech — do
-not exist yet (Phase 1), so the harness reports them as pending rather than
-inventing a number for them. What it measures now is the plumbing those stages
-will sit on: the event bus, the encrypted store, IPC validation.
+report under ``benchmarks/``. Each stage of `03-command-pipeline.md` §7 is
+either measured or listed as pending **with the reason it cannot be measured
+here**, so a report never covers less than the budget table without saying so.
+
+Three kinds of stage are deliberately not measured on a developer's desktop:
+
+- **Anything that needs a device.** The trigger stage starts at a key press or
+  a wake word; both need a microphone, and a figure from a machine with a
+  different audio stack is not the figure the budget is about.
+- **Anything that changes the machine.** Tool execution means launching an
+  application or changing the volume. A benchmark that opens Chrome fifty
+  times is not a benchmark anyone will run.
+- **Anything that needs the network.** The model's first token is a figure
+  about somebody else's service on somebody else's day; a recorded response
+  measures this harness, not the provider.
+
+What is measured: the rule router (which is pure computation), transcription
+and speech synthesis when their models are on the machine, and the plumbing
+every stage sits on — the event bus, the encrypted store, IPC validation.
 
 Two things the spec leaves open, decided here and marked as decisions:
 
@@ -34,6 +48,7 @@ import platform
 import statistics
 import sys
 import tempfile
+import wave
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,11 +56,16 @@ from typing import Any
 from uuid import uuid4
 
 from scout import __version__
+from scout.audio import FORMAT
 from scout.bus import EventBus, TriggerEvent
 from scout.ipc import parse_frame
 from scout.log import configure_logging
+from scout.plugins import read_manifest
+from scout.router import Rule, RuleRouter
 from scout.store import apply_migrations, open_database
+from scout.stt.whisper import FasterWhisper, model_path
 from scout.timing import BUDGETS, Stage, Timeline
+from scout.tts import PiperTts, default_voice_path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 REPORTS = REPOSITORY_ROOT / "benchmarks"
@@ -54,17 +74,34 @@ REPORTS = REPOSITORY_ROOT / "benchmarks"
 # this script creates in a temporary directory and deletes on the way out.
 BENCH_KEY = "b" * 64
 
+#: The speech clip the transcription stage is measured on.
+#:
+#: Silence was the first attempt and measured nothing: faster-whisper returns
+#: from a silent buffer in a quarter of a millisecond, which is a true figure
+#: about silence and a useless one about transcription. The budget is stated
+#: against a real command, so the stage needs real speech.
+CLIP = "hey_mycroft_test.wav"
+
+_ROUTER: RuleRouter | None = None
+_CLIP_FRAMES: bytes | None = None
+_TRANSCRIBER: FasterWhisper | None = None
+_VOICE: PiperTts | None = None
+
 #: Stages the pipeline will fill in, listed so a report says what is missing
 #: rather than quietly covering less than the budget table.
 PENDING_STAGES: dict[Stage, str] = {
-    Stage.TRIGGER: "T1.1 hotkey, T1.2 wake word",
-    Stage.TRANSCRIBE: "T1.4 transcription",
-    Stage.ROUTE: "T1.9 rule router",
-    Stage.LLM_FIRST_TOKEN: "T1.12 provider client",
-    Stage.TOOL: "T1.17 tool execution",
-    Stage.FIRST_AUDIO: "T1.6 speech output",
-    Stage.TOTAL_SIMPLE: "T1.24 the pipeline end to end",
-    Stage.TOTAL_COMPLEX: "T1.24 the pipeline end to end",
+    Stage.TRIGGER: "needs a microphone and a real key press; not measurable here",
+    Stage.LLM_FIRST_TOKEN: "needs the network; a recorded response measures this harness",
+    Stage.TOOL: "would launch applications and change the volume on this machine",
+    Stage.TOTAL_SIMPLE: "end to end, once the pipeline is wired (T1.9 and the runtime)",
+    Stage.TOTAL_COMPLEX: "end to end, once the pipeline is wired (T1.9 and the runtime)",
+}
+
+#: Stages measured only when their model is on the machine. CI has none, and a
+#: figure silently missing is worse than one reported as absent.
+MODEL_STAGES: dict[Stage, str] = {
+    Stage.TRANSCRIBE: "no speech model or no clip; run scripts/fetch_models.py",
+    Stage.FIRST_AUDIO: "no voice model; run scripts/fetch_models.py",
 }
 
 
@@ -107,19 +144,120 @@ async def _ipc_validation() -> None:
     parse_frame(frame)
 
 
-#: What can be measured today. Each entry is its own stage name, kept distinct
-#: from the budget table's stages so nothing here is mistaken for a pipeline
-#: measurement.
+def _router() -> RuleRouter:
+    """The router over every shipped plugin's phrases, built once.
+
+    Built once because the real core builds it once, at start-up: including
+    manifest loading in a per-command figure would measure something that
+    happens before the first command.
+    """
+    global _ROUTER  # noqa: PLW0603 - the cache is the point
+    if _ROUTER is None:
+        rules: list[Rule] = []
+        for directory in sorted((REPOSITORY_ROOT / "plugins").iterdir()):
+            if (directory / "plugin.toml").is_file():
+                # `Manifest.rules` rather than the raw table: the host builds
+                # them that way, and two ways of turning a manifest into rules
+                # is one way too many.
+                rules.extend(read_manifest(directory).rules)
+        _ROUTER = RuleRouter(rules)
+    return _ROUTER
+
+
+async def _route() -> None:
+    """The rule router, over the real manifests (`Stage.ROUTE`, 20 ms).
+
+    A phrase that matches and one that does not cost about the same, because
+    every rule is scored either way; this measures the matching one, which is
+    the case a user is waiting on.
+    """
+    _router().route("set the volume to thirty")
+
+
+def _clip_path() -> Path:
+    """Where the pinned speech clip lives, next to the model."""
+    return model_path().parent / CLIP
+
+
+def _clip() -> bytes:
+    """The clip's frames, read once."""
+    global _CLIP_FRAMES  # noqa: PLW0603 - read once, not once per iteration
+    if _CLIP_FRAMES is None:
+        with wave.open(str(_clip_path()), "rb") as clip:
+            if clip.getframerate() != FORMAT.sample_rate:
+                raise RuntimeError(f"{CLIP} is not {FORMAT.sample_rate} Hz")
+            _CLIP_FRAMES = clip.readframes(clip.getnframes())
+    return _CLIP_FRAMES
+
+
+async def _transcribe() -> None:
+    """Transcribing a recorded command (`Stage.TRANSCRIBE`, 500-900 ms)."""
+    global _TRANSCRIBER  # noqa: PLW0603 - loaded once, like the real core does
+    if _TRANSCRIBER is None:
+        _TRANSCRIBER = FasterWhisper()
+    await _TRANSCRIBER.transcribe(_clip())
+
+
+async def _first_audio() -> None:
+    """Synthesising a short reply (`Stage.FIRST_AUDIO`, 300 ms).
+
+    Synthesis only. Playing it would measure the sound card, and the budget is
+    about how long the user waits before Scout starts talking.
+    """
+    global _VOICE  # noqa: PLW0603 - loaded once, like the real core does
+    if _VOICE is None:
+        _VOICE = PiperTts()
+    _VOICE.speak("Chrome is open.")
+
+
+#: What can be measured today.
+#:
+#: Entries named after a `Stage` are compared with that stage's budget; the
+#: others are plumbing, kept under their own names so nothing here is mistaken
+#: for a pipeline measurement.
 HARNESS: dict[str, Callable[[], Awaitable[None]]] = {
     "bus_round_trip": _bus_round_trip,
     "store_open_and_migrate": _store_open_and_migrate,
     "ipc_validation": _ipc_validation,
+    Stage.ROUTE.value: _route,
 }
 
 
+def model_stages() -> tuple[dict[str, Callable[[], Awaitable[None]]], dict[Stage, str]]:
+    """Which model stages this machine can run, and why the others cannot.
+
+    Returns rather than mutating `HARNESS`: a function that edits a module
+    global cannot be called twice, and cannot be called by a test at all
+    without changing what every later test measures. `main` applies the result.
+    """
+    available: dict[str, Callable[[], Awaitable[None]]] = {}
+    missing: dict[Stage, str] = {}
+
+    if model_path().is_dir() and _clip_path().is_file():
+        available[Stage.TRANSCRIBE.value] = _transcribe
+    else:
+        missing[Stage.TRANSCRIBE] = MODEL_STAGES[Stage.TRANSCRIBE]
+
+    if default_voice_path().is_file():
+        available[Stage.FIRST_AUDIO.value] = _first_audio
+    else:
+        missing[Stage.FIRST_AUDIO] = MODEL_STAGES[Stage.FIRST_AUDIO]
+
+    return available, missing
+
+
 async def run(iterations: int) -> dict[str, list[float]]:
-    """Measure every harness stage ``iterations`` times."""
+    """Measure every harness stage ``iterations`` times.
+
+    Each stage runs once untimed first. A model is loaded on the first call and
+    kept, exactly as the core does, so counting that call would report a
+    start-up cost as though the user paid it on every command -- and would also
+    hide the real figure behind it.
+    """
     samples: dict[str, list[float]] = {name: [] for name in HARNESS}
+
+    for stage in HARNESS.values():
+        await stage()
 
     for _ in range(iterations):
         for name, stage in HARNESS.items():
@@ -150,7 +288,11 @@ def summarise(samples: dict[str, list[float]]) -> dict[str, dict[str, float]]:
     return summary
 
 
-def build_report(summary: dict[str, dict[str, float]], iterations: int) -> dict[str, Any]:
+def build_report(
+    summary: dict[str, dict[str, float]],
+    iterations: int,
+    pending: dict[Stage, str] | None = None,
+) -> dict[str, Any]:
     return {
         "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "core_version": __version__,
@@ -172,7 +314,9 @@ def build_report(summary: dict[str, dict[str, float]], iterations: int) -> dict[
             }
             for stage, budget in BUDGETS.items()
         },
-        "pending": {stage.value: task for stage, task in PENDING_STAGES.items()},
+        "pending": {
+            stage.value: reason for stage, reason in {**PENDING_STAGES, **(pending or {})}.items()
+        },
     }
 
 
@@ -192,9 +336,9 @@ def print_table(report: dict[str, Any]) -> None:
             f"{name:<26}{figures['median_ms']:>9.2f}ms"
             f"{figures['p95_ms']:>9.2f}ms{figures['max_ms']:>9.2f}ms"
         )
-    print(f"\npipeline stages still to come: {len(report['pending'])}")
-    for stage, task in report["pending"].items():
-        print(f"  {stage:<22}{task}")
+    print(f"\nstages not measured here: {len(report['pending'])}")
+    for stage, reason in report["pending"].items():
+        print(f"  {stage:<22}{reason}")
 
 
 def over_budget(report: dict[str, Any]) -> dict[str, float]:
@@ -224,7 +368,14 @@ def main(argv: list[str] | None = None) -> int:
     # also be work the stages are timed on.
     configure_logging(logging.WARNING, force=True)
 
-    report = build_report(summarise(asyncio.run(run(arguments.iterations))), arguments.iterations)
+    # Decided before anything is measured, so the report lists what was
+    # skipped rather than quietly omitting it.
+    available, missing = model_stages()
+    HARNESS.update(available)
+
+    report = build_report(
+        summarise(asyncio.run(run(arguments.iterations))), arguments.iterations, missing
+    )
     print_table(report)
 
     if arguments.write:

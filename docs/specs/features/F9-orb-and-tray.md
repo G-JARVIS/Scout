@@ -144,5 +144,15 @@ orb must show and the panel it must open.
   user needs a modifier or an edge to grab. Undecided.
 - Whether the panel is a separate window or an expansion of the orb is a UI
   decision this spec leaves open.
-- "Disconnected" is not one of the protocol's seven states. The shell needs it,
-  so either the orb has an eighth local state or the protocol gains one.
+- ~~"Disconnected" is not one of the protocol's seven states.~~ **Answered in
+  T1.26:** an eighth local state in the shell. The core cannot send a frame
+  saying it is gone, so only the shell can know, and a protocol state nobody
+  could ever send would be a field that is always a lie.
+- The visual language is still open: `orb/state.ts` carries a placeholder
+  mapping with distinct hues and one rule — motion only while something is
+  happening — so the states are distinguishable in review. The colours are
+  expected to change.
+- Quitting has no shell-to-core message: `shutdown` travels core → shell, and
+  the core is the shell's child, so AC9 is met by stopping the child and then
+  exiting. If the core should ever outlive a shell restart, the protocol needs
+  a message for it (T1.27).

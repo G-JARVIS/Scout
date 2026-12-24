@@ -1,0 +1,94 @@
+id = "system"
+name = "System"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Volume, brightness, media keys, lock, shutdown and restart"
+permissions = ["system.audio", "system.display", "system.power"]
+
+# Volume and brightness declare no minimum or maximum on purpose.
+# `F7-system-controls.md` §4.5: an out-of-range value is clamped, not refused —
+# "volume 500" means "as loud as it goes". Declaring 0 to 100 here would make
+# the Guard refuse it instead, since `04-security-privacy.md` §4 is
+# reject-never-coerce. The schema says it is a whole number; the device range
+# belongs to the capability, which clamps and says what it did.
+
+[[tools]]
+name = "set_volume"
+description = "Set the output volume to a percentage"
+risk_tier = 1
+undoable = true
+phrases = [
+    "set volume to {percent}",
+    "set the volume to {percent}",
+    "volume {percent}",
+    "volume {percent} kar do",
+    "awaaz {percent} kar do",
+]
+
+[tools.params]
+percent = { type = "integer" }
+
+[[tools]]
+name = "set_brightness"
+description = "Set screen brightness to a percentage"
+risk_tier = 1
+undoable = true
+phrases = [
+    "set brightness to {percent}",
+    "set the brightness to {percent}",
+    "brightness {percent}",
+    "brightness {percent} kar do",
+]
+
+[tools.params]
+percent = { type = "integer" }
+
+[[tools]]
+name = "media_key"
+description = "Play, pause, skip or stop whatever is playing"
+risk_tier = 1
+undoable = false
+phrases = [
+    "pause the music",
+    "play the music",
+    "next track",
+    "previous track",
+    "stop the music",
+    "gaana band karo",
+    "agla gaana",
+]
+
+[tools.params]
+key = { type = "string", enum = ["play_pause", "next", "previous", "stop"] }
+
+[[tools]]
+name = "lock_screen"
+description = "Lock the screen"
+risk_tier = 1
+undoable = false
+phrases = ["lock the screen", "lock my computer", "lock karo", "screen lock karo"]
+
+[tools.params]
+
+[[tools]]
+name = "shutdown"
+description = "Shut the computer down"
+risk_tier = 3
+undoable = false
+# No phrase for shutdown or restart ends in a slot, which ADR 0008 requires
+# above T1: the slot would otherwise take the rest of the sentence and the
+# confirmation would show an argument nobody said.
+phrases = ["shut down the computer", "shut down my computer", "computer band karo"]
+
+[tools.params]
+delay_seconds = { type = "integer", minimum = 0, maximum = 60, optional = true }
+
+[[tools]]
+name = "restart"
+description = "Restart the computer"
+risk_tier = 3
+undoable = false
+phrases = ["restart the computer", "restart my computer", "computer restart karo"]
+
+[tools.params]
+delay_seconds = { type = "integer", minimum = 0, maximum = 60, optional = true }

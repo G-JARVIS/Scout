@@ -1,0 +1,28 @@
+"""The Guard: permission checks, risk tiers, confirmations, untrusted content.
+
+ADR 0004. The LLM proposes actions; this decides. It sits on the path of every
+tool call, from the rule route as much as the brain route, and it is the only
+module in the core that may say yes.
+"""
+
+from __future__ import annotations
+
+from scout.guard.decision import Outcome, Verdict
+from scout.guard.guard import Guard, ToolCall, spoken_yes
+from scout.guard.tiers import CONFIRMATION_FOR, SPOKEN_YES, Confirmation, Tier
+from scout.guard.untrusted import SOURCES, Provenance, Source
+
+__all__ = [
+    "CONFIRMATION_FOR",
+    "SOURCES",
+    "SPOKEN_YES",
+    "Confirmation",
+    "Guard",
+    "Outcome",
+    "Provenance",
+    "Source",
+    "Tier",
+    "ToolCall",
+    "Verdict",
+    "spoken_yes",
+]

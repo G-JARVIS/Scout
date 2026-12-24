@@ -1,0 +1,275 @@
+"""Loading plugins and calling their tools (T1.21 to T1.24).
+
+`02-architecture.md` §2 states the two rules this module exists to keep:
+
+> Only **Plugins** touch the PC, and only after the Guard.
+> **Guard** is on the path of every tool call, from the rule route as well as
+> the brain route.
+
+So there is exactly one function in Scout that calls a plugin's code — `call`,
+below — and it asks the Guard first, every time, with no argument that skips
+it. A second path to a tool would make the Guard advisory, which is the same as
+not having one.
+
+A `Verdict` that needs confirmation is **not** a call: `call` returns it, and
+the caller takes it to the user and comes back with `call_confirmed`. The
+confirmation is deliberately a separate entry point rather than a flag, because
+a flag is something a loop can set.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict
+from scout.log import get_logger
+from scout.plugins.manifest import Manifest, ManifestError, read_manifest
+from scout.router.rules import Rule
+from scout.sdk import Capabilities, Context, Result, context_for
+
+__all__ = ["LoadedPlugin", "PluginHost", "PluginLoadError"]
+
+log = get_logger(__name__)
+
+TOOLS_MODULE = "tools.py"
+
+
+class PluginLoadError(Exception):
+    """A plugin folder the core will not run."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedPlugin:
+    """A plugin whose manifest and code agree."""
+
+    manifest: Manifest
+    functions: dict[str, Callable[..., Any]]
+
+    @property
+    def id(self) -> str:
+        return self.manifest.id
+
+    @property
+    def rules(self) -> list[Rule]:
+        return self.manifest.rules
+
+
+def _import_tools(folder: Path, plugin_id: str) -> ModuleType:
+    """Import a plugin's `tools.py` under a name of its own."""
+    path = folder / TOOLS_MODULE
+    if not path.is_file():
+        raise PluginLoadError(f"{plugin_id} has no {TOOLS_MODULE}")
+
+    module_name = f"scout_plugin_{plugin_id}"
+    specification = importlib.util.spec_from_file_location(module_name, path)
+    if specification is None or specification.loader is None:  # pragma: no cover - import machinery
+        raise PluginLoadError(f"{plugin_id} could not be imported")
+
+    module = importlib.util.module_from_spec(specification)
+    sys.modules[module_name] = module
+    try:
+        specification.loader.exec_module(module)
+    except Exception as error:
+        del sys.modules[module_name]
+        raise PluginLoadError(f"{plugin_id} failed while loading: {error}") from error
+    return module
+
+
+class PluginHost:
+    """Loads plugins, holds what they declared, and calls their tools.
+
+    Args:
+        guard: The Guard every call goes through.
+        capabilities: What the core can do. Each plugin gets a context built
+            from its own granted permissions and nothing else.
+    """
+
+    def __init__(self, guard: Guard, capabilities: Capabilities) -> None:
+        self._guard = guard
+        self._capabilities = capabilities
+        self._plugins: dict[str, LoadedPlugin] = {}
+
+    @property
+    def plugins(self) -> dict[str, LoadedPlugin]:
+        return dict(self._plugins)
+
+    @property
+    def rules(self) -> list[Rule]:
+        """Every phrase of every loaded plugin, for the router."""
+        rules: list[Rule] = []
+        for plugin in self._plugins.values():
+            rules.extend(plugin.rules)
+        return rules
+
+    def load(self, folder: Path, *, approved: bool = True) -> LoadedPlugin:
+        """Load one plugin folder.
+
+        Args:
+            folder: The folder holding `plugin.toml` and `tools.py`.
+            approved: Whether the user has approved this plugin's permissions
+                (step 4 of the lifecycle in `02-architecture.md` §4). A plugin
+                loaded without approval is loaded with **no** permissions
+                granted, so its tools are refused rather than silently working.
+
+        Raises:
+            PluginLoadError: The manifest is wrong, the code is missing, or the
+                two disagree.
+        """
+        try:
+            manifest = read_manifest(folder)
+        except ManifestError as error:
+            raise PluginLoadError(str(error)) from error
+
+        module = _import_tools(folder, manifest.id)
+        functions: dict[str, Callable[..., Any]] = {}
+        for declared in manifest.tools:
+            function = getattr(module, declared.name, None)
+            if function is None:
+                raise PluginLoadError(
+                    f"{manifest.id} declares {declared.name} but does not define it"
+                )
+            missing = set(declared.params) - set(_argument_names(function))
+            if missing:
+                # The manifest and the code disagree, which would otherwise
+                # surface as a TypeError in the middle of someone's command.
+                raise PluginLoadError(
+                    f"{manifest.id}.{declared.name} declares {sorted(missing)}, "
+                    "which the function does not take"
+                )
+            functions[declared.name] = function
+
+        if approved:
+            self._guard.grant(manifest.id, frozenset(manifest.permissions))
+        loaded = LoadedPlugin(manifest=manifest, functions=functions)
+        self._plugins[manifest.id] = loaded
+        log.info(
+            "plugins.loaded",
+            plugin=manifest.id,
+            version=manifest.version,
+            tools=len(functions),
+            phrases=len(loaded.rules),
+            approved=approved,
+        )
+        return loaded
+
+    def load_all(self, root: Path) -> list[LoadedPlugin]:
+        """Load every plugin folder under `root`, skipping what will not load.
+
+        One broken plugin does not stop the others: a user whose assistant
+        refuses to start because of a plugin they installed last week has no
+        way to find that out.
+        """
+        loaded: list[LoadedPlugin] = []
+        for folder in sorted(path for path in root.iterdir() if path.is_dir()):
+            try:
+                loaded.append(self.load(folder))
+            except PluginLoadError as error:
+                log.warning("plugins.skipped", plugin=folder.name, problem=str(error))
+        return loaded
+
+    def tool_call(self, plugin: str, tool: str, arguments: dict[str, Any]) -> ToolCall:
+        """Build the call the Guard will check, from what the manifest says."""
+        loaded = self._plugins.get(plugin)
+        if loaded is None:
+            raise PluginLoadError(f"{plugin} is not loaded")
+        declared = loaded.manifest.tool(tool)
+        if declared is None:
+            raise PluginLoadError(f"{plugin} has no tool called {tool}")
+        return ToolCall(
+            plugin=plugin,
+            tool=tool,
+            arguments=arguments,
+            tier=declared.tier,
+            permissions=tuple(loaded.manifest.permissions),
+            params=declared.params,
+        )
+
+    async def call(
+        self,
+        plugin: str,
+        tool: str,
+        arguments: dict[str, Any],
+        *,
+        provenance: Provenance | None = None,
+    ) -> tuple[Verdict, Result | None]:
+        """Check a call with the Guard and run it if it is allowed.
+
+        Returns:
+            The verdict, and the result when the tool actually ran. A verdict
+            that needs confirmation comes back with no result: the caller asks
+            the user and then calls `call_confirmed`.
+        """
+        call = self.tool_call(plugin, tool, arguments)
+        verdict = self._guard.check(call, provenance)
+        if verdict.outcome is not Outcome.ALLOWED:
+            return verdict, None
+        return verdict, await self._run(call, provenance)
+
+    async def call_confirmed(
+        self,
+        verdict: Verdict,
+        arguments: dict[str, Any],
+        *,
+        provenance: Provenance | None = None,
+    ) -> Result:
+        """Run a call the user has just confirmed.
+
+        The verdict is required, and it must be one that asked for
+        confirmation: this cannot be used to run something the Guard refused,
+        and it cannot be reached without having asked.
+        """
+        if not verdict.needs_confirmation:
+            raise PluginLoadError("that verdict did not ask for a confirmation")
+        call = self.tool_call(verdict.plugin, verdict.tool, arguments)
+        # Checked again, because the arguments are passed again: a confirmation
+        # flow that trusts the first check is a flow where the user confirms
+        # one thing and another runs.
+        rechecked = self._guard.check(call, provenance)
+        if rechecked.outcome is Outcome.REFUSED:
+            return Result.failed(rechecked.reason, code="refused")
+        return await self._run(call, provenance)
+
+    async def _run(self, call: ToolCall, provenance: Provenance | None) -> Result:
+        loaded = self._plugins[call.plugin]
+        function = loaded.functions[call.tool]
+        ctx = self._context_for(loaded, provenance)
+        try:
+            result = await function(ctx, **call.arguments)
+        except Exception as error:  # noqa: BLE001 - a plugin's bug is not the core's crash
+            log.warning(
+                "plugins.tool_failed",
+                plugin=call.plugin,
+                tool=call.tool,
+                error=type(error).__name__,
+            )
+            return Result.failed(
+                f"{call.tool} did not work: {type(error).__name__}", code="tool_error"
+            )
+        if not isinstance(result, Result):
+            return Result.failed(
+                f"{call.tool} returned something that is not a result", code="bad_tool"
+            )
+        log.info(
+            "plugins.tool_finished", plugin=call.plugin, tool=call.tool, **result.as_log_fields()
+        )
+        return result
+
+    def _context_for(self, loaded: LoadedPlugin, provenance: Provenance | None) -> Context:
+        return context_for(
+            loaded.id,
+            list(loaded.manifest.permissions),
+            self._capabilities,
+            untrusted=bool(provenance and provenance.untrusted),
+        )
+
+
+def _argument_names(function: Callable[..., Any]) -> tuple[str, ...]:
+    import inspect  # noqa: PLC0415 - only needed here, and only at load time
+
+    return tuple(list(inspect.signature(function).parameters)[1:])

@@ -125,7 +125,10 @@ same tiers. Two rules:
 
 - The design spec does not say whether the box keeps a history of recent
   commands, or whether Up recalls the last one. Assumed: no history in v0.1.
-- Whether the box should stay open to show the reply, or close on submit, is a
-  UI decision taken with F9.
+- ~~Whether the box should stay open to show the reply, or close on submit, is a
+  UI decision taken with F9.~~ **Answered in T1.9: it stays open.** §4.4 of this
+  spec already says the reply "is shown in it", which a box that closes on
+  submit cannot do. Escape closes it, and submitting clears the line so the
+  next command can be typed without reaching for the key again.
 - No behaviour is specified for `Ctrl+Space` while a capture is open: this spec
   assumes the capture is cancelled and the box takes over.
