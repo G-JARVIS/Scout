@@ -25,6 +25,7 @@ from scout.store import (
     connect,
     ensure_database_key,
     open_database,
+    open_store,
     schema_version,
 )
 from scout.store.migrations import MIGRATIONS_DIR
@@ -288,3 +289,26 @@ def test_the_key_itself_is_never_logged(credential_store: InMemoryKeyring) -> No
         key = ensure_database_key()
 
     assert all(key not in repr(entry) for entry in logs)
+
+
+# The data folder (T2.1)
+
+
+def test_opening_the_store_locks_the_data_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, credential_store: InMemoryKeyring
+) -> None:
+    """The backups a migration writes land in this folder, so it is locked down
+    before the file is opened rather than after."""
+    locked: list[Path] = []
+
+    def record(folder: Path) -> bool:
+        locked.append(folder)
+        return True
+
+    monkeypatch.setattr("scout.store.restrict_to_user", record)
+    database = tmp_path / "data" / "scout.db"
+
+    with open_store(database) as connection:
+        assert schema_version(connection) == 1
+
+    assert locked == [database.parent]

@@ -35,7 +35,10 @@ The user can change these in settings.
 | Daily metrics | 1 year |
 | App logs | 14 days |
 
-Retention clean-up is the Store module's job.
+Retention clean-up is the Store module's job: `scout.store.retention` runs it once
+at start-up and once a day after that (T2.1). The windows above are the defaults;
+the user's own values live in `settings` under the keys in the open questions
+below.
 
 ## 3. User controls
 
@@ -215,7 +218,7 @@ CREATE INDEX idx_memories_kind ON memories(kind, last_used_at);
 | `sessions` | A conversation. `channel` is `voice` or `text`. |
 | `messages` | Turn history. **`is_untrusted` drives the Guard's untrusted-content rule.** |
 | `commands` | One row per request, with route, status and timings — the source for the latency metrics. |
-| `actions` | **Append-only audit log.** One row per tool call. `args_json` has sensitive fields masked. `prev_hash`/`row_hash` form a tamper-evident chain. Rows are never updated except to record `undone`. |
+| `actions` | **Append-only audit log.** One row per tool call. `args_json` has sensitive fields masked. `prev_hash`/`row_hash` form a tamper-evident chain. Rows are never updated: `row_hash` covers `status`, so an in-place change to `undone` would break the chain at that row. An undo is recorded by appending the undoing call (ADR 0009), and `ActionRepository` refuses every update and delete in code (T2.1). |
 | `plugins` | Installed plugins with the manifest, the granted subset of permissions, and the SHA-256 recorded at install. |
 | `memories` | Saved only on "remember" or user approval. `pinned` survives retention. `expires_at` supports temporary notes. |
 | `memory_vectors` | 384-dimension embeddings via sqlite-vec, matching the fastembed model. Keyed to `memories.id`. |
@@ -240,12 +243,12 @@ CREATE INDEX idx_memories_kind ON memories(kind, last_used_at);
 
 ## Open questions
 
-- No stated default for `settings` keys — which keys exist at first run, and with what values?
+- No stated default for `settings` keys — which keys exist at first run, and with what values? **Partly answered in T2.1:** the retention windows are `retention.conversations_days`, `retention.actions_days`, `retention.metrics_days` and `retention.logs_days`, each falling back to the default in §2 when unset or unreadable. The rest are still unstated.
 - ~~`actions.row_hash`: the hashing input (which columns, which order, which encoding) and the algorithm are not specified. Neither is how the chain starts (`prev_hash` of the first row).~~ **Answered in T1.29 by ADR 0009:** SHA-256 over a canonical JSON object of every column the row asserts, `prev_hash` included and `undo_json` excluded, keys sorted, no spaces, UTF-8. The first row's `prev_hash` is the empty string.
-- Retention windows are per data type, but `messages` has no row; it presumably follows "conversations and commands" at 90 days — not stated.
-- `metrics_daily` keeps 1 year, but there is no stated rule for what happens to `commands` rows after 90 days when the metrics derived from them are still live.
-- `memory_vectors` is a virtual table with no `ON DELETE` link to `memories`; deleting a memory must delete its vector in application code — undocumented.
+- ~~Retention windows are per data type, but `messages` has no row; it presumably follows "conversations and commands" at 90 days — not stated.~~ **Answered in T2.1:** messages follow conversations, at 90 days. A turn is half a conversation; keeping one side longer than the other would leave transcripts with the replies deleted.
+- ~~`metrics_daily` keeps 1 year, but there is no stated rule for what happens to `commands` rows after 90 days when the metrics derived from them are still live.~~ **Answered in T2.1:** `metrics_daily` holds counters that were already aggregated, so removing the commands behind them changes nothing; the metrics keep their own year. Separately, a command that still has audit rows is kept until those age out at 180 days, because `actions.command_id` is a foreign key with no cascade — the audit log outliving the transcript is the point of keeping it twice as long.
+- ~~`memory_vectors` is a virtual table with no `ON DELETE` link to `memories`; deleting a memory must delete its vector in application code — undocumented.~~ **Answered in T2.1:** `MemoryRepository` has no delete of its own; both rows go through `Store.forget_memory`, which removes the vector first. A vector left behind would keep a deleted memory findable.
 - No specified behaviour for a database that fails to open (wrong key, corrupt file): refuse to start, or start with memory disabled?
 - Migration rollback is not covered — only backup before applying.
-- The JSON zip export format (file names, structure, whether masked fields are included) is not defined anywhere.
-- `plugins.sha256` is recorded at install; nothing says whether it is re-verified at load.
+- ~~The JSON zip export format (file names, structure, whether masked fields are included) is not defined anywhere.~~ **Answered in T2.1:** `scout-export-<stamp>.zip` holds `manifest.json` and one `tables/<name>.json` per table, each a JSON array of row objects, every value exactly as stored. Masked arguments stay masked, because the real values were never written down; `providers.secret_ref` is the name of a credential, and no key is in the file.
+- `plugins.sha256` is recorded at install; nothing says whether it is re-verified at load. **Answered in F10 §4.4:** it is checked on every start, and a folder whose checksum changed goes back to pending.
