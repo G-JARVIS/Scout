@@ -181,12 +181,13 @@ def test_the_database_is_backed_up_before_a_migration(database: Path, tmp_path: 
     extra.mkdir()
     for migration in available_migrations():
         (extra / migration.path.name).write_text(migration.sql, encoding="utf-8")
-    (extra / "0002_add_a_column.sql").write_text(
+    added = len(available_migrations()) + 1
+    (extra / f"{added:04d}_add_a_column.sql").write_text(
         "ALTER TABLE profile ADD COLUMN nickname TEXT;\n", encoding="utf-8"
     )
 
     connection = open_database(database, KEY)
-    assert apply_migrations(connection, database, extra) == 2
+    assert apply_migrations(connection, database, extra) == added
     connection.close()
 
     backups_after = list(database.parent.glob("*.bak"))
@@ -200,7 +201,7 @@ def test_a_failing_migration_is_rolled_back(database: Path, tmp_path: Path) -> N
     broken.mkdir()
     for migration in available_migrations():
         (broken / migration.path.name).write_text(migration.sql, encoding="utf-8")
-    (broken / "0002_nonsense.sql").write_text(
+    (broken / f"{len(available_migrations()) + 1:04d}_nonsense.sql").write_text(
         "ALTER TABLE profile ADD COLUMN ok TEXT;\nSELECT this_is_not_sql_at_all();\n",
         encoding="utf-8",
     )
@@ -209,7 +210,7 @@ def test_a_failing_migration_is_rolled_back(database: Path, tmp_path: Path) -> N
     with pytest.raises(MigrationError):
         apply_migrations(connection, database, broken)
 
-    assert schema_version(connection) == 1
+    assert schema_version(connection) == len(available_migrations())
     connection.close()
 
 
@@ -309,6 +310,6 @@ def test_opening_the_store_locks_the_data_folder(
     database = tmp_path / "data" / "scout.db"
 
     with open_store(database) as connection:
-        assert schema_version(connection) == 1
+        assert schema_version(connection) == len(available_migrations())
 
     assert locked == [database.parent]

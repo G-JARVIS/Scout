@@ -449,7 +449,7 @@ commands:
     text: explain this error
     language: en-IN
     expected_route: llm
-    expected_tool_calls: [explain_screen]
+    expected_tool_calls: [read_clipboard]
     risk_tier: 2
     feature: F12
     notes: the brain both chooses the source and writes the explanation
@@ -457,7 +457,7 @@ commands:
     text: explain what i copied
     language: en-IN
     expected_route: llm
-    expected_tool_calls: [explain_screen]
+    expected_tool_calls: [read_clipboard]
     risk_tier: 2
     feature: F12
     notes: clipboard source, named in the command
@@ -465,7 +465,7 @@ commands:
     text: what is this dialog asking
     language: en-IN
     expected_route: llm
-    expected_tool_calls: [explain_screen]
+    expected_tool_calls: [capture_screen]
     risk_tier: 2
     feature: F12
     notes: screenshot of the foreground window
@@ -585,7 +585,7 @@ commands:
     text: ye error samjhao
     language: hinglish
     expected_route: llm
-    expected_tool_calls: [explain_screen]
+    expected_tool_calls: [read_clipboard]
     risk_tier: 2
     feature: F12
     notes: screenshot of the foreground window
@@ -593,7 +593,7 @@ commands:
     text: jo copy kiya hai wo samjhao
     language: hinglish
     expected_route: llm
-    expected_tool_calls: [explain_screen]
+    expected_tool_calls: [read_clipboard]
     risk_tier: 2
     feature: F12
     notes: clipboard source, named in the command

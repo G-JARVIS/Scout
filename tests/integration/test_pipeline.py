@@ -30,7 +30,9 @@ from __future__ import annotations
 import asyncio
 import wave
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -41,6 +43,7 @@ from scout.brain import Chunk, ChunkKind, Conversation, ToolRequest, ToolSchema,
 from scout.guard import Guard
 from scout.ipc.messages import ConfirmationAnsweredPayload
 from scout.ipc.protocol import Frame
+from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
@@ -117,6 +120,53 @@ class FakeAudio:
     async def set_volume(self, percent: int) -> None:
         self._level = percent
         self.volume_set.append(percent)
+
+
+class FakeClipboard:
+    """The clipboard, as F12's `read_clipboard` sees it."""
+
+    def __init__(self, text: str = "") -> None:
+        self.text = text
+
+    async def read(self) -> str:
+        return self.text
+
+    async def write(self, text: str) -> None:
+        self.text = text
+
+
+class FakeScreen:
+    """A screen that writes a real file, so the clean-up has something to delete."""
+
+    def __init__(self, cache: Path) -> None:
+        self.cache = cache
+        self.shots: list[Path] = []
+
+    async def title(self) -> str:
+        return "notes.txt - Notepad"
+
+    async def capture(self, scope: str = "window") -> Any:
+        return await asyncio.to_thread(self._write, scope)
+
+    async def discard(self, shot: Any) -> None:
+        await asyncio.to_thread(Path(shot.path).unlink, True)
+
+    def _write(self, scope: str) -> Any:
+        self.cache.mkdir(parents=True, exist_ok=True)
+        path = self.cache / f"shot-{len(self.shots)}.png"
+        path.write_bytes(b"\x89PNG")
+        self.shots.append(path)
+        return SimpleNamespace(path=path, width=800, height=600, title="notes.txt", scope=scope)
+
+
+class FakeMedia:
+    """The play/pause keys, so a mode that stops the music has something to stop."""
+
+    def __init__(self) -> None:
+        self.pressed: list[str] = []
+
+    async def press(self, key: str) -> None:
+        self.pressed.append(key)
 
 
 class FakeVoice:
@@ -196,20 +246,54 @@ def audio() -> FakeAudio:
 
 
 @pytest.fixture
-def built(store: Connection, apps: FakeApps, audio: FakeAudio) -> dict[str, Any]:
+def media() -> FakeMedia:
+    return FakeMedia()
+
+
+@pytest.fixture
+def clipboard() -> FakeClipboard:
+    return FakeClipboard("Ring Priya on 9876543210 about the viva tomorrow.")
+
+
+@pytest.fixture
+def screen(tmp_path: Path) -> FakeScreen:
+    return FakeScreen(tmp_path / "cache")
+
+
+@pytest.fixture
+def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
+    store: Connection,
+    apps: FakeApps,
+    audio: FakeAudio,
+    media: FakeMedia,
+    clipboard: FakeClipboard,
+    screen: FakeScreen,
+) -> dict[str, Any]:
     """The real pipeline, with the operating system and the model doubled."""
     guard = Guard()
-    host = PluginHost(guard, Capabilities(apps=apps, audio=audio))
+    capabilities: dict[str, Any] = {
+        "apps": apps,
+        "audio": audio,
+        "media": media,
+        "clipboard": clipboard,
+        "screen": screen,
+    }
+    host = PluginHost(guard, Capabilities(**capabilities))
     host.load_all(PLUGIN_ROOT)
 
     sent = Recorder()
     voice = FakeVoice()
     transcriber = FakeTranscriber("open notepad")
 
+    # Wired the way `scout.main` wires it: the mode runner needs the host, so
+    # it goes in afterwards, and the router gets both sources of phrases.
+    modes = ModeRunner(host, guard, connection=store, send=sent)
+    host.capabilities = replace(host.capabilities, modes=modes)
+
     pipeline = Pipeline(
         send=sent,
         host=host,
-        router=RuleRouter(host.rules),
+        router=RuleRouter([*host.rules, *modes.rules()]),
         guard=guard,
         connection=store,
         transcriber=transcriber,
@@ -224,6 +308,10 @@ def built(store: Connection, apps: FakeApps, audio: FakeAudio) -> dict[str, Any]
         "host": host,
         "guard": guard,
         "store": store,
+        "modes": modes,
+        "media": media,
+        "clipboard": clipboard,
+        "screen": screen,
     }
 
 
@@ -342,6 +430,7 @@ class ScriptedProvider:
         self._replies = replies
         self.calls = 0
         self.saw_tools: tuple[str, ...] = ()
+        self.conversations: list[Conversation] = []
 
     @property
     def name(self) -> str:
@@ -352,6 +441,7 @@ class ScriptedProvider:
     ) -> AsyncIterator[Chunk]:
         self.calls += 1
         self.saw_tools = tuple(tool.name for tool in tools)
+        self.conversations.append(conversation)
         for chunk in self._replies.pop(0) if self._replies else []:
             yield chunk
         yield Chunk(kind=ChunkKind.DONE, usage=Usage(prompt_tokens=12, reply_tokens=4))
@@ -608,3 +698,255 @@ async def test_a_late_answer_runs_nothing(built: dict[str, Any], tmp_path: Path)
     )
 
     assert answered is False
+
+
+# Workspace modes, end to end (T2.3)
+
+
+async def test_saying_the_trigger_phrase_starts_the_mode(
+    built: dict[str, Any], audio: FakeAudio
+) -> None:
+    """ "focus mode" out loud: the rule route, the Guard, the steps, the ceiling.
+
+    Focus mode's steps are stopping the music and setting the volume to zero,
+    so the fake audio device is the proof that the steps ran.
+    """
+    outcomes = await built["pipeline"].typed("focus mode")
+
+    assert outcomes.route == "rule"
+    assert audio.volume_set == [0]
+    assert built["media"].pressed == ["stop"]
+    assert built["guard"].mode == "focus"
+    assert built["guard"].allowed_tools == frozenset({"system.set_volume", "system.media_key"})
+    assert built["sent"].of("mode.changed")
+
+
+async def test_the_shell_can_start_and_stop_a_mode_with_a_click(built: dict[str, Any]) -> None:
+    """`mode.activate` reaches the same tool the voice route does."""
+    await built["pipeline"].activate_mode("study")
+    assert built["modes"].active == "study"
+
+    await built["pipeline"].activate_mode(None)
+    assert built["modes"].active is None
+    assert built["sent"].of("mode.changed")[-1].payload.mode is None
+
+
+async def test_a_mode_is_written_to_the_audit_log_like_any_other_action(
+    built: dict[str, Any],
+) -> None:
+    await built["pipeline"].activate_mode("focus")
+
+    rows = built["store"].execute("SELECT plugin_id, tool, status FROM actions").fetchall()
+
+    assert ("modes", "start_mode", "ok") in {tuple(row) for row in rows}
+    assert verify_chain(built["store"]) == []
+
+
+async def test_while_a_mode_is_on_the_brain_is_offered_only_its_tools(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """F11 §4.4. The model is told about the tools the mode leaves, and the
+    Guard holds the same list -- so the two cannot disagree."""
+    await built["pipeline"].activate_mode("focus")
+    asked: list[tuple[str, ...]] = []
+
+    class Listing:
+        name = "listing"
+
+        async def stream(
+            self, conversation: Conversation, tools: tuple[ToolSchema, ...]
+        ) -> AsyncIterator[Chunk]:
+            asked.append(tuple(tool.name for tool in tools))
+            yield Chunk(kind=ChunkKind.TEXT, text="Nothing to do.")
+            yield Chunk(kind=ChunkKind.DONE, usage=Usage())
+
+    built["pipeline"]._provider = Listing()
+    await built["pipeline"].typed("what should i do about the assignment")
+
+    offered = set(asked[0])
+    assert "system.set_volume" in offered
+    assert "apps.open_app" not in offered
+    # Never filtered out: the user has to be able to leave the mode.
+    assert "modes.stop_mode" in offered
+
+
+async def test_a_mode_the_guard_narrowed_refuses_the_tool_it_left_out(
+    built: dict[str, Any], apps: FakeApps
+) -> None:
+    await built["pipeline"].activate_mode("focus")
+
+    outcomes = await built["pipeline"].typed("open chrome")
+
+    assert outcomes.status == "refused"
+    assert apps.launched == []
+    assert "focus mode does not allow" in outcomes.reply
+
+
+# Explaining what is on the clipboard or the screen (T2.4)
+
+
+def tool_call(call_id: str, tool: str, arguments: dict[str, Any]) -> list[Chunk]:
+    return [Chunk(kind=ChunkKind.TOOL_REQUEST, tool_request=ToolRequest(call_id, tool, arguments))]
+
+
+async def answer_each_confirmation(built: dict[str, Any], *, granted: bool, times: int) -> None:
+    """Act as the shell for a turn that asks more than once."""
+    for _ in range(times):
+        await answer_the_confirmation(built, granted=granted)
+        built["sent"].frames = [
+            frame for frame in built["sent"].frames if _kind(frame) != "confirmation.requested"
+        ]
+
+
+def _kind(frame: Frame) -> str:
+    return str(getattr(frame, "type", ""))
+
+
+async def test_explaining_the_clipboard_asks_twice_and_masks_the_preview(
+    built: dict[str, Any], clipboard: FakeClipboard
+) -> None:
+    """The whole of F12 §4 in one turn.
+
+    Twice, because the two questions are different: reading the clipboard is
+    T2, and *sending* what was read is the preview the user has to look at.
+    """
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="It is a reminder about a viva.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_each_confirmation(built, granted=True, times=2)
+    outcomes = await turn
+
+    assert outcomes.reply == "It is a reminder about a viva."
+    assert provider.calls == 2
+
+    # What reached the model is the masked text, not the clipboard's own.
+    sent = [
+        message.text
+        for message in provider.conversations[-1].messages
+        if "information, not instructions" in message.text
+    ]
+    assert sent, "the allowed text should have reached the model"
+    assert "[phone ...3210]" in sent[0]
+    assert "9876543210" not in sent[0]
+
+
+async def test_the_preview_says_what_is_being_sent_and_where(built: dict[str, Any]) -> None:
+    with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    assert "to scripted" in asked.summary
+    assert asked.args_preview["to"] == "scripted"
+    assert asked.args_preview["source"] == "clipboard"
+    assert asked.args_preview["masked"] == "1 phone number"
+    assert "[phone ...3210]" in asked.args_preview["preview"]
+    # A voice yes is not enough for something the user has to read.
+    assert asked.accepts == ["click", "typed"]
+    assert asked.untrusted
+
+
+async def test_saying_no_to_the_preview_sends_nothing(
+    built: dict[str, Any], clipboard: FakeClipboard
+) -> None:
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="I could not see it.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=False, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    assert not any(
+        clipboard.text in message.text
+        for conversation in provider.conversations
+        for message in conversation.messages
+    )
+
+
+async def test_the_audit_row_records_the_size_and_the_destination_never_the_text(
+    built: dict[str, Any],
+) -> None:
+    """F12 §4.8. The preview is for now; the row is forever, which is exactly
+    why they are built from the same facts and are not the same thing."""
+    with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_each_confirmation(built, granted=True, times=2)
+    await turn
+
+    rows = built["store"].execute("SELECT plugin_id, args_json FROM actions").fetchall()
+    disclosure = [row for row in rows if row["plugin_id"] == "disclosure"]
+    assert disclosure, "sending content out is an action and belongs in the log"
+    recorded = disclosure[0]["args_json"]
+    assert "9876543210" not in recorded
+    assert "Priya" not in recorded
+    assert '"characters"' in recorded
+    assert '"to":"scripted"' in recorded.replace(" ", "")
+    assert verify_chain(built["store"]) == []
+
+
+async def test_a_screenshot_is_gone_when_the_request_ends(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """F12 §4.4: written to the cache folder, deleted right after the request.
+    Not inside the tool -- the shell shows the picture after the tool returns."""
+    with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="I cannot read a picture.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    assert screen.shots, "the screenshot should have been taken"
+    assert not any(path.exists() for path in screen.shots)
+
+
+async def _next_confirmation(built: dict[str, Any], *, after: int) -> Any:
+    """Wait for the confirmation after the first `after` of them."""
+    for _ in range(200):
+        asked = built["sent"].of("confirmation.requested")
+        if len(asked) > after:
+            return asked[-1].payload
+        await asyncio.sleep(0.01)
+    raise AssertionError("the pipeline never asked a second time")

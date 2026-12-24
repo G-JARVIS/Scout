@@ -155,6 +155,9 @@ the granted scopes is refused rather than queued for confirmation.
 - Whether a plugin may declare a *new* permission scope, or only the seventeen
   in `04-security-privacy.md`, is unanswered. Assumed: only those; an unknown
   scope is a manifest error, since a scope the Guard does not know cannot be
-  enforced.
+  enforced. Scout's own scopes are a different matter: T2.3 added `modes` to
+  the list in code because workspace modes (F11) need an API on `ctx` and the
+  design spec names no scope for them. The rule stands as written -- a
+  third-party plugin still cannot invent one.
 - The design spec says a checksum is "recorded at install" but not what to do
   when it changes. The rule in §4.4 is this spec's.

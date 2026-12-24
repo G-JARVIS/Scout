@@ -26,6 +26,7 @@ import platform
 import signal
 import sys
 from collections.abc import Coroutine, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from scout import __version__
@@ -33,7 +34,9 @@ from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
+from scout.capabilities.clipboard import WindowsClipboard
 from scout.capabilities.keyboard import WindowsKeyboard
+from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
 from scout.capabilities.web import WindowsBrowser
 from scout.config import Settings, app_paths, load_settings
@@ -46,10 +49,12 @@ from scout.ipc.messages import (
     CommandSubmit,
     ConfirmationAnswered,
     MicMute,
+    ModeActivate,
     Ping,
     Pong,
 )
 from scout.log import configure_logging, get_logger
+from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
@@ -160,6 +165,7 @@ class _Session:
         self.bus = bus
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
+        self.modes: ModeRunner | None = None
         self.speaker: Speaker | None = None
         self._muted = False
         self._dictation = False
@@ -178,17 +184,24 @@ class _Session:
         paths = app_paths()
 
         guard = Guard()
-        host = PluginHost(guard, _capabilities())
+        host = PluginHost(guard, _capabilities(paths.cache_dir))
         for folder in (paths.plugins_dir, Path(__file__).resolve().parents[3] / "plugins"):
             if folder.is_dir():
                 host.load_all(folder)
                 break
 
+        # The one capability that needs the host: a mode runs other plugins'
+        # tools, so it cannot be built before them (T2.3).
+        self.modes = ModeRunner(host, guard, connection=connection, send=self._send)
+        host.capabilities = replace(host.capabilities, modes=self.modes)
+
         self.speaker = _speaker()
         self.pipeline = Pipeline(
             send=self._send,
             host=host,
-            router=RuleRouter(host.rules),
+            # Two sources, composed here: the phrases the plugins declare, and
+            # the trigger phrases the user wrote on their modes.
+            router=RuleRouter([*host.rules, *self.modes.rules()]),
             guard=guard,
             connection=connection,
             transcriber=_transcriber(settings),
@@ -196,8 +209,14 @@ class _Session:
             provider=None,
             typist=None,
             session_id=start_session(connection, channel="voice"),
+            mask_sensitive=settings.mask_sensitive,
         )
-        log.info("core.built", plugins=len(host.plugins), tools=len(host.rules))
+        log.info(
+            "core.built",
+            plugins=len(host.plugins),
+            tools=len(host.rules),
+            modes=len(self.modes.names()),
+        )
 
     async def handle(self, frame: Frame) -> None:
         if isinstance(frame, Ping) and self.server is not None:
@@ -220,6 +239,8 @@ class _Session:
             self.pipeline.answer_confirmation(frame.payload)
         elif isinstance(frame, Cancel):
             self.pipeline.cancel(CancelledBy.SHELL)
+        elif isinstance(frame, ModeActivate):
+            self._start(self.pipeline.activate_mode(frame.payload.mode))
         elif isinstance(frame, MicMute):
             self._muted = frame.payload.muted
             if self.speaker is not None:
@@ -258,8 +279,13 @@ class _Session:
             await self.server.send(frame)
 
 
-def _capabilities() -> Capabilities:
-    """What this machine can do. Windows only, which is all v0.1 ships."""
+def _capabilities(cache_dir: Path) -> Capabilities:
+    """What this machine can do. Windows only, which is all v0.1 ships.
+
+    `cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
+    the cache holds "screenshots awaiting a request" and is emptied on start,
+    so the capability is told the folder rather than choosing one.
+    """
     return Capabilities(
         apps=WindowsApps(),
         browser=WindowsBrowser(),
@@ -268,6 +294,8 @@ def _capabilities() -> Capabilities:
         display=WindowsDisplay(),
         power=WindowsPower(),
         keyboard=WindowsKeyboard(),
+        clipboard=WindowsClipboard(),
+        screen=WindowsScreen(cache_dir),
     )
 
 

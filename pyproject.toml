@@ -59,6 +59,11 @@ check-typed-exception = true
 # value is bound. A rule that cannot tell those apart from a value would be
 # satisfied by hiding them, not by making them safer.
 "core/src/scout/store/repositories.py" = ["S608"]
+# mss opens a connection to the display when it is imported and constructed. A
+# core that could not start on a machine with no display -- a CI runner, a
+# session over SSH -- would be a worse failure than a screenshot that says it
+# did not work, so the import is inside the method that needs it.
+"core/src/scout/capabilities/screen.py" = ["PLC0415"]
 # Stubs describe someone else's API; its shape is not ours to tighten, and
 # that includes the names: COM and Win32 methods are PascalCase.
 "core/stubs/**/*.pyi" = ["ANN401", "N802"]

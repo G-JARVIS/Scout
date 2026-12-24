@@ -93,13 +93,13 @@ means infrastructure with no feature ID of its own.
 | T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Not started |
 | T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Not started |
 | T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Not started |
-| T2.7 | `modes` plugin and `modes` table, including `allowed_tools_json` enforcement | F11 | IP | Not started |
-| T2.8 | Mode activation over IPC (`mode.activate`, `mode.changed`) | F11 | IP | Not started |
-| T2.9 | Mode timers through the scheduler (the 50-minute study timer) | F11 | VC | Not started |
-| T2.10 | `clipboard` plugin: read and write, content marked untrusted on read | F12 | IP | Not started |
-| T2.11 | `screen` plugin: mss screenshot, preview before sending, delete right after use | F12 | IP | Not started |
-| T2.12 | Masking of phone numbers, emails, Aadhaar and PAN patterns | F12 | BD | Not started |
-| T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Not started |
+| T2.7 | `modes` plugin and `modes` table, including `allowed_tools_json` enforcement | F11 | IP | Done |
+| T2.8 | Mode activation over IPC (`mode.activate`, `mode.changed`) | F11 | IP | Done |
+| T2.9 | Mode timers through the scheduler (the 50-minute study timer) | F11 | VC | Done |
+| T2.10 | `clipboard` plugin: read and write, content marked untrusted on read | F12 | IP | Done |
+| T2.11 | `screen` plugin: mss screenshot, preview before sending, delete right after use | F12 | IP | Done |
+| T2.12 | Masking of phone numbers, emails, Aadhaar and PAN patterns | F12 | BD | Done |
+| T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Done |
 | T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Not started |
 | T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Not started |
 | T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Not started |
@@ -114,6 +114,8 @@ means infrastructure with no feature ID of its own.
 | T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
 | T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
 | T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
+| T2.28 | Three shipped modes (study, coding, focus) seeded by a migration, with the step schema, the optional-step rule and the Guard ceiling | F11 | IP | Done |
+| T2.29 | Images to the provider adapter, so a screenshot can be explained | F12 | VC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

@@ -59,8 +59,8 @@ def filled(store: Store) -> Store:
     store.modes.add(
         Mode(
             id="mode1",
-            name="study",
-            trigger_phrases_json=["study mode"],
+            name="revision",
+            trigger_phrases_json=["revision mode"],
             steps_json=[],
             created_at=NOW,
         )

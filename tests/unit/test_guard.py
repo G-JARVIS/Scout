@@ -382,3 +382,69 @@ def test_a_verdict_cannot_be_edited(guard: Guard) -> None:
 
     with pytest.raises(AttributeError):
         verdict.outcome = Outcome.ALLOWED  # type: ignore[misc]
+
+
+# --- The workspace-mode ceiling (T2.3) --------------------------------------
+
+
+def test_nothing_is_narrowed_until_a_mode_says_so(guard: Guard) -> None:
+    assert guard.mode is None
+    assert guard.allowed_tools is None
+    assert guard.check(volume_call()).outcome is Outcome.ALLOWED
+
+
+def test_a_mode_refuses_a_tool_its_list_leaves_out(guard: Guard) -> None:
+    guard.restrict("focus", frozenset({"system.media_key"}))
+
+    verdict = guard.check(volume_call())
+
+    assert verdict.outcome is Outcome.REFUSED
+    assert "focus mode does not allow system.set_volume" in verdict.reason
+
+
+def test_a_mode_allows_the_tools_on_its_list(guard: Guard) -> None:
+    guard.restrict("focus", frozenset({"system.set_volume"}))
+
+    assert guard.check(volume_call()).outcome is Outcome.ALLOWED
+
+
+def test_a_mode_can_never_lock_the_user_out_of_leaving_it(guard: Guard) -> None:
+    """`modes` is not subject to the ceiling: a mode nobody can stop by voice
+    would make Scout worse than no mode at all."""
+    guard.grant("modes", frozenset({"modes"}))
+    guard.restrict("focus", frozenset())
+
+    stop = ToolCall(plugin="modes", tool="stop_mode", arguments={}, tier=Tier.REVERSIBLE)
+
+    assert guard.check(stop).outcome is Outcome.ALLOWED
+
+
+def test_a_mode_cannot_grant_what_the_tier_refuses(guard: Guard) -> None:
+    """The ceiling only ever takes away. A T3 on the list is still a T3, and a
+    T4 on the list is still refused."""
+    guard.restrict("focus", frozenset({"system.shutdown", "system.set_volume"}))
+
+    assert guard.check(shutdown_call()).confirmation is Confirmation.CLICK_OR_TYPED
+
+
+def test_a_mode_cannot_grant_a_permission_the_plugin_never_declared(guard: Guard) -> None:
+    unpermitted = ToolCall(
+        plugin="web",
+        tool="open_url",
+        arguments={"url": "https://example.com"},
+        tier=Tier.READ,
+        permissions=("browser.open",),
+    )
+    guard.restrict("focus", frozenset({"web.open_url"}))
+
+    verdict = guard.check(unpermitted)
+
+    assert verdict.outcome is Outcome.REFUSED
+    assert "browser.open" in verdict.reason
+
+
+def test_stopping_the_mode_gives_every_tool_back(guard: Guard) -> None:
+    guard.restrict("focus", frozenset())
+    guard.restrict(None, None)
+
+    assert guard.check(volume_call()).outcome is Outcome.ALLOWED
