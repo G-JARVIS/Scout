@@ -40,11 +40,13 @@ from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
 from scout.brain import AgentLoop, Ending, PromptInputs, Provider, Turn, build, tools_for
+from scout.brain.messages import ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
-from scout.guard import Confirmation, Guard, Outcome, Provenance, Verdict
+from scout.guard import MODES_PLUGIN, Confirmation, Guard, Outcome, Provenance, Verdict
 from scout.ipc import messages as m
 from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
 from scout.log import get_logger
+from scout.modes import START_TOOL
 from scout.plugins import PluginHost
 from scout.router import Decision, RuleRouter
 from scout.sdk import Result
@@ -199,6 +201,27 @@ class Pipeline:
         waiting.answered.set_result(payload)
         return True
 
+    async def activate_mode(self, mode: str | None) -> Outcomes:
+        """`mode.activate` from the shell: start a mode, or stop the one that is on.
+
+        It runs as a turn, through the same tool call the voice route makes.
+        A click in the shell and "study mode" out loud reach `modes.start_mode`
+        the same way, which is what keeps one of them from being the path that
+        skips the Guard or the `actions` row.
+        """
+        tool = START_TOOL if mode is not None else "stop_mode"
+        decision = Decision(
+            route="rule",
+            intent=f"{MODES_PLUGIN}.{tool}",
+            tool=tool,
+            plugin=MODES_PLUGIN,
+            arguments={"name": mode} if mode is not None else {},
+            confidence=1.0,
+            risk_tier=1,
+            reason="the shell asked for it",
+        )
+        return await self._turn(self._from_mode(decision, mode))
+
     def stop_capture(self) -> None:
         """End the recording and keep what was said (the hotkey was released).
 
@@ -268,6 +291,16 @@ class Pipeline:
 
         return run
 
+    def _from_mode(self, decision: Decision, mode: str | None) -> Callable[[], Awaitable[Outcomes]]:
+        async def run() -> Outcomes:
+            timeline = Timeline()
+            said = f"{mode} mode" if mode is not None else "stop the mode"
+            return await self._route(
+                said, timeline, dictation=False, stt_ms=None, decision=decision
+            )
+
+        return run
+
     def _from_text(self, text: str) -> Callable[[], Awaitable[Outcomes]]:
         async def run() -> Outcomes:
             timeline = Timeline()
@@ -292,8 +325,15 @@ class Pipeline:
         dictation: bool,
         stt_ms: int | None,
         transcript: Transcript | None = None,
+        decision: Decision | None = None,
     ) -> Outcomes:
-        """Decide the route, act on it, record it, and close the turn."""
+        """Decide the route, act on it, record it, and close the turn.
+
+        Args:
+            decision: Already decided, for a request that is not a sentence --
+                the shell's `mode.activate` (T2.3). The router is skipped;
+                everything after it is not.
+        """
         command_id = uuid4()
 
         if transcript is not None:
@@ -311,11 +351,12 @@ class Pipeline:
             )
 
         with timeline.measure(Stage.ROUTE):
-            decision = (
-                Decision(route="dictation", reason="dictation mode")
-                if dictation
-                else self._router.route(text)
-            )
+            if decision is None:
+                decision = (
+                    Decision(route="dictation", reason="dictation mode")
+                    if dictation
+                    else self._router.route(text)
+                )
 
         await self._send(
             m.CommandRouted(
@@ -418,11 +459,17 @@ class Pipeline:
 
         await self._state("thinking")
         manifests = [loaded.manifest for loaded in self._host.plugins.values()]
-        tools = tools_for(manifests)
+        tools = _within(tools_for(manifests), self._guard.allowed_tools)
         # The same list in both places, which is the point: the prompt says
         # what the model may ask for and the loop enforces it. Two lists would
         # mean a model told about a tool the loop then refuses.
-        conversation = build(PromptInputs(request=text, allowed_tools=tools))
+        conversation = build(
+            PromptInputs(
+                request=text,
+                mode=self._guard.mode or "assistant",
+                allowed_tools=tools,
+            )
+        )
         brain = AgentLoop(self._provider, self._host, tools)
         turn = Turn(request=text, conversation=conversation, provenance=Provenance())
 
@@ -632,6 +679,23 @@ class Pipeline:
         if self._session_uuid is None:
             self._session_uuid = uuid4()
         return self._session_uuid
+
+
+def _within(
+    tools: tuple[ToolSchema, ...], allowed: frozenset[str] | None
+) -> tuple[ToolSchema, ...]:
+    """The tools the active mode leaves, as the model is told about them.
+
+    The Guard holds the same list and refuses anything outside it, so this is
+    not the control -- it is what keeps the model from being offered a tool
+    that would then be refused, which reads to a user as Scout breaking.
+    `modes` itself is never filtered out: see `Guard._mode_allows`.
+    """
+    if allowed is None:
+        return tools
+    return tuple(
+        tool for tool in tools if tool.name in allowed or tool.name.startswith(f"{MODES_PLUGIN}.")
+    )
 
 
 def _status_for(ending: Ending) -> str:

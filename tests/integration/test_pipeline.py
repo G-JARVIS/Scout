@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import wave
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -41,6 +42,7 @@ from scout.brain import Chunk, ChunkKind, Conversation, ToolRequest, ToolSchema,
 from scout.guard import Guard
 from scout.ipc.messages import ConfirmationAnsweredPayload
 from scout.ipc.protocol import Frame
+from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
@@ -117,6 +119,16 @@ class FakeAudio:
     async def set_volume(self, percent: int) -> None:
         self._level = percent
         self.volume_set.append(percent)
+
+
+class FakeMedia:
+    """The play/pause keys, so a mode that stops the music has something to stop."""
+
+    def __init__(self) -> None:
+        self.pressed: list[str] = []
+
+    async def press(self, key: str) -> None:
+        self.pressed.append(key)
 
 
 class FakeVoice:
@@ -196,20 +208,30 @@ def audio() -> FakeAudio:
 
 
 @pytest.fixture
-def built(store: Connection, apps: FakeApps, audio: FakeAudio) -> dict[str, Any]:
+def media() -> FakeMedia:
+    return FakeMedia()
+
+
+@pytest.fixture
+def built(store: Connection, apps: FakeApps, audio: FakeAudio, media: FakeMedia) -> dict[str, Any]:
     """The real pipeline, with the operating system and the model doubled."""
     guard = Guard()
-    host = PluginHost(guard, Capabilities(apps=apps, audio=audio))
+    host = PluginHost(guard, Capabilities(apps=apps, audio=audio, media=media))
     host.load_all(PLUGIN_ROOT)
 
     sent = Recorder()
     voice = FakeVoice()
     transcriber = FakeTranscriber("open notepad")
 
+    # Wired the way `scout.main` wires it: the mode runner needs the host, so
+    # it goes in afterwards, and the router gets both sources of phrases.
+    modes = ModeRunner(host, guard, connection=store, send=sent)
+    host.capabilities = replace(host.capabilities, modes=modes)
+
     pipeline = Pipeline(
         send=sent,
         host=host,
-        router=RuleRouter(host.rules),
+        router=RuleRouter([*host.rules, *modes.rules()]),
         guard=guard,
         connection=store,
         transcriber=transcriber,
@@ -224,6 +246,8 @@ def built(store: Connection, apps: FakeApps, audio: FakeAudio) -> dict[str, Any]
         "host": host,
         "guard": guard,
         "store": store,
+        "modes": modes,
+        "media": media,
     }
 
 
@@ -608,3 +632,85 @@ async def test_a_late_answer_runs_nothing(built: dict[str, Any], tmp_path: Path)
     )
 
     assert answered is False
+
+
+# Workspace modes, end to end (T2.3)
+
+
+async def test_saying_the_trigger_phrase_starts_the_mode(
+    built: dict[str, Any], audio: FakeAudio
+) -> None:
+    """ "focus mode" out loud: the rule route, the Guard, the steps, the ceiling.
+
+    Focus mode's steps are stopping the music and setting the volume to zero,
+    so the fake audio device is the proof that the steps ran.
+    """
+    outcomes = await built["pipeline"].typed("focus mode")
+
+    assert outcomes.route == "rule"
+    assert audio.volume_set == [0]
+    assert built["media"].pressed == ["stop"]
+    assert built["guard"].mode == "focus"
+    assert built["guard"].allowed_tools == frozenset({"system.set_volume", "system.media_key"})
+    assert built["sent"].of("mode.changed")
+
+
+async def test_the_shell_can_start_and_stop_a_mode_with_a_click(built: dict[str, Any]) -> None:
+    """`mode.activate` reaches the same tool the voice route does."""
+    await built["pipeline"].activate_mode("study")
+    assert built["modes"].active == "study"
+
+    await built["pipeline"].activate_mode(None)
+    assert built["modes"].active is None
+    assert built["sent"].of("mode.changed")[-1].payload.mode is None
+
+
+async def test_a_mode_is_written_to_the_audit_log_like_any_other_action(
+    built: dict[str, Any],
+) -> None:
+    await built["pipeline"].activate_mode("focus")
+
+    rows = built["store"].execute("SELECT plugin_id, tool, status FROM actions").fetchall()
+
+    assert ("modes", "start_mode", "ok") in {tuple(row) for row in rows}
+    assert verify_chain(built["store"]) == []
+
+
+async def test_while_a_mode_is_on_the_brain_is_offered_only_its_tools(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """F11 §4.4. The model is told about the tools the mode leaves, and the
+    Guard holds the same list -- so the two cannot disagree."""
+    await built["pipeline"].activate_mode("focus")
+    asked: list[tuple[str, ...]] = []
+
+    class Listing:
+        name = "listing"
+
+        async def stream(
+            self, conversation: Conversation, tools: tuple[ToolSchema, ...]
+        ) -> AsyncIterator[Chunk]:
+            asked.append(tuple(tool.name for tool in tools))
+            yield Chunk(kind=ChunkKind.TEXT, text="Nothing to do.")
+            yield Chunk(kind=ChunkKind.DONE, usage=Usage())
+
+    built["pipeline"]._provider = Listing()
+    await built["pipeline"].typed("what should i do about the assignment")
+
+    offered = set(asked[0])
+    assert "system.set_volume" in offered
+    assert "apps.open_app" not in offered
+    # Never filtered out: the user has to be able to leave the mode.
+    assert "modes.stop_mode" in offered
+
+
+async def test_a_mode_the_guard_narrowed_refuses_the_tool_it_left_out(
+    built: dict[str, Any], apps: FakeApps
+) -> None:
+    await built["pipeline"].activate_mode("focus")
+
+    outcomes = await built["pipeline"].typed("open chrome")
+
+    assert outcomes.status == "refused"
+    assert apps.launched == []
+    assert "focus mode does not allow" in outcomes.reply

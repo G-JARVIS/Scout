@@ -1,0 +1,55 @@
+id = "modes"
+name = "Workspace modes"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Start and stop workspace modes"
+permissions = ["modes"]
+
+# The phrases here are the generic ones. A mode's own trigger phrases live in
+# the `modes` table, where the user can edit them, and reach the router from
+# there (T2.3) -- which is why "study mode" is not in this file.
+
+[[tools]]
+name = "start_mode"
+description = "Start a workspace mode by name, for example study or focus"
+risk_tier = 1
+undoable = true
+phrases = [
+    "start {name} mode",
+    "turn on {name} mode",
+    "{name} mode start karo",
+    "{name} mode chalu karo",
+]
+
+[tools.params]
+name = { type = "string", maxLength = 64 }
+
+[[tools]]
+name = "stop_mode"
+description = "Leave the mode that is on. Nothing it opened is closed"
+risk_tier = 1
+undoable = false
+phrases = [
+    "stop the mode",
+    "exit the mode",
+    "turn off the mode",
+    "mode band karo",
+    "mode bandh karo",
+]
+
+[tools.params]
+
+[[tools]]
+name = "list_modes"
+description = "Say which workspace modes exist and which one is on"
+risk_tier = 0
+undoable = false
+phrases = [
+    "what modes do i have",
+    "list my modes",
+    "which modes are there",
+    "mode kaunse hain",
+    "kaun sa mode chalu hai",
+]
+
+[tools.params]

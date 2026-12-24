@@ -109,6 +109,23 @@ class PluginHost:
         self._plugins: dict[str, LoadedPlugin] = {}
 
     @property
+    def capabilities(self) -> Capabilities:
+        """What the plugins may reach, before their permissions narrow it down."""
+        return self._capabilities
+
+    @capabilities.setter
+    def capabilities(self, capabilities: Capabilities) -> None:
+        """Replace them. Start-up only, and for one reason.
+
+        `modes` (T2.3) is a capability that runs other tools, so it needs the
+        host -- and cannot exist before the host does. Rather than make the
+        host build its own capabilities, start-up sets this once, after both
+        exist. A plugin cannot reach it: `Context` exposes capabilities, never
+        the host.
+        """
+        self._capabilities = capabilities
+
+    @property
     def plugins(self) -> dict[str, LoadedPlugin]:
         return dict(self._plugins)
 

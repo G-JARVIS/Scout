@@ -110,6 +110,17 @@ class RuleRouter:
     def rules(self) -> list[Rule]:
         return list(self._rules)
 
+    def replace(self, rules: list[Rule]) -> None:
+        """Swap the whole set of phrases.
+
+        Two things produce rules now: a plugin's manifest, which changes when a
+        plugin is loaded or disabled, and the `modes` table, which changes when
+        the user edits a mode (T2.3). Composing them stays outside -- the
+        router is handed rules and never reaches for them -- but it has to be
+        possible to hand it a new set without building a new pipeline around it.
+        """
+        self._rules = list(rules)
+
     def route(self, text: str) -> Decision:
         """Decide how one transcript should be handled.
 
@@ -178,7 +189,7 @@ def _typed(match: Match) -> dict[str, Any]:
     exactly why the coercion that *is* wanted — "thirty" to 30 — has to be
     deliberate and declared rather than guessed at by the receiver.
     """
-    typed: dict[str, Any] = {}
+    typed: dict[str, Any] = dict(match.rule.arguments)
     for name, words in match.arguments.items():
         declared = match.rule.params.get(name)
         kind = declared.get("type") if isinstance(declared, dict) else None

@@ -26,6 +26,7 @@ __all__ = [
     "SCOPES",
     "Capabilities",
     "Context",
+    "Modes",
     "PermissionDeniedError",
     "context_for",
 ]
@@ -45,10 +46,18 @@ SCOPES: Final = (
     "memory.read",
     "memory.write",
     "tasks",
+    "modes",
 )
 """The permission scopes from `02-architecture.md` §4, less the parameterised
 ones (`fs.read:<folder>`, `fs.write:<folder>`, `net:<domain>`), which carry a
-target and are checked by the Guard against that target."""
+target and are checked by the Guard against that target.
+
+`modes` is the one scope not in that list (T2.3). Workspace modes are F11 and
+the design spec names no scope for them; a mode starts other tools, so the
+plugin that starts it needs an API of its own, and a scope is how every other
+API on `ctx` is reached. F10 §12 asks whether a plugin may declare a scope the
+spec does not list: this is Scout's own, added here rather than left to a
+plugin to invent."""
 
 #: Which scope puts which attribute on the context. A scope with no entry grants
 #: no API of its own — `notify` and `memory.*` arrive with their features.
@@ -64,6 +73,7 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     "clipboard.read": ("clipboard",),
     "clipboard.write": ("clipboard",),
     "keyboard.type": ("keyboard",),
+    "modes": ("modes",),
 }
 
 
@@ -120,6 +130,17 @@ class Clipboard(Protocol):
     async def write(self, text: str) -> None: ...
 
 
+@runtime_checkable
+class Modes(Protocol):
+    """Workspace modes (F11). `start` returns a line for the user to hear."""
+
+    async def start(self, name: str) -> tuple[bool, str]: ...
+    async def stop(self) -> str: ...
+    def names(self) -> list[str]: ...
+    @property
+    def active(self) -> str | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     """Everything the core can do, before permissions narrow it down.
@@ -136,6 +157,7 @@ class Capabilities:
     power: Power | None = None
     keyboard: Keyboard | None = None
     clipboard: Clipboard | None = None
+    modes: Modes | None = None
 
 
 class Context:
@@ -164,6 +186,7 @@ class Context:
     power: Power
     keyboard: Keyboard
     clipboard: Clipboard
+    modes: Modes
 
     def __init__(
         self,

@@ -123,6 +123,11 @@ The `phrases` feed the rule router; the tool `description` fields feed the LLM.
 `screen.capture`, `keyboard.type`, `fs.read:<folder>`, `fs.write:<folder>`,
 `notify`, `net:<domain>`, `memory.read`, `memory.write`, `tasks`.
 
+One more exists in code: `modes`, added in T2.3 for F11's workspace modes,
+which the design spec's list predates. It is Scout's own -- a third-party
+plugin still cannot declare a scope this list does not have, since a scope the
+Guard does not know cannot be enforced (F10 §12).
+
 ### Isolation
 
 - v1: built-in and reviewed plugins run **inside the core**.

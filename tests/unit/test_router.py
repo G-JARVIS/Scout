@@ -338,3 +338,61 @@ def test_an_empty_router_routes_nothing() -> None:
     """With no plugins loaded there are no phrases, and every command is the
     brain's. Uninstalling a plugin takes its commands away with it."""
     assert RuleRouter([]).route("open chrome") == Decision(route="llm", reason="no phrase matched")
+
+
+# --- Fixed arguments and a changing rule set (T2.3) --------------------------
+
+
+def test_a_phrase_can_carry_an_argument_the_words_do_not_contain() -> None:
+    """A workspace mode's trigger phrase. Nothing in "padhai mode" says
+    "study", so the rule carries the name rather than capturing it."""
+    rule = Rule(
+        plugin="modes",
+        tool="start_mode",
+        phrase="padhai mode",
+        risk_tier=1,
+        params={"name": {"type": "string"}},
+        arguments={"name": "study"},
+    )
+
+    decision = RuleRouter([rule]).route("padhai mode")
+
+    assert decision.route == "rule"
+    assert decision.arguments == {"name": "study"}
+
+
+def test_what_the_user_said_wins_over_what_the_phrase_carries() -> None:
+    """A captured slot is the user's word for it; the carried argument is only
+    there for the words that cannot say it."""
+    rule = Rule(
+        plugin="apps",
+        tool="open_app",
+        phrase="open {name} please",
+        params={"name": {"type": "string"}},
+        arguments={"name": "notepad"},
+    )
+
+    assert RuleRouter([rule]).route("open chrome please").arguments == {"name": "chrome"}
+
+
+def test_the_rule_set_can_be_replaced_without_a_new_router() -> None:
+    """A mode the user edits changes the phrases; the pipeline holds the
+    router, so the router has to be able to take a new set."""
+    router = RuleRouter([])
+    assert router.route("padhai mode").route == "llm"
+
+    router.replace(
+        [
+            Rule(
+                plugin="modes",
+                tool="start_mode",
+                phrase="padhai mode",
+                risk_tier=1,
+                params={"name": {"type": "string"}},
+                arguments={"name": "study"},
+            )
+        ]
+    )
+
+    assert router.route("padhai mode").route == "rule"
+    assert len(router.rules) == 1

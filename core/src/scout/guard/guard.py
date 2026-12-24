@@ -22,12 +22,17 @@ The order of the checks is deliberate, and it is the part to review:
 Steps are never skipped and never reordered by a caller: `check` takes the
 whole call and returns a verdict. There is no "allow this one" argument,
 because every such argument eventually gets passed by something.
+
+A workspace mode adds a sixth question, asked first: **is this tool in the
+active mode's list?** (T2.3.) It can only ever take tools away — a mode cannot
+grant a permission, lower a tier or allow a T4 — which is why it is a
+restriction rather than a second source of authority.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from scout.guard.decision import Outcome, Verdict
 from scout.guard.tiers import CONFIRMATION_FOR, SPOKEN_YES, Confirmation, Tier
@@ -35,9 +40,12 @@ from scout.guard.untrusted import Provenance
 from scout.log import get_logger
 from scout.sdk.schema import SchemaError, ValidationError, validate_arguments
 
-__all__ = ["Guard", "ToolCall", "spoken_yes"]
+__all__ = ["MODES_PLUGIN", "Guard", "ToolCall", "spoken_yes"]
 
 log = get_logger(__name__)
+
+MODES_PLUGIN: Final = "modes"
+"""The plugin a mode's own tools live in, which no ceiling may exclude."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +84,40 @@ class Guard:
 
     def __init__(self, granted: dict[str, frozenset[str]] | None = None) -> None:
         self._granted = dict(granted or {})
+        self._allowed_tools: frozenset[str] | None = None
+        self._mode: str | None = None
+
+    @property
+    def mode(self) -> str | None:
+        """The active workspace mode, or None when there is none."""
+        return self._mode
+
+    @property
+    def allowed_tools(self) -> frozenset[str] | None:
+        """The active mode's ceiling as `plugin.tool` names; None means no ceiling."""
+        return self._allowed_tools
+
+    def restrict(self, mode: str | None, allowed_tools: frozenset[str] | None) -> None:
+        """Narrow the tools that may be called, for as long as a mode is active.
+
+        Args:
+            mode: The mode's name, for the log and the refusal. None clears it.
+            allowed_tools: `plugin.tool` names. None means the default set,
+                which is every loaded tool -- `06-data-model.md` says
+                `allowed_tools_json` null is the default set.
+
+        Only `scout.modes` calls this. A plugin cannot reach it: ADR 0004 --
+        "plugins cannot change Guard settings" -- and `modes.start_mode` is a
+        tool like any other, so the mode a user starts is itself checked before
+        it can narrow anything.
+        """
+        self._mode = mode
+        self._allowed_tools = allowed_tools
+        log.info(
+            "guard.mode",
+            mode=mode,
+            allowed=None if allowed_tools is None else len(allowed_tools),
+        )
 
     def grant(self, plugin: str, permissions: frozenset[str]) -> None:
         """Record what the user approved for a plugin.
@@ -101,26 +143,9 @@ class Guard:
     def _decide(self, call: ToolCall, turn: Provenance) -> Verdict:
         confirmation = CONFIRMATION_FOR[call.tier]
 
-        missing = self._missing_permissions(call)
-        if missing:
-            return self._refuse(
-                call,
-                turn,
-                f"{call.plugin} was not granted {', '.join(missing)}",
-                problems=missing,
-            )
-
-        problems = self._argument_problems(call)
-        if problems:
-            return self._refuse(
-                call,
-                turn,
-                "the arguments do not fit what the tool declared",
-                problems=problems,
-            )
-
-        if call.tier is Tier.FORBIDDEN:
-            return self._refuse(call, turn, "this tool is T4 and is never allowed")
+        refusal = self._refusal(call, turn)
+        if refusal is not None:
+            return refusal
 
         if turn.untrusted and call.tier >= Tier.SENSITIVE:
             # The untrusted-content rule. It only ever adds confirmation: a
@@ -159,6 +184,50 @@ class Guard:
             tool=call.tool,
             untrusted_turn=turn.untrusted,
         )
+
+    def _refusal(self, call: ToolCall, turn: Provenance) -> Verdict | None:
+        """The four questions whose answer can only be no.
+
+        Kept together and asked before any confirmation, because a call that is
+        refused is refused whatever the user would have clicked.
+        """
+        if not self._mode_allows(call):
+            return self._refuse(call, turn, f"{self._mode} mode does not allow {call.intent}")
+
+        missing = self._missing_permissions(call)
+        if missing:
+            return self._refuse(
+                call,
+                turn,
+                f"{call.plugin} was not granted {', '.join(missing)}",
+                problems=missing,
+            )
+
+        problems = self._argument_problems(call)
+        if problems:
+            return self._refuse(
+                call,
+                turn,
+                "the arguments do not fit what the tool declared",
+                problems=problems,
+            )
+
+        if call.tier is Tier.FORBIDDEN:
+            return self._refuse(call, turn, "this tool is T4 and is never allowed")
+
+        return None
+
+    def _mode_allows(self, call: ToolCall) -> bool:
+        """Whether the active mode's list covers this call.
+
+        The `modes` plugin itself is always allowed. A mode whose list left it
+        out could not be stopped, and a mode nobody can leave is not a mode.
+        """
+        if self._allowed_tools is None:
+            return True
+        if call.plugin == MODES_PLUGIN:
+            return True
+        return call.intent in self._allowed_tools
 
     def _missing_permissions(self, call: ToolCall) -> list[str]:
         granted = self._granted.get(call.plugin, frozenset())

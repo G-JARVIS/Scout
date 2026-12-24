@@ -113,21 +113,22 @@ def test_a_boolean_is_stored_as_zero_or_one(store: Store) -> None:
 
 
 def test_a_json_column_comes_back_as_its_real_shape(store: Store) -> None:
+    # Not one of the three names migration 0002 ships: `modes.name` is unique.
     store.modes.add(
         Mode(
             id="mode1",
-            name="study",
-            trigger_phrases_json=["study mode", "padhai mode"],
+            name="revision",
+            trigger_phrases_json=["revision mode", "revision mode chalu karo"],
             steps_json=[{"tool": "open_app", "arguments": {"name": "notepad"}}],
             allowed_tools_json=["open_app"],
             created_at=NOW,
         )
     )
 
-    read = store.modes.by_name("study")
+    read = store.modes.by_name("revision")
 
     assert read is not None
-    assert read.trigger_phrases_json == ["study mode", "padhai mode"]
+    assert read.trigger_phrases_json == ["revision mode", "revision mode chalu karo"]
     assert read.steps_json[0]["tool"] == "open_app"
 
 

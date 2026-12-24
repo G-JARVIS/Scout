@@ -88,6 +88,12 @@ class Rule:
             than one the router guessed.
         params: The tool's parameter declarations, used to turn a captured
             slot into the type the tool wants.
+        arguments: Arguments the phrase itself determines, whatever the user
+            said. A plugin's phrases have none: the slots are the arguments.
+            A workspace mode's trigger phrase has one -- "padhai mode" starts
+            the mode called study, and the name cannot be read out of the words
+            (T2.3). Captured slots win over these, so a phrase cannot quietly
+            override what the user said.
     """
 
     plugin: str
@@ -95,6 +101,7 @@ class Rule:
     phrase: str
     risk_tier: int = 0
     params: dict[str, Any] = field(default_factory=dict)
+    arguments: dict[str, Any] = field(default_factory=dict)
 
     @property
     def intent(self) -> str:
