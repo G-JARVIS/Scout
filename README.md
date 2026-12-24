@@ -142,6 +142,13 @@ Run the core on its own — it starts, logs one health line and exits:
 uv run --project core python -m scout
 ```
 
+Check that nothing has rewritten the audit log. It reads every action's hash
+chain and exits 1 if a link does not add up:
+
+```powershell
+uv run --project core python -m scout --verify-audit
+```
+
 Run the shell, which needs Rust from [rustup](https://rustup.rs) and the
 Microsoft C++ Build Tools:
 

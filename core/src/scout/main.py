@@ -13,7 +13,8 @@ The core is started **by the shell**, as a sidecar, with the IPC token in its
 environment (`05-ipc-protocol.md` §2). Started by hand it has no token and
 refuses to listen, which is deliberate: a core that accepted connections
 without one would be a core any web page could drive. ``--health`` is the way
-to check an installation without a shell.
+to check an installation without a shell, and ``--verify-audit`` the way to
+check that nothing has rewritten the audit log.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import asyncio
 import contextlib
 import platform
 import signal
+import sys
 from collections.abc import Coroutine, Sequence
 from pathlib import Path
 
@@ -52,8 +54,8 @@ from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
 from scout.sdk import Capabilities
-from scout.store import Connection, open_store
-from scout.store.records import start_session
+from scout.store import Connection, RetentionJob, empty_cache, open_store
+from scout.store.records import start_session, verify_chain
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.tts import PiperTts, Speaker, SpeechError
 
@@ -69,8 +71,8 @@ async def main(argv: Sequence[str] | None = None) -> int:
         argv: Command-line arguments, for tests.
 
     Returns:
-        ``0`` on a clean start and shutdown, ``2`` when there is no token to
-        serve with.
+        ``0`` on a clean start and shutdown, ``1`` when ``--verify-audit``
+        found a broken link, ``2`` when there is no token to serve with.
     """
     options = _parse(argv)
 
@@ -91,6 +93,12 @@ async def main(argv: Sequence[str] | None = None) -> int:
         )
         if options.health:
             return 0
+        if options.verify_audit:
+            return _verify_audit()
+
+        # Any screenshot still on disk belongs to a request that never
+        # finished; `06-data-model.md` §1 says the cache is emptied on start.
+        empty_cache(paths.cache_dir)
 
         session = _Session(bus)
         try:
@@ -105,13 +113,38 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
         with open_store() as connection:
             session.build(settings, connection)
+            retention = RetentionJob(connection, logs_dir=paths.logs_dir)
+            await retention.start()
             await session.server.start()
             try:
                 await _until_stopped()
             finally:
+                await retention.stop()
                 await session.close()
                 await session.server.stop()
     return 0
+
+
+def _verify_audit() -> int:
+    """Check the audit chain and print what it found.
+
+    Printed rather than only logged: this is a command the user runs to get an
+    answer, and an answer that only appears in a log file is not one. The exit
+    status is what a script would read -- 0 for an intact log, 1 for one that
+    has been altered.
+    """
+    with open_store() as connection:
+        broken = verify_chain(connection)
+        total = connection.execute("SELECT count(*) FROM actions").fetchone()[0]
+
+    if not broken:
+        sys.stdout.write(f"audit log intact: {total} actions, every link checked\n")
+        return 0
+
+    sys.stdout.write(f"audit log ALTERED: {len(broken)} broken link(s) in {total} actions\n")
+    for link in broken:
+        sys.stdout.write(f"  action {link.action_id} (seq {link.seq}): {link.problem}\n")
+    return 1
 
 
 class _Session:
@@ -276,6 +309,11 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
         "--health",
         action="store_true",
         help="report one health line and exit, without listening",
+    )
+    parser.add_argument(
+        "--verify-audit",
+        action="store_true",
+        help="check the audit log's hash chain and exit; 1 means it was altered",
     )
     return parser.parse_args(argv)
 

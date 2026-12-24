@@ -112,7 +112,8 @@ means infrastructure with no feature ID of its own.
 | T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Not started |
 | T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
 | T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
-| T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Not started |
+| T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
+| T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

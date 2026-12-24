@@ -54,6 +54,11 @@ check-typed-exception = true
     "S311", "ARG001", "ARG002"]
 # One property access whose whole purpose is the validation it performs.
 "core/src/scout/plugins/manifest.py" = ["B018"]
+# The repositories build SQL around a table name and a column name, both taken
+# from the Pydantic model for that table and checked against its fields; every
+# value is bound. A rule that cannot tell those apart from a value would be
+# satisfied by hiding them, not by making them safer.
+"core/src/scout/store/repositories.py" = ["S608"]
 # Stubs describe someone else's API; its shape is not ours to tighten, and
 # that includes the names: COM and Win32 methods are PascalCase.
 "core/stubs/**/*.pyi" = ["ANN401", "N802"]

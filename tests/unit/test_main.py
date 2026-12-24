@@ -9,6 +9,8 @@ import structlog
 
 from scout import __version__
 from scout.main import main, run
+from scout.store import open_store
+from scout.store.records import record_action, record_command, start_session
 
 
 @pytest.fixture(autouse=True)
@@ -48,3 +50,44 @@ async def test_health_line_carries_no_secret_keys() -> None:
 
     for entry in entries:
         assert forbidden.isdisjoint(entry.keys()), entry["event"]
+
+
+# --verify-audit (T2.1)
+
+
+async def test_verify_audit_reports_an_intact_log(
+    capsys: pytest.CaptureFixture[str], credential_store: object
+) -> None:
+    assert await main(["--verify-audit"]) == 0
+
+    assert "intact" in capsys.readouterr().out
+
+
+async def test_verify_audit_reports_an_altered_log(
+    capsys: pytest.CaptureFixture[str], credential_store: object
+) -> None:
+    """A row edited behind the core's back has to be reported, and has to make
+    the command fail -- a script that runs this reads the exit status."""
+    with open_store() as connection:
+        session_id = start_session(connection, channel="voice")
+        command_id = record_command(
+            connection, session_id=session_id, transcript="volume 30", route="rule", status="ok"
+        )
+        record_action(
+            connection,
+            command_id=command_id,
+            plugin_id="system",
+            tool="set_volume",
+            arguments={"percent": 30},
+            params={"percent": {"type": "integer"}},
+            risk_tier=1,
+            confirmation="voice",
+            status="ok",
+        )
+        connection.execute("UPDATE actions SET args_json = '{\"percent\":100}'")
+
+    assert await main(["--verify-audit"]) == 1
+
+    output = capsys.readouterr().out
+    assert "ALTERED" in output
+    assert "row_hash does not match" in output
