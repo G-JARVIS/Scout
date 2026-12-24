@@ -8,8 +8,11 @@ name: ci
 # file, not the individual jobs: it stays correct as jobs are added.
 
 on:
+  # Every pull request, whatever it is based on. Scout's work is stacked --
+  # T1.34's own stack ran nine pull requests with no checks at all, because
+  # each was based on the one before it rather than on main, and a pull request
+  # that runs nothing reads as green rather than as unchecked.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -75,10 +78,16 @@ jobs:
       - name: Install dependencies
         run: uv sync --project core --frozen
 
+      # Two steps, not one block. These jobs run on Windows, where the default
+      # shell is pwsh, and a multi-command block there is judged by the exit
+      # code of its *last* command: `ruff check` could fail, `ruff format
+      # --check` pass, and the step report success. It did -- seven lint errors
+      # reached main that way.
       - name: Lint
-        run: |
-          uv run --project core ruff check .
-          uv run --project core ruff format --check .
+        run: uv run --project core ruff check .
+
+      - name: Formatting
+        run: uv run --project core ruff format --check .
 
       - name: Typecheck
         run: uv run --project core mypy
@@ -188,11 +197,13 @@ jobs:
 
       # tauri::generate_context! reads the built frontend, so the web assets
       # have to exist before the Rust crate is checked.
+      - name: Install web dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
       - name: Build web assets
         working-directory: desktop
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build
+        run: pnpm run build
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:

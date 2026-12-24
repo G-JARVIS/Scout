@@ -190,9 +190,16 @@ def record_command(
     intent: str | None = None,
     stt_ms: int | None = None,
     total_ms: int | None = None,
+    command_id: str | None = None,
 ) -> str:
-    """Write one request, however it ended."""
-    command_id = str(uuid4())
+    """Write one request, however it ended.
+
+    `command_id` is given by the pipeline rather than made here, because the
+    same id is already in the frames the shell was sent and in every action the
+    turn appends -- and `actions.command_id` is a foreign key, so the row has
+    to exist, with that id, before the first tool call is recorded.
+    """
+    command_id = command_id or str(uuid4())
     connection.execute(
         "INSERT INTO commands (id, session_id, transcript, route, intent, status, stt_ms, "
         "total_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -200,6 +207,26 @@ def record_command(
     )
     log.info("command.recorded", route=route, status=status, total_ms=total_ms)
     return command_id
+
+
+def finish_command(
+    connection: Connection,
+    command_id: str,
+    *,
+    status: str,
+    total_ms: int | None = None,
+) -> None:
+    """Close a command row that was opened when the request was routed.
+
+    One row per request, written at the start and completed at the end. The
+    alternative -- one row written at the end -- cannot work: the actions
+    reference it, and they happen in between.
+    """
+    connection.execute(
+        "UPDATE commands SET status = ?, total_ms = ? WHERE id = ?",
+        (status, total_ms, command_id),
+    )
+    log.info("command.finished", status=status, total_ms=total_ms)
 
 
 def record_action(

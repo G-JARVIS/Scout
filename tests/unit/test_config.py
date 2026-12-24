@@ -21,7 +21,7 @@ from scout.config import (
     write_secret,
 )
 from scout.config.secrets import SERVICE_NAME, SecretStoreError
-from tests.unit.conftest import InMemoryKeyring
+from tests.conftest import InMemoryKeyring
 
 
 class BrokenKeyring(InMemoryKeyring):

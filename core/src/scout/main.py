@@ -1,7 +1,13 @@
 """Entry point for the core service.
 
-It resolves Scout's paths, reads the settings file, starts the event bus and
-the IPC server, and then serves the shell until it is asked to stop.
+It resolves Scout's paths, reads the settings file, starts the event bus, the
+IPC server and the pipeline, and then serves the shell until it is asked to
+stop.
+
+Building is all it does. Which plugins are loaded, which engine transcribes,
+which provider answers -- those are decisions this file makes once, at start-up,
+from the settings; what happens to a request afterwards belongs to
+`scout.pipeline`, and nothing here reaches into a turn.
 
 The core is started **by the shell**, as a sidecar, with the IPC token in its
 environment (`05-ipc-protocol.md` §2). Started by hand it has no token and
@@ -17,14 +23,39 @@ import asyncio
 import contextlib
 import platform
 import signal
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
+from pathlib import Path
 
 from scout import __version__
+from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.bus import EventBus
-from scout.config import app_paths, load_settings
+from scout.cancel import CancelledBy
+from scout.capabilities.apps import WindowsApps
+from scout.capabilities.keyboard import WindowsKeyboard
+from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
+from scout.capabilities.web import WindowsBrowser
+from scout.config import Settings, app_paths, load_settings
+from scout.guard import Guard
 from scout.ipc import Frame, IpcServer, TokenMissingError
-from scout.ipc.messages import Ping, Pong
+from scout.ipc.messages import (
+    Cancel,
+    CaptureStart,
+    CaptureStop,
+    CommandSubmit,
+    ConfirmationAnswered,
+    MicMute,
+    Ping,
+    Pong,
+)
 from scout.log import configure_logging, get_logger
+from scout.pipeline import Pipeline
+from scout.plugins import PluginHost
+from scout.router import RuleRouter
+from scout.sdk import Capabilities
+from scout.store import Connection, open_store
+from scout.store.records import start_session
+from scout.stt import Transcriber, TranscriptionError, transcriber_for
+from scout.tts import PiperTts, Speaker, SpeechError
 
 __all__ = ["main", "run"]
 
@@ -65,16 +96,21 @@ async def main(argv: Sequence[str] | None = None) -> int:
         try:
             session.server = IpcServer(session.handle)
         except TokenMissingError as error:
-            # Not a crash and not a silent fallback. The shell starts the core;
-            # a person running it by hand gets told how to check it instead.
+            # Checked before the database is opened, because a core nobody can
+            # talk to should not be unlocking the user's data -- and because
+            # the person running it by hand gets this answer either way. Not a
+            # crash and not a silent fallback: the shell starts the core.
             log.warning("core.no_token", problem=str(error))
             return 2
 
-        await session.server.start()
-        try:
-            await _until_stopped()
-        finally:
-            await session.server.stop()
+        with open_store() as connection:
+            session.build(settings, connection)
+            await session.server.start()
+            try:
+                await _until_stopped()
+            finally:
+                await session.close()
+                await session.server.stop()
     return 0
 
 
@@ -82,22 +118,142 @@ class _Session:
     """What the core does with each frame the shell sends.
 
     One place, so that there is exactly one route from something the shell
-    asked for to something the core does. What it must never become is a place
-    that acts on a frame before the Guard has seen it: the frames that start
-    work (`capture.start`, `confirm.answer`) are wired in with the pipeline
-    tasks, and each goes through the Guard on the way.
+    asked for to something the core does. Every frame that starts work hands
+    off to the pipeline, which is the only thing that knows the order the
+    stages go in -- and every tool call it makes goes through the Guard.
     """
 
     def __init__(self, bus: EventBus) -> None:
         self.bus = bus
         self.server: IpcServer | None = None
+        self.pipeline: Pipeline | None = None
+        self.speaker: Speaker | None = None
+        self._muted = False
+        self._dictation = False
+        self._settings: Settings | None = None
+        self._turns: set[asyncio.Task[object]] = set()
+
+    def build(self, settings: Settings, connection: Connection) -> None:
+        """Assemble the pipeline from the settings. Called once, at start-up.
+
+        Every piece is optional on purpose. A machine with no speech model, no
+        voice or no provider key still runs: the pipeline says what it cannot
+        do rather than failing to start, because a core that refuses to come up
+        is a core the shell reports as crashed.
+        """
+        self._settings = settings
+        paths = app_paths()
+
+        guard = Guard()
+        host = PluginHost(guard, _capabilities())
+        for folder in (paths.plugins_dir, Path(__file__).resolve().parents[3] / "plugins"):
+            if folder.is_dir():
+                host.load_all(folder)
+                break
+
+        self.speaker = _speaker()
+        self.pipeline = Pipeline(
+            send=self._send,
+            host=host,
+            router=RuleRouter(host.rules),
+            guard=guard,
+            connection=connection,
+            transcriber=_transcriber(settings),
+            speaker=self.speaker,
+            provider=None,
+            typist=None,
+            session_id=start_session(connection, channel="voice"),
+        )
+        log.info("core.built", plugins=len(host.plugins), tools=len(host.rules))
 
     async def handle(self, frame: Frame) -> None:
         if isinstance(frame, Ping) and self.server is not None:
             # Liveness, and the one frame that needs nothing from the pipeline.
             await self.server.send(Pong(corr_id=frame.id))
             return
-        log.info("ipc.frame", type=getattr(frame, "type", "?"))
+
+        if self.pipeline is None:
+            log.warning("ipc.frame.early", type=getattr(frame, "type", "?"))
+            return
+
+        if isinstance(frame, CaptureStart):
+            self._dictation = frame.payload.dictation
+            self._start(self.pipeline.spoken(self._capture(), dictation=self._dictation))
+        elif isinstance(frame, CaptureStop):
+            self.pipeline.stop_capture()
+        elif isinstance(frame, CommandSubmit):
+            self._start(self.pipeline.typed(frame.payload.text, frame.payload.session_id))
+        elif isinstance(frame, ConfirmationAnswered):
+            self.pipeline.answer_confirmation(frame.payload)
+        elif isinstance(frame, Cancel):
+            self.pipeline.cancel(CancelledBy.SHELL)
+        elif isinstance(frame, MicMute):
+            self._muted = frame.payload.muted
+            if self.speaker is not None:
+                self.speaker.set_muted(self._muted)
+        else:
+            log.info("ipc.frame.ignored", type=getattr(frame, "type", "?"))
+
+    def _capture(self) -> Capture:
+        """A fresh capture. One per turn: a capture is used once."""
+        # A fresh detector too: it carries state between frames, so a reused
+        # one would start the next capture in the middle of the last utterance.
+        return Capture(MicrophoneSource(), SileroVad(), limits=CaptureLimits(), muted=self._muted)
+
+    def _start(self, work: Coroutine[object, object, object]) -> None:
+        """Run a turn without blocking the frame reader.
+
+        A turn that awaited here would stop the core reading frames, which
+        means a cancel or a confirmation could never arrive -- the two things a
+        running turn is most likely to need.
+        """
+        task = asyncio.ensure_future(work)
+        self._turns.add(task)
+        task.add_done_callback(self._turns.discard)
+
+    async def close(self) -> None:
+        """Stop anything still running, so shutdown does not leave a turn."""
+        if self.pipeline is not None:
+            self.pipeline.cancel(CancelledBy.SHELL)
+        for task in list(self._turns):
+            task.cancel()
+        if self._turns:
+            await asyncio.gather(*self._turns, return_exceptions=True)
+
+    async def _send(self, frame: Frame) -> None:
+        if self.server is not None:
+            await self.server.send(frame)
+
+
+def _capabilities() -> Capabilities:
+    """What this machine can do. Windows only, which is all v0.1 ships."""
+    return Capabilities(
+        apps=WindowsApps(),
+        browser=WindowsBrowser(),
+        audio=WindowsAudio(),
+        media=WindowsMedia(),
+        display=WindowsDisplay(),
+        power=WindowsPower(),
+        keyboard=WindowsKeyboard(),
+    )
+
+
+def _transcriber(settings: Settings) -> Transcriber | None:
+    """The engine the settings name, or None when its model is missing."""
+    try:
+        return transcriber_for(settings)
+    except TranscriptionError as error:
+        log.warning("stt.unavailable", problem=str(error))
+        return None
+
+
+def _speaker() -> Speaker | None:
+    """The voice, or None when it is not installed."""
+    try:
+        return Speaker(PiperTts())
+    except SpeechError as error:
+        log.warning("tts.unavailable", problem=str(error))
+        return None
 
 
 async def _until_stopped() -> None:

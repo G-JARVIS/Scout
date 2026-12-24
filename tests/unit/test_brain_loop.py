@@ -310,14 +310,6 @@ async def test_saying_no_ends_the_turn_without_going_back_to_the_model() -> None
 
 
 async def test_confirming_runs_the_call() -> None:
-    audio = type(
-        "FakeAudio",
-        (),
-        {
-            "volume": lambda self: _async(20),
-            "set_volume": lambda self, percent: _async(None),
-        },
-    )()
     loop = AgentLoop(
         ScriptedProvider(asks("dictation.type_text", {"text": "hello"})),
         host_with(keyboard=_FakeKeyboard()),

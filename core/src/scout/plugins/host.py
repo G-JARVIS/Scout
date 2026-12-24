@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -33,7 +33,11 @@ from scout.plugins.manifest import Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
 from scout.sdk import Capabilities, Context, Result, context_for
 
-__all__ = ["LoadedPlugin", "PluginHost", "PluginLoadError"]
+__all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError"]
+
+Observer = Callable[[Verdict, Mapping[str, Any], Result | None, str], None]
+"""What the audit log needs about one call: the verdict, the arguments it was
+checked with, the result when it ran, and what the user did to allow it."""
 
 log = get_logger(__name__)
 
@@ -91,6 +95,15 @@ class PluginHost:
     """
 
     def __init__(self, guard: Guard, capabilities: Capabilities) -> None:
+        #: Called after every decision, whichever route asked for it.
+        #:
+        #: The audit log has to hold every tool call (stage 12), and both
+        #: routes reach a tool through this class -- the rule route calls
+        #: `call` directly and the brain route reaches it through the agent
+        #: loop. Recording in the pipeline would therefore have missed every
+        #: call the model made, which is exactly what it did miss until this
+        #: existed. One hook in the one place everything passes through.
+        self.observer: Observer | None = None
         self._guard = guard
         self._capabilities = capabilities
         self._plugins: dict[str, LoadedPlugin] = {}
@@ -208,8 +221,15 @@ class PluginHost:
         call = self.tool_call(plugin, tool, arguments)
         verdict = self._guard.check(call, provenance)
         if verdict.outcome is not Outcome.ALLOWED:
+            # A refusal is reported; a call waiting for a confirmation is not,
+            # because it has not happened yet and the pipeline records it when
+            # it does -- or records the denial if the user says no.
+            if verdict.outcome is Outcome.REFUSED:
+                self._observed(verdict, call.arguments, None, "denied")
             return verdict, None
-        return verdict, await self._run(call, provenance)
+        result = await self._run(call, provenance)
+        self._observed(verdict, call.arguments, result, "none")
+        return verdict, result
 
     async def call_confirmed(
         self,
@@ -217,6 +237,7 @@ class PluginHost:
         arguments: dict[str, Any],
         *,
         provenance: Provenance | None = None,
+        kind: str = "click",
     ) -> Result:
         """Run a call the user has just confirmed.
 
@@ -232,8 +253,11 @@ class PluginHost:
         # one thing and another runs.
         rechecked = self._guard.check(call, provenance)
         if rechecked.outcome is Outcome.REFUSED:
+            self._observed(rechecked, call.arguments, None, "denied")
             return Result.failed(rechecked.reason, code="refused")
-        return await self._run(call, provenance)
+        result = await self._run(call, provenance)
+        self._observed(verdict, call.arguments, result, kind)
+        return result
 
     async def _run(self, call: ToolCall, provenance: Provenance | None) -> Result:
         loaded = self._plugins[call.plugin]
@@ -259,6 +283,26 @@ class PluginHost:
             "plugins.tool_finished", plugin=call.plugin, tool=call.tool, **result.as_log_fields()
         )
         return result
+
+    def _observed(
+        self,
+        verdict: Verdict,
+        arguments: Mapping[str, Any],
+        result: Result | None,
+        confirmation: str,
+    ) -> None:
+        """Tell the observer what happened, and never let it break the turn.
+
+        A recorder that raises must not undo a tool call that already ran: the
+        action happened whether or not the row was written, and the log says so
+        rather than the user's command failing for a reason inside Scout.
+        """
+        if self.observer is None:
+            return
+        try:
+            self.observer(verdict, arguments, result, confirmation)
+        except Exception as error:  # noqa: BLE001 - recording is not the request
+            log.warning("plugins.observer_failed", error=type(error).__name__)
 
     def _context_for(self, loaded: LoadedPlugin, provenance: Provenance | None) -> Context:
         return context_for(

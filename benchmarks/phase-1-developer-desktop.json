@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-24T13:08:09+00:00",
+  "recorded_at": "2026-12-24T14:26:27+00:00",
   "core_version": "0.0.1",
   "iterations": 20,
   "machine": {
@@ -11,33 +11,45 @@
   "measured": {
     "bus_round_trip": {
       "runs": 20,
-      "median_ms": 0.51,
-      "p95_ms": 0.805,
-      "max_ms": 0.861
+      "median_ms": 0.256,
+      "p95_ms": 0.446,
+      "max_ms": 0.534
     },
     "store_open_and_migrate": {
       "runs": 20,
-      "median_ms": 61.481,
-      "p95_ms": 77.091,
-      "max_ms": 82.202
+      "median_ms": 25.909,
+      "p95_ms": 60.871,
+      "max_ms": 280.649
     },
     "ipc_validation": {
       "runs": 20,
-      "median_ms": 0.207,
-      "p95_ms": 0.341,
-      "max_ms": 0.422
+      "median_ms": 0.104,
+      "p95_ms": 0.183,
+      "max_ms": 0.187
     },
     "route": {
       "runs": 20,
-      "median_ms": 1.32,
-      "p95_ms": 1.722,
-      "max_ms": 1.732
+      "median_ms": 0.501,
+      "p95_ms": 1.182,
+      "max_ms": 1.801
+    },
+    "tool": {
+      "runs": 20,
+      "median_ms": 0.094,
+      "p95_ms": 0.181,
+      "max_ms": 0.298
+    },
+    "total_simple": {
+      "runs": 20,
+      "median_ms": 1.777,
+      "p95_ms": 5.346,
+      "max_ms": 5.66
     },
     "transcribe": {
       "runs": 20,
-      "median_ms": 3169.343,
-      "p95_ms": 3419.116,
-      "max_ms": 3485.157
+      "median_ms": 1334.506,
+      "p95_ms": 1859.554,
+      "max_ms": 2787.942
     }
   },
   "budgets": {
@@ -85,9 +97,7 @@
   "pending": {
     "trigger": "needs a microphone and a real key press; not measurable here",
     "llm_first_token": "needs the network; a recorded response measures this harness",
-    "tool": "would launch applications and change the volume on this machine",
-    "total_simple": "end to end, once the pipeline is wired (T1.9 and the runtime)",
-    "total_complex": "end to end, once the pipeline is wired (T1.9 and the runtime)",
+    "total_complex": "needs the network: a complex command is one the model answers",
     "first_audio": "no voice model; run scripts/fetch_models.py"
   }
 }

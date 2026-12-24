@@ -28,7 +28,7 @@ from scout.store import (
     schema_version,
 )
 from scout.store.migrations import MIGRATIONS_DIR
-from tests.unit.conftest import InMemoryKeyring
+from tests.conftest import InMemoryKeyring
 
 KEY = "a" * 64
 OTHER_KEY = "b" * 64
