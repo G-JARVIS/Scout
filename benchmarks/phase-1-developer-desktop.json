@@ -1,0 +1,93 @@
+{
+  "recorded_at": "2026-12-24T13:08:09+00:00",
+  "core_version": "0.0.1",
+  "iterations": 20,
+  "machine": {
+    "python": "3.12.10",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "release": "Windows-11",
+    "is_reference_laptop": false
+  },
+  "measured": {
+    "bus_round_trip": {
+      "runs": 20,
+      "median_ms": 0.51,
+      "p95_ms": 0.805,
+      "max_ms": 0.861
+    },
+    "store_open_and_migrate": {
+      "runs": 20,
+      "median_ms": 61.481,
+      "p95_ms": 77.091,
+      "max_ms": 82.202
+    },
+    "ipc_validation": {
+      "runs": 20,
+      "median_ms": 0.207,
+      "p95_ms": 0.341,
+      "max_ms": 0.422
+    },
+    "route": {
+      "runs": 20,
+      "median_ms": 1.32,
+      "p95_ms": 1.722,
+      "max_ms": 1.732
+    },
+    "transcribe": {
+      "runs": 20,
+      "median_ms": 3169.343,
+      "p95_ms": 3419.116,
+      "max_ms": 3485.157
+    }
+  },
+  "budgets": {
+    "trigger": {
+      "ceiling_ms": 100,
+      "floor_ms": 0.0,
+      "note": "Hotkey or wake word detected"
+    },
+    "transcribe": {
+      "ceiling_ms": 900,
+      "floor_ms": 500,
+      "note": "Transcription of a 5 s command"
+    },
+    "route": {
+      "ceiling_ms": 20,
+      "floor_ms": 0.0,
+      "note": "Rule router, no AI call"
+    },
+    "llm_first_token": {
+      "ceiling_ms": 800,
+      "floor_ms": 300,
+      "note": "First token from a fast cloud model"
+    },
+    "tool": {
+      "ceiling_ms": 300,
+      "floor_ms": 0.0,
+      "note": "Tool execution"
+    },
+    "first_audio": {
+      "ceiling_ms": 300,
+      "floor_ms": 0.0,
+      "note": "First spoken audio"
+    },
+    "total_simple": {
+      "ceiling_ms": 1200,
+      "floor_ms": 0.0,
+      "note": "Simple command, end to end"
+    },
+    "total_complex": {
+      "ceiling_ms": 4000,
+      "floor_ms": 0.0,
+      "note": "Complex command, to first spoken word"
+    }
+  },
+  "pending": {
+    "trigger": "needs a microphone and a real key press; not measurable here",
+    "llm_first_token": "needs the network; a recorded response measures this harness",
+    "tool": "would launch applications and change the volume on this machine",
+    "total_simple": "end to end, once the pipeline is wired (T1.9 and the runtime)",
+    "total_complex": "end to end, once the pipeline is wired (T1.9 and the runtime)",
+    "first_audio": "no voice model; run scripts/fetch_models.py"
+  }
+}
