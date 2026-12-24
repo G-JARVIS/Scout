@@ -15,8 +15,15 @@ between four and ten acceptance criteria, and `Status: Draft`.
 | [F7](F7-system-controls.md) | System controls | v0.1 | BD |
 | [F8](F8-chat-and-qa.md) | Chat and Q&A | v0.1 | BD |
 | [F9](F9-orb-and-tray.md) | Orb and tray | v0.1 | IP |
+| [F10](F10-plugin-system.md) | Plugin system | v0.2 | IP |
+| [F11](F11-workspace-modes.md) | Workspace modes | v0.2 | IP |
+| [F12](F12-explain-screen.md) | Explain screen | v0.2 | IP |
+| [F13](F13-drafts.md) | Drafts | v0.2 | IP |
+| [F14](F14-tasks-and-reminders.md) | Tasks and reminders | v0.2 | IP |
+| [F15](F15-memory.md) | Memory | v0.2 | BD |
+| [F16](F16-startup-briefing.md) | Startup briefing | v0.2 | IP |
 
-F10 to F23 are written when their release starts (T2.1, T3.1).
+F17 to F23 are written when their release starts (T3.1).
 
 Draft means the behaviour is agreed enough to build against and the open
 questions are listed, not that every question is answered. Promoting a spec past

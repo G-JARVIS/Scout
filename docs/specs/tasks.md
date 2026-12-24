@@ -86,6 +86,7 @@ means infrastructure with no feature ID of its own.
 
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
+| T2.0 | Feature specs for F10 to F16 from the template, plus 30 more golden commands (10 Hinglish) in `tests/eval/commands.yaml` | INF | All | Done |
 | T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Not started |
 | T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Not started |
 | T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Not started |

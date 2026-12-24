@@ -1,9 +1,9 @@
 """The golden command set has to be well-formed before it can be useful (T0.18).
 
-The evaluation suite itself is T1.30. Until then, this validates the file: a
+The evaluation suite itself is T1.30. Alongside it, this validates the file: a
 golden set with a duplicate id, a tier that does not match its tools, or a
 Hinglish command filed as English would make every later measurement wrong, and
-would do it quietly.
+would do it quietly. T2.0 extended the set and the spec list to F10 to F16.
 """
 
 from __future__ import annotations
@@ -20,10 +20,14 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = REPOSITORY_ROOT / "tests" / "eval" / "commands.yaml"
 FEATURES = REPOSITORY_ROOT / "docs" / "specs" / "features"
 
-# `07-quality.md`: 60 English and 40 Hinglish, 100 in all. The starter set is
-# half of it, at the same ratio.
-STARTER_ENGLISH = 30
-STARTER_HINGLISH = 20
+# `07-quality.md`: 60 English and 40 Hinglish, 100 in all. T0.18 wrote the first
+# 50 at that ratio and T2.0 added 30 for the v0.2 features; T2.23 writes the
+# last 20, ten of each, from the team's own use.
+EXPECTED_ENGLISH = 50
+EXPECTED_HINGLISH = 30
+# The release each feature belongs to, from the design spec's feature table.
+V01_FEATURES = frozenset(f"F{number}" for number in range(1, 10))
+V02_FEATURES = frozenset(f"F{number}" for number in range(10, 17))
 
 
 class GoldenCommand(BaseModel):
@@ -49,13 +53,13 @@ def test_the_file_parses_and_every_field_is_valid(commands: list[GoldenCommand])
     assert commands
 
 
-def test_the_starter_set_is_fifty_at_the_specified_ratio(commands: list[GoldenCommand]) -> None:
+def test_the_set_is_eighty_on_the_way_to_a_hundred(commands: list[GoldenCommand]) -> None:
     english = [command for command in commands if command.language == "en-IN"]
     hinglish = [command for command in commands if command.language == "hinglish"]
 
-    assert len(english) == STARTER_ENGLISH
-    assert len(hinglish) == STARTER_HINGLISH
-    assert len(commands) == STARTER_ENGLISH + STARTER_HINGLISH
+    assert len(english) == EXPECTED_ENGLISH
+    assert len(hinglish) == EXPECTED_HINGLISH
+    assert len(commands) == EXPECTED_ENGLISH + EXPECTED_HINGLISH
 
 
 def test_ids_are_unique(commands: list[GoldenCommand]) -> None:
@@ -77,11 +81,18 @@ def test_commands_are_not_duplicated(commands: list[GoldenCommand]) -> None:
     assert len(set(texts)) == len(texts)
 
 
-def test_an_llm_command_expects_no_tool_calls(commands: list[GoldenCommand]) -> None:
-    """The brain route is asserted on the route, not on a wording."""
+def test_a_brain_routed_tool_call_says_why_the_rule_router_cannot_reach_it(
+    commands: list[GoldenCommand],
+) -> None:
+    """Every v0.1 tool was rule-matched; from F12 on, the brain picks tools too.
+
+    A brain route with tool calls is a real expectation rather than a routing
+    bug, but only if the row says which it is — otherwise someone later reads it
+    as a rule phrase nobody got round to writing.
+    """
     for command in commands:
-        if command.expected_route == "llm":
-            assert command.expected_tool_calls == [], command.id
+        if command.expected_route == "llm" and command.expected_tool_calls:
+            assert command.notes, command.id
 
 
 def test_a_command_with_no_tools_is_tier_zero(commands: list[GoldenCommand]) -> None:
@@ -111,13 +122,19 @@ def test_every_feature_referenced_has_a_spec(commands: list[GoldenCommand]) -> N
 def test_the_v01_features_all_appear(commands: list[GoldenCommand]) -> None:
     """F1 to F9 ship in v0.1; a feature with no golden command is untested."""
     covered = {command.feature for command in commands}
-    expected = {f"F{number}" for number in range(1, 10)}
 
-    missing = expected - covered
+    missing = V01_FEATURES - covered
     # F2 (speech-to-text) and F3 (text input) are the paths every other command
     # travels, and F9 (orb) has no command of its own: they are exercised by the
     # whole set rather than by a row of their own.
     assert missing <= {"F2", "F3", "F9"}, f"no golden command for {sorted(missing)}"
+
+
+def test_the_v02_features_all_appear(commands: list[GoldenCommand]) -> None:
+    """F10 to F16 ship in v0.2 (T2.0); every one of them has rows of its own."""
+    covered = {command.feature for command in commands}
+
+    assert covered >= V02_FEATURES, f"no golden command for {sorted(V02_FEATURES - covered)}"
 
 
 def test_every_feature_spec_is_a_draft() -> None:
@@ -127,10 +144,11 @@ def test_every_feature_spec_is_a_draft() -> None:
         assert "Status: Draft" in header, path.name
 
 
-def test_every_v01_feature_has_a_spec() -> None:
+def test_every_v01_and_v02_feature_has_a_spec() -> None:
     specs = {path.name.split("-")[0] for path in FEATURES.glob("F*.md")}
 
-    assert {f"F{number}" for number in range(1, 10)} <= specs
+    assert specs >= V01_FEATURES
+    assert specs >= V02_FEATURES
 
 
 def test_every_spec_has_every_section() -> None:

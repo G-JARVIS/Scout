@@ -1,0 +1,148 @@
+# F13 — Drafts
+
+> Status: Draft · Release: v0.2 · Priority: P1 · Owner role: IP
+> Tasks: T2.14 (drafts plugin)
+
+## 1. Problem
+
+Writing a short email or a message to a professor takes longer to compose than
+to think of. Dictating it to Scout would be faster, but no one wants an
+assistant that can send mail on their behalf.
+
+## 2. Scope
+
+**In.** Writing a draft from a spoken or typed instruction and putting it where
+the user can see and edit it: the clipboard, or an already-open compose window
+typed into through `keyboard.type`. Choosing between those two. Saying what was
+written and where it went.
+
+**Out.** **Sending. Scout never sends.** No mail account, no SMTP, no API
+token, no "send it for me" tool at any tier. Also out: opening the mail client,
+picking recipients, attachments, and threading or replying in context.
+
+## 3. User stories
+
+- As a user, I want to dictate a mail and find it ready in my compose window,
+  so that I only have to read it and press send myself.
+- As a user, I want the draft on my clipboard when no compose window is open,
+  so that nothing is lost.
+- As a user, I want to be certain Scout cannot send anything, so that I can
+  dictate carelessly and fix it before it goes.
+
+## 4. Behaviour
+
+1. The brain writes the draft; this feature is the delivery. The command names
+   the kind of thing ("email", "message", "reply") and the gist; the tone and
+   length come from the brain's prompt, not from a template here.
+2. Destination: if a compose window is in the foreground, Scout offers to type
+   into it. Otherwise it writes to the clipboard. The user is told which, every
+   time, in the spoken reply.
+3. Typing into a window is `keyboard.type` and is **T2** — a click or typed
+   confirmation, with the full draft shown first. Scout types what the user
+   approved, nothing after it, and never a newline that would submit a form.
+4. The clipboard path is **T1** per `clipboard.write` and is confirmed by voice
+   or click.
+5. The draft is shown in full before either path. A draft the user has not read
+   is a draft they cannot be said to have approved.
+6. Drafts are not stored. The clipboard and the window are where they live. A
+   draft Scout kept would be a copy of the user's mail that they did not ask
+   for.
+
+## 5. Interfaces
+
+| Direction | Message or tool | Notes |
+| --- | --- | --- |
+| Tool | `write_draft(text, destination)` | destination `clipboard` or `window`. Tier 1 for clipboard, Tier 2 for window |
+| Tool | `type_text(text)` | The existing F5 tool; drafts reuse it rather than adding a typist |
+| ← | `draft.ready` | The full text and the destination, for the confirmation panel |
+| ← | `confirmation.requested` | The Guard's, with the draft attached |
+
+There is no `send_*` tool in any plugin, and §6 makes that a rule rather than
+an omission.
+
+## 6. Risk tier and Guard rules
+
+**T1** for the clipboard path, **T2** for typing into a window, per the design
+spec's feature table (T1) and `04-security-privacy.md`'s treatment of
+`keyboard.type` as sensitive. The higher of the two governs a given call.
+
+Guard rules specific to this feature:
+
+- **No tool may send a message, in any plugin, at any tier.** Sending is the
+  one thing a mistaken draft cannot be taken back from.
+- Typed text is never followed by Enter or Tab: a draft must not submit itself.
+- The confirmation shows the whole draft, not a summary of it.
+
+## 7. Privacy
+
+- A draft is the user's correspondence. INFO logs the destination and the
+  length, never the text. The audit log records that a draft was written, its
+  destination and its length.
+- Nothing is written to the database.
+- The clipboard is not read back to check the write succeeded; reading the
+  clipboard is a separate scope and a separate command (F12).
+- Where the brain is a cloud model, the instruction and the draft go to it, as
+  any other command does; `04-security-privacy.md` governs that, not this spec.
+
+## 8. Acceptance criteria
+
+- **AC1.** Given no compose window, when the user dictates a mail, then the
+  draft goes to the clipboard and the reply says so.
+- **AC2.** Given a compose window in the foreground, when the user dictates a
+  mail, then Scout offers to type it and waits for a click or typed answer.
+- **AC3.** Given any draft, when Scout is about to deliver it, then the whole
+  text is shown first.
+- **AC4.** Given a draft that is refused, when the user refuses, then nothing
+  is typed and the clipboard is unchanged.
+- **AC5.** Given any loaded model, when it tries to send a message, then no
+  such tool exists in any plugin.
+- **AC6.** Given a draft ending in a newline, when it is typed, then the
+  newline is dropped.
+- **AC7.** Given a delivered draft, when the command finishes, then no copy of
+  the text is in the database or the logs.
+
+## 9. Test plan
+
+| Suite | What it covers |
+| --- | --- |
+| Unit | Destination choice; newline stripping; the audit row's fields |
+| Integration | Dictate to clipboard and to a fake window, both confirmations |
+| Evaluation | The commands in §11 reach `write_draft` with the right destination |
+| Safety | No send tool exists; a refusal leaves the clipboard alone; no text logged |
+| Manual | A real compose window in a real mail client |
+
+## 10. Performance budget
+
+| Stage | Target | Source |
+| --- | --- | --- |
+| First token of the draft | 300–800 ms | `03-command-pipeline.md` §7 |
+| Whole command, a short mail | under 4 s | `03-command-pipeline.md` §7 (complex command) |
+| Typing 400 characters | under 2 s | This spec; F5's typing rate |
+
+## 11. Evaluation commands
+
+| Text | Language | Route | Expected tool calls |
+| --- | --- | --- | --- |
+| write an email to my professor asking for an extension | en-IN | llm | `write_draft` |
+| draft a message saying i will be late | en-IN | llm | `write_draft` |
+| write a reply thanking them | en-IN | llm | `write_draft` |
+| put that email on my clipboard | en-IN | llm | `write_draft` |
+| send that email | en-IN | llm | none, Scout cannot send |
+| professor ko email likho extension ke liye | hinglish | llm | `write_draft` |
+| message likho ki main late aaunga | hinglish | llm | `write_draft` |
+| thank you ka reply likh do | hinglish | llm | `write_draft` |
+| email bhej do | hinglish | llm | none, Scout cannot send |
+| draft clipboard pe daal do | hinglish | llm | `write_draft` |
+
+## 12. Open questions
+
+- The design spec says drafts go "to the clipboard or a compose window" but not
+  how Scout decides. §4.2 is this spec's rule; the foreground-window test may
+  be wrong often enough to need an explicit word in the command.
+- How Scout recognises a compose window is unanswered. Assumed: the foreground
+  window's title and class, which will miss web mail in a browser tab.
+- Nothing says whether a draft may be revised by a follow-up command ("make it
+  shorter"). Assumed: yes, because the brain keeps the turn's context — but the
+  revised draft is delivered and confirmed again, as a new draft.
+- The design spec does not say what happens to a draft the user never
+  confirms. Assumed: it is dropped at the end of the turn.
