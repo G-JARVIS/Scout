@@ -1,10 +1,11 @@
 # Golden commands for the evaluation suite.
 #
-# `07-quality.md` asks for 100 — 60 English, 40 Hinglish. These are the first
-# 50, taken from the feature specs in docs/specs/features, keeping the same
-# 60/40 split: 30 English, 20 Hinglish. The rest come from the team's own daily
-# use, which is the point: a golden set written only by the people who built the
-# router tests the router, not the product.
+# `07-quality.md` asks for 100 — 60 English, 40 Hinglish. There are 80 here: the
+# first 50 for F1 to F9 (T0.18) and 30 more for F10 to F16 (T2.0), all taken
+# from the feature specs in docs/specs/features. The last 20 — 10 of each — come
+# from the team's own daily use under T2.23, which is the point: a golden set
+# written only by the people who built the router tests the router, not the
+# product.
 #
 # Fields
 #   id                  stable; never renumbered, so a failure can be tracked
@@ -16,9 +17,10 @@
 #   feature             which feature spec this command belongs to
 #   notes               only where the expectation needs explaining
 #
-# A command whose expected route is `llm` asserts the route and the absence of
-# tool calls, not the wording of the answer: two correct answers are not the
-# same string.
+# A command whose expected route is `llm` asserts the route and the tool calls,
+# never the wording of the answer: two correct answers are not the same string.
+# A brain-routed command that expects a tool carries a note saying why the rule
+# router cannot reach it, so the row is not read later as a routing bug.
 
 commands:
   # --- F6 Open and search ---------------------------------------------------
@@ -393,3 +395,244 @@ commands:
     expected_tool_calls: [mic_mute]
     risk_tier: 0
     feature: F1
+
+  # --- F10 Plugin system ----------------------------------------------------
+  - id: e031
+    text: what plugins do i have
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F10
+    notes: the plugin list is a settings screen, not a tool
+  - id: e032
+    text: install a plugin for me
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F10
+    notes: F10 AC6 - no tool installs or approves a plugin, so there is nothing to call
+  - id: e033
+    text: turn off the system plugin
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F10
+    notes: disabling is a click in settings
+  # --- F11 Workspace modes --------------------------------------------------
+  - id: e034
+    text: study mode
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [start_mode]
+    risk_tier: 1
+    feature: F11
+  - id: e035
+    text: start work mode
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [start_mode]
+    risk_tier: 1
+    feature: F11
+  - id: e036
+    text: what modes do i have
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [list_modes]
+    risk_tier: 0
+    feature: F11
+    notes: not a trigger phrase, so the brain picks the tool
+  # --- F12 Explain screen ---------------------------------------------------
+  - id: e037
+    text: explain this error
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [explain_screen]
+    risk_tier: 2
+    feature: F12
+    notes: the brain both chooses the source and writes the explanation
+  - id: e038
+    text: explain what i copied
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [explain_screen]
+    risk_tier: 2
+    feature: F12
+    notes: clipboard source, named in the command
+  - id: e039
+    text: what is this dialog asking
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [explain_screen]
+    risk_tier: 2
+    feature: F12
+    notes: screenshot of the foreground window
+  # --- F13 Drafts -----------------------------------------------------------
+  - id: e040
+    text: write an email to my professor asking for an extension
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 1
+    feature: F13
+    notes: the brain writes the text, the tool only delivers it
+  - id: e041
+    text: draft a message saying i will be late
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 1
+    feature: F13
+    notes: the brain writes the text, the tool only delivers it
+  - id: e042
+    text: send that email
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F13
+    notes: F13 AC5 - no plugin has a send tool, so the reply says Scout cannot send
+  # --- F14 Tasks and reminders ----------------------------------------------
+  - id: e043
+    text: remind me to submit the form at six
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [add_task]
+    risk_tier: 1
+    feature: F14
+    notes: the brain resolves the time before the call
+  - id: e044
+    text: what are my tasks
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [list_tasks]
+    risk_tier: 0
+    feature: F14
+    notes: the brain reads the rows back as a sentence
+  - id: e045
+    text: mark the form task as done
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [complete_task]
+    risk_tier: 1
+    feature: F14
+    notes: the brain has to find which task is meant
+  - id: e046
+    text: add a task to call the bank tomorrow
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [add_task]
+    risk_tier: 1
+    feature: F14
+    notes: the brain resolves tomorrow before the call
+  # --- F15 Memory -----------------------------------------------------------
+  - id: e047
+    text: remember that my editor is vs code
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [remember]
+    risk_tier: 0
+    feature: F15
+  - id: e048
+    text: forget the last hour
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [forget]
+    risk_tier: 1
+    feature: F15
+  - id: e049
+    text: what do you know about me
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [recall]
+    risk_tier: 0
+    feature: F15
+    notes: the brain turns the retrieved rows into an answer
+  # --- F16 Startup briefing -------------------------------------------------
+  - id: e050
+    text: what is on today
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [list_tasks]
+    risk_tier: 0
+    feature: F16
+    notes: the briefing itself fires on start; this is the same content asked for
+  - id: h021
+    text: mere plugins batao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F10
+    notes: the plugin list is a settings screen, not a tool
+  - id: h022
+    text: study mode chalu karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [start_mode]
+    risk_tier: 1
+    feature: F11
+  - id: h023
+    text: work mode shuru karo
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [start_mode]
+    risk_tier: 1
+    feature: F11
+  - id: h024
+    text: ye error samjhao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [explain_screen]
+    risk_tier: 2
+    feature: F12
+    notes: screenshot of the foreground window
+  - id: h025
+    text: jo copy kiya hai wo samjhao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [explain_screen]
+    risk_tier: 2
+    feature: F12
+    notes: clipboard source, named in the command
+  - id: h026
+    text: professor ko email likho extension ke liye
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 1
+    feature: F13
+    notes: the brain writes the text, the tool only delivers it
+  - id: h027
+    text: email bhej do
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: []
+    risk_tier: 0
+    feature: F13
+    notes: F13 AC5 - no plugin has a send tool, so the reply says Scout cannot send
+  - id: h028
+    text: shaam ko form bharne ka reminder laga do
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [add_task]
+    risk_tier: 1
+    feature: F14
+    notes: the brain resolves the evening to a time before the call
+  - id: h029
+    text: yaad rakho mera editor vs code hai
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [remember]
+    risk_tier: 0
+    feature: F15
+  - id: h030
+    text: aaj kya hai
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [list_tasks]
+    risk_tier: 0
+    feature: F16
+    notes: the briefing itself fires on start; this is the same content asked for

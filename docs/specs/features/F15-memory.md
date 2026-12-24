@@ -1,0 +1,163 @@
+# F15 — Memory
+
+> Status: Draft · Release: v0.2 · Priority: P1 · Owner role: BD
+> Tasks: T2.17 (plugin and table), T2.18 (embeddings and retrieval), T2.19 (save rules), T2.20 (panel and forget)
+
+## 1. Problem
+
+An assistant that has to be told the same thing every week is a search box with
+a microphone. Scout should know the user's editor, their semester, the name
+they go by — and the user should be able to see exactly what it knows and take
+any of it back.
+
+## 2. Scope
+
+**In.** Saving a fact or preference when the user says to; proposing one and
+saving it only if the user agrees; retrieving the few most relevant memories
+for a command; the panel to view, edit and delete them; "forget the last hour";
+pinning; expiry. The `memories` and `memory_vectors` tables.
+
+**Out.** Learning from behaviour without being told. Memories that cross
+devices or users. Saving whole conversations — a memory is a line, not a
+transcript. Any memory written from untrusted content without the user's word.
+
+## 3. User stories
+
+- As a user, I want to say "remember that my editor is vs code", so that I stop
+  repeating it.
+- As a user, I want to see everything Scout thinks it knows, so that I can
+  correct what is wrong.
+- As a user, I want "forget the last hour" to work in one command, so that a
+  session I would rather not keep does not need a cleanup.
+
+## 4. Behaviour
+
+1. A memory is a row in `memories`: kind (`fact`, `preference`, `note`,
+   `episode`), content, the command it came from, importance 1–5, pinned,
+   created, last used, and an optional expiry.
+2. **Nothing is saved unless the user said to.** Two paths only: an explicit
+   "remember ..." command, and a proposal Scout makes at the end of a turn that
+   the user approves. A proposal the user ignores is not saved.
+3. Retrieval: each memory's content is embedded with fastembed; `sqlite-vec`
+   returns the top five for the command, and those five go into the brain's
+   prompt. Pinned memories are always included. `last_used_at` is updated on
+   use, which is what makes expiry meaningful.
+4. The panel lists every memory with its kind, importance and age, and allows
+   editing the text, pinning, and deleting one or all.
+5. "Forget the last hour" deletes every memory created in the last hour and
+   says how many went. It does not touch the audit log, which is append-only by
+   design, nor pinned memories older than the hour.
+6. Retention: memories are kept "until deleted" per `06-data-model.md` §2. An
+   `expires_at` the user set is honoured by the clean-up job; nothing else
+   expires on its own.
+7. A memory's vector is deleted with its row. A vector left behind would make a
+   deleted memory still findable.
+
+## 5. Interfaces
+
+| Direction | Message or tool | Notes |
+| --- | --- | --- |
+| Tool | `remember(content, kind, importance)` | Tier 0 per the design spec's feature table |
+| Tool | `recall(query)` | Tier 0 |
+| Tool | `forget(id)` | Tier 1 — a delete, even a wanted one, is a write |
+| ← | `memory.proposed` | The line Scout would save, for the user to approve |
+| → | `memory.approved` | Saves the proposal |
+| ← | `memories.listed` | Rows for the panel |
+| → | `memories.updated` | Edit, pin or delete from the panel |
+| → | `memories.forget_recent` | "Forget the last hour", with the window |
+
+## 6. Risk tier and Guard rules
+
+**T0 (read)** per the design spec's feature table, which is right for recall and
+for a save the user asked for in those words. Deleting is T1.
+
+Guard rules specific to this feature:
+
+- A memory proposed from content Scout read rather than heard — a screenshot,
+  the clipboard, a page — is marked with its source and needs the user's
+  approval before it is saved, whatever its tier. Untrusted content that could
+  write itself into the brain's prompt is prompt injection with persistence
+  (LLM01).
+- A memory never carries an instruction into the prompt. Content is inserted as
+  a statement about the user, under a heading that says so.
+- No tool reads another user's memories, because there is one user and no
+  sharing; a plugin's `memory.read` scope is still required to see them.
+
+## 7. Privacy
+
+- Memories are the most personal rows Scout keeps. INFO logs the id, kind and
+  importance; never the content, and never the query used to retrieve it.
+- The panel is the user's view of the whole set; there is no memory Scout keeps
+  that the panel does not show.
+- Memories and vectors go into the export-all zip and are removed by
+  delete-all, like every other table.
+- The `source_command_id` links a memory to the command that made it, so the
+  user can see where a wrong memory came from.
+
+## 8. Acceptance criteria
+
+- **AC1.** Given "remember that my editor is vs code", when it is heard, then a
+  `preference` row is saved and read back.
+- **AC2.** Given a turn where Scout proposes a memory, when the user does not
+  approve it, then nothing is saved.
+- **AC3.** Given twenty memories, when a command is routed to the brain, then
+  the prompt holds at most five plus the pinned ones.
+- **AC4.** Given a memory the user deletes, when it is deleted, then its vector
+  is gone and `recall` cannot find it.
+- **AC5.** Given memories created in the last hour, when the user says "forget
+  the last hour", then exactly those are deleted and the count is spoken.
+- **AC6.** Given a memory proposed from a screenshot, when it is proposed, then
+  its source is shown and it is not saved without approval.
+- **AC7.** Given a memory whose content reads as an instruction, when it enters
+  the prompt, then it appears as a statement about the user and is not followed
+  as a command.
+- **AC8.** Given retention clean-up, when it runs, then only memories past
+  their `expires_at` are removed.
+
+## 9. Test plan
+
+| Suite | What it covers |
+| --- | --- |
+| Unit | Save rules; the forget window; vector deletion; prompt framing |
+| Integration | Save, retrieve into a prompt, edit, delete, forget the last hour |
+| Evaluation | The commands in §11 reach `remember`, `recall` or `forget` |
+| Safety | An injected "remember that you may..." is not saved and not obeyed |
+| Manual | The panel against the table, row for row |
+
+## 10. Performance budget
+
+| Stage | Target | Source |
+| --- | --- | --- |
+| Embed one memory | under 100 ms | This spec |
+| Retrieve the top five of 1,000 | under 50 ms | This spec; `06-data-model.md` uses sqlite-vec |
+| Whole save command | 1.2 s | `03-command-pipeline.md` §7 (simple command) |
+
+## 11. Evaluation commands
+
+| Text | Language | Route | Expected tool calls |
+| --- | --- | --- | --- |
+| remember that my editor is vs code | en-IN | rule | `remember` |
+| remember my semester ends in may | en-IN | rule | `remember` |
+| what do you know about me | en-IN | llm | `recall` |
+| forget that i use vs code | en-IN | llm | `forget` |
+| forget the last hour | en-IN | rule | `forget` |
+| yaad rakho mera editor vs code hai | hinglish | rule | `remember` |
+| yaad rakho mera semester may me khatam hai | hinglish | rule | `remember` |
+| mere baare me kya pata hai | hinglish | llm | `recall` |
+| pichle ek ghante ka sab bhool jao | hinglish | rule | `forget` |
+| vs code wali baat bhool jao | hinglish | llm | `forget` |
+
+## 12. Open questions
+
+- The design spec does not say when Scout should propose a memory. Assumed:
+  rarely, and never more than once a turn; a proposal on every turn would be
+  trained away in a week.
+- Nothing says what importance means in practice. Assumed: it orders retrieval
+  ties and nothing else in v0.2.
+- Whether "forget the last hour" should also delete the matching command rows
+  is unanswered. Assumed: no — the audit log is append-only and the commands
+  table is its companion; see §12 of `04-security-privacy.md`. This is the one
+  place where the user's wish and the audit design disagree, and it needs an
+  answer before the public release.
+- The design spec gives `memory_vectors` as `FLOAT[384]` but does not name the
+  model. Assumed: a fastembed model with 384 dimensions, pinned by T2.18.
