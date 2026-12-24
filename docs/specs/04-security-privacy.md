@@ -135,7 +135,7 @@ without confirmation** (`07-quality.md`).
 ## Open questions
 
 - Masking of phone numbers, emails, Aadhaar and PAN is "optional". Default on or off? The spec does not say.
-- "Sensitive fields masked" in `actions.args_json` — the spec does not define how a field is marked sensitive (manifest flag? SDK type? name pattern?).
+- ~~"Sensitive fields masked" in `actions.args_json` — the spec does not define how a field is marked sensitive (manifest flag? SDK type? name pattern?).~~ **Answered in T1.29 by ADR 0009:** a `sensitive = true` flag on the parameter in the plugin manifest, defaulting to false, written as `***`. Not a name pattern, which is silently wrong when it misses; not an SDK type, because whoever reviews what a plugin may do reads the manifest.
 - The audit hash chain has no stated verification step: when is the chain checked, and what happens if it breaks?
 - Daily token budget, rate limits and request size limits are named but no values are given. `providers.daily_token_budget` exists but has no default.
 - A voice "yes" satisfies T2, but the spec also says T2+ actions need an on-screen click when someone else may be in the room. Which wins by default?

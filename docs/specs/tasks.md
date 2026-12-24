@@ -75,7 +75,7 @@ means infrastructure with no feature ID of its own.
 | T1.26 | Orb overlay with all seven states | F9 | IP | Done |
 | T1.27 | Tray icon and menu | F9 | IP | Done |
 | T1.28 | Shell launches the core as a sidecar and restarts it on crash | F9 | IP | Done |
-| T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Not started |
+| T1.29 | Record `sessions`, `messages`, `commands` and `actions` rows for every request | INF | BD | Done |
 | T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
 | T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Not started |
 | T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Done |

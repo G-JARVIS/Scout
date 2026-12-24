@@ -17,4 +17,7 @@ undoable = false
 phrases = []
 
 [tools.params]
-text = { type = "string", maxLength = 2000 }
+# Marked sensitive: dictation types whatever was said, and what was said may be
+# a password, a one-time code or a medical detail. The argument is masked in
+# the audit log and in the confirmation preview (ADR 0009).
+text = { type = "string", maxLength = 2000, sensitive = true }

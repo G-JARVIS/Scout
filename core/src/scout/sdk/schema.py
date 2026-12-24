@@ -93,6 +93,14 @@ class Parameter:
     minimum: int | float | None = None
     maximum: int | float | None = None
     choices: tuple[str, ...] = ()
+    sensitive: bool = False
+    """Whether the value is masked wherever it is written down.
+
+    `04-security-privacy.md` §9 left open how a field is marked sensitive, and
+    this is the answer (ADR 0009): a flag in the manifest. Not a name pattern,
+    because a pattern that matches `password` misses `pw`, and not an SDK type,
+    because the person reviewing what a plugin may do reads the manifest.
+    """
 
     @classmethod
     def declared(cls, name: str, declaration: object) -> Parameter:
@@ -125,6 +133,7 @@ class Parameter:
             minimum=declaration.get("minimum"),
             maximum=declaration.get("maximum"),
             choices=tuple(str(choice) for choice in choices),
+            sensitive=bool(declaration.get("sensitive", False)),
         )
 
 
