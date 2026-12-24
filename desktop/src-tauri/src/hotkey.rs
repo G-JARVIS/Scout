@@ -24,6 +24,17 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 /// Windows today, where it is Ctrl.
 pub const DEFAULT_HOTKEY: &str = "CmdOrCtrl+Alt+Space";
 
+/// `Ctrl+Space`, which opens the command box (F3 §4.1).
+///
+/// A separate key from the push-to-talk one, and deliberately not a modifier
+/// away from it: the two do different things, and a user who means to type
+/// should not start a recording by missing Alt.
+pub const COMMAND_BOX_HOTKEY: &str = "CmdOrCtrl+Space";
+
+/// Sent when the command box key is pressed. No payload: the box has no
+/// options, and the shell decides what to do with an open capture (F3 §12).
+pub const EVENT_COMMAND_BOX: &str = "scout://command-box";
+
 /// Sent when the key goes down. Payload: [`CaptureStart`].
 pub const EVENT_CAPTURE_START: &str = "scout://capture-start";
 /// Sent when the key comes up. Payload: [`CaptureStop`].
@@ -136,6 +147,33 @@ pub fn register<R: Runtime>(app: &AppHandle<R>, combination: &str) -> Result<(),
     Ok(())
 }
 
+/// Register the command box hotkey (T1.9).
+///
+/// Only the press matters. Push-to-talk tracks the release because the key is
+/// held for the length of the recording; the box opens and stays open until
+/// Escape, so a release handler would have nothing to do.
+///
+/// # Errors
+///
+/// Returns an error when the combination cannot be parsed or Windows refuses
+/// it, which usually means another application already holds it. `Ctrl+Space`
+/// is held by some IMEs, so this failing is expected on those machines and the
+/// caller must keep running without it.
+pub fn register_command_box<R: Runtime>(
+    app: &AppHandle<R>,
+    combination: &str,
+) -> Result<(), String> {
+    let shortcut = parse(combination)?;
+
+    app.global_shortcut()
+        .on_shortcut(shortcut, move |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                let _ = app.emit(EVENT_COMMAND_BOX, ());
+            }
+        })
+        .map_err(|error| format!("Windows refused the hotkey {combination}: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +181,18 @@ mod tests {
     #[test]
     fn the_default_hotkey_parses() {
         assert!(parse(DEFAULT_HOTKEY).is_ok());
+    }
+
+    #[test]
+    fn the_command_box_hotkey_parses() {
+        assert!(parse(COMMAND_BOX_HOTKEY).is_ok());
+    }
+
+    #[test]
+    fn the_two_hotkeys_are_not_the_same_key() {
+        // A box that opened on the push-to-talk key would take the recording's
+        // place, and the user would find out by losing a command.
+        assert_ne!(DEFAULT_HOTKEY, COMMAND_BOX_HOTKEY);
     }
 
     #[test]

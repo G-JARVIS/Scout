@@ -15,6 +15,24 @@ import { SupervisorLink } from "./link";
 /** The shell's own version, reported in the handshake. */
 const CLIENT_VERSION = "0.1.0";
 
+/**
+ * Subscribe to the Ctrl+Space event (T1.9).
+ *
+ * Exported separately from `startShell` because the command box is not part of
+ * the connection: the key works whether or not the core is up, and the box
+ * itself refuses to submit when it is down.
+ */
+export function onCommandBox(open: () => void): () => void {
+  const pending = listen("scout://command-box", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
   const link = new SupervisorLink();

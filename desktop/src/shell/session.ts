@@ -22,6 +22,18 @@ export interface SessionState {
   muted: boolean;
   /** The last partial transcript, for the caption under the orb. */
   partial: string;
+  /** True while the Ctrl+Space command box is open (F3, T1.9). */
+  boxOpen: boolean;
+  /**
+   * The last reply, shown in the box while it is open (F3 §4.4).
+   *
+   * Kept whether or not the box is open: a reply that arrives after the user
+   * pressed Escape is not shown, but reopening the box should not make Scout
+   * look like it never answered.
+   */
+  reply: string;
+  /** The session a typed command continues, or null to start a new one. */
+  sessionId: string | null;
 }
 
 export const INITIAL: SessionState = {
@@ -30,13 +42,19 @@ export const INITIAL: SessionState = {
   confirmation: null,
   muted: false,
   partial: "",
+  boxOpen: false,
+  reply: "",
+  sessionId: null,
 };
 
 export type Action =
   | { kind: "connected"; muted: boolean }
   | { kind: "disconnected" }
   | { kind: "frame"; frame: UnknownFrame }
-  | { kind: "answered" };
+  | { kind: "answered" }
+  | { kind: "box.open" }
+  | { kind: "box.close" }
+  | { kind: "box.submitted" };
 
 /**
  * The next state after something happens.
@@ -59,6 +77,17 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "answered":
       return { ...state, confirmation: null };
 
+    case "box.open":
+      // The previous reply goes when the box is reopened: a stale answer under
+      // a fresh prompt reads as a reply to what is about to be typed.
+      return { ...state, boxOpen: true, reply: "" };
+
+    case "box.close":
+      return { ...state, boxOpen: false };
+
+    case "box.submitted":
+      return { ...state, reply: "" };
+
     case "frame":
       return fromFrame(state, action.frame);
   }
@@ -72,6 +101,9 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         ...state,
         view: payload.state,
         level: payload.level ?? 0,
+        // The core names the session; the shell repeats it back so a typed
+        // follow-up continues the same conversation (F3 §4.2).
+        sessionId: payload.session_id,
         // A state change away from confirming means the core stopped waiting.
         confirmation: payload.state === "confirming" ? state.confirmation : null,
       };
@@ -89,6 +121,21 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
 
     case "transcript.final":
       return { ...state, partial: "" };
+
+    case "reply.text": {
+      const text = frame.payload["text"];
+      return { ...state, reply: typeof text === "string" ? text : state.reply };
+    }
+
+    case "clarification.requested": {
+      // F3 §5: a clarification is answered from the box when it is open, so
+      // the question has to be visible there. The box opens for it if it is
+      // closed -- a question nobody can see is a turn that cannot finish.
+      const question = frame.payload["question"];
+      return typeof question === "string"
+        ? { ...state, reply: question, boxOpen: true }
+        : state;
+    }
 
     case "settings.changed": {
       // The protocol has no core-to-shell message for the microphone state:
@@ -114,6 +161,18 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
 }
 
 /** Whether an answer of this kind may be sent for the open confirmation. */
+/**
+ * Whether a typed command may be sent right now.
+ *
+ * Not while a confirmation is up: F3 §6 is explicit that typing is not a
+ * confirmation, and a command typed into the box while the Guard is waiting
+ * would be a second request, not an answer to the first. The box stays open so
+ * the user can see what is being asked.
+ */
+export function maySubmit(state: SessionState): boolean {
+  return state.view !== "disconnected" && state.confirmation === null;
+}
+
 export function mayAnswer(state: SessionState, kind: ConfirmationKind): boolean {
   // The second half of "the buttons are exactly `accepts`" (F9 §6): the panel
   // offers what `accepts` names, and nothing else may be sent even if some

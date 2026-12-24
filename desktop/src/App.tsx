@@ -11,18 +11,26 @@
  */
 import { useCallback, useEffect, useReducer, type JSX } from "react";
 
+import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
 import type { CoreLink } from "./shell/link";
-import { INITIAL, mayAnswer, reduce } from "./shell/session";
+import { INITIAL, mayAnswer, maySubmit, reduce } from "./shell/session";
 
 export interface AppProps {
   /** How to reach the core. Without one the orb shows that nothing is running. */
   link?: CoreLink;
+  /**
+   * Subscribes to the Ctrl+Space event and returns the unsubscribe (T1.9).
+   *
+   * Injected rather than imported so this file stays free of Tauri: the shell
+   * entry point supplies it, and a test supplies a function it can call.
+   */
+  onCommandBox?: (open: () => void) => () => void;
 }
 
-export default function App({ link }: AppProps): JSX.Element {
+export default function App({ link, onCommandBox }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
   useEffect(() => {
@@ -42,6 +50,26 @@ export default function App({ link }: AppProps): JSX.Element {
       stopStatus();
     };
   }, [link]);
+
+  useEffect(() => {
+    if (onCommandBox === undefined) return;
+    return onCommandBox(() => {
+      dispatch({ kind: "box.open" });
+    });
+  }, [onCommandBox]);
+
+  const submit = useCallback(
+    (text: string, sessionId: string | null) => {
+      // F3 §6, and the reason this check is here rather than in the box:
+      // typing is not a confirmation. A command typed while the Guard is
+      // waiting is a second request, not an answer to the first.
+      if (!maySubmit(state)) return;
+
+      link?.send("command.submit", { text, session_id: sessionId });
+      dispatch({ kind: "box.submitted" });
+    },
+    [link, state],
+  );
 
   const answer = useCallback(
     (granted: boolean, kind: ConfirmationKind, typedText?: string) => {
@@ -68,6 +96,16 @@ export default function App({ link }: AppProps): JSX.Element {
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
         <ConfirmationPanel request={state.confirmation} onAnswer={answer} />
+      )}
+      {!state.boxOpen ? null : (
+        <CommandBox
+          message={state.reply}
+          sessionId={state.sessionId}
+          onSubmit={submit}
+          onClose={() => {
+            dispatch({ kind: "box.close" });
+          }}
+        />
       )}
     </main>
   );

@@ -32,6 +32,14 @@ pub fn run() {
                 eprintln!("scout: push-to-talk hotkey unavailable: {error}");
             }
 
+            // Ctrl+Space is held by some IMEs. Losing it costs the typed route
+            // and nothing else, so it is reported the same way.
+            if let Err(error) =
+                hotkey::register_command_box(app.handle(), hotkey::COMMAND_BOX_HOTKEY)
+            {
+                eprintln!("scout: command box hotkey unavailable: {error}");
+            }
+
             tray::install(app.handle())?;
 
             Ok(())
