@@ -223,18 +223,27 @@ HARNESS: dict[str, Callable[[], Awaitable[None]]] = {
 }
 
 
-def _add_model_stages() -> dict[Stage, str]:
-    """Add the stages whose models are present. Returns what is still missing."""
+def model_stages() -> tuple[dict[str, Callable[[], Awaitable[None]]], dict[Stage, str]]:
+    """Which model stages this machine can run, and why the others cannot.
+
+    Returns rather than mutating `HARNESS`: a function that edits a module
+    global cannot be called twice, and cannot be called by a test at all
+    without changing what every later test measures. `main` applies the result.
+    """
+    available: dict[str, Callable[[], Awaitable[None]]] = {}
     missing: dict[Stage, str] = {}
+
     if model_path().is_dir() and _clip_path().is_file():
-        HARNESS[Stage.TRANSCRIBE.value] = _transcribe
+        available[Stage.TRANSCRIBE.value] = _transcribe
     else:
         missing[Stage.TRANSCRIBE] = MODEL_STAGES[Stage.TRANSCRIBE]
+
     if default_voice_path().is_file():
-        HARNESS[Stage.FIRST_AUDIO.value] = _first_audio
+        available[Stage.FIRST_AUDIO.value] = _first_audio
     else:
         missing[Stage.FIRST_AUDIO] = MODEL_STAGES[Stage.FIRST_AUDIO]
-    return missing
+
+    return available, missing
 
 
 async def run(iterations: int) -> dict[str, list[float]]:
@@ -359,9 +368,10 @@ def main(argv: list[str] | None = None) -> int:
     # also be work the stages are timed on.
     configure_logging(logging.WARNING, force=True)
 
-    # Which model stages can run is decided before anything is measured, so
-    # the report lists what was skipped rather than quietly omitting it.
-    missing = _add_model_stages()
+    # Decided before anything is measured, so the report lists what was
+    # skipped rather than quietly omitting it.
+    available, missing = model_stages()
+    HARNESS.update(available)
 
     report = build_report(
         summarise(asyncio.run(run(arguments.iterations))), arguments.iterations, missing

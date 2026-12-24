@@ -15,6 +15,7 @@ from bench_latency import (
     HARNESS,
     PENDING_STAGES,
     build_report,
+    model_stages,
     over_budget,
     run,
     summarise,
@@ -150,10 +151,22 @@ def test_the_harness_measures_every_stage_it_declares() -> None:
     assert over_budget(report) == {}
 
 
-def test_the_harness_names_the_task_behind_every_pending_stage() -> None:
-    """A report says what it does not cover, rather than covering less quietly."""
-    assert set(PENDING_STAGES) == set(Stage)
-    assert all(task.startswith("T") for task in PENDING_STAGES.values())
+def test_the_harness_explains_every_stage_it_does_not_measure() -> None:
+    """A report says what it does not cover, rather than covering less quietly.
+
+    Phase 0 asserted that every stage was pending and that each named the task
+    that would fill it in. Both changed with T1.31: the router and
+    transcription are measured now, and what a reader needs about the rest is
+    the reason it is absent -- a task number says when it might be measured,
+    not whether this report can be trusted for that stage.
+    """
+    available, missing = model_stages()
+    accounted = (
+        set(HARNESS) | set(available) | {stage.value for stage in {**PENDING_STAGES, **missing}}
+    )
+
+    assert accounted >= {stage.value for stage in Stage}
+    assert all(len(reason) > 20 for reason in PENDING_STAGES.values())
 
 
 def test_a_report_is_written_where_releases_can_be_compared(tmp_path: Path) -> None:

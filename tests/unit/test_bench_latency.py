@@ -23,10 +23,12 @@ import bench_latency
 def test_every_budget_stage_is_either_measured_or_explained() -> None:
     """The guarantee the whole file rests on: a report covers the budget table,
     and anything it cannot measure says why."""
-    missing = bench_latency._add_model_stages()
-    accounted = set(bench_latency.HARNESS) | {
-        stage.value for stage in {**bench_latency.PENDING_STAGES, **missing}
-    }
+    available, missing = bench_latency.model_stages()
+    accounted = (
+        set(bench_latency.HARNESS)
+        | set(available)
+        | {stage.value for stage in {**bench_latency.PENDING_STAGES, **missing}}
+    )
 
     for stage in BUDGETS:
         assert stage.value in accounted, f"{stage.value} is in the budget table but not the report"
