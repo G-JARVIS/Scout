@@ -21,9 +21,23 @@ bug, and `Result` refuses to be built that way.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Self
+from typing import Any, Final, Self
 
-__all__ = ["Result", "ResultError"]
+__all__ = ["CONTENT", "CONTENT_LABEL", "CONTENT_SOURCE", "SHOT", "Result", "ResultError"]
+
+CONTENT: Final = "content"
+"""`data` key holding content read off the machine. See `Result.gathered`."""
+
+CONTENT_SOURCE: Final = "content_source"
+CONTENT_LABEL: Final = "content_label"
+
+SHOT: Final = "shot"
+"""`data` key holding the path of a screenshot in the cache folder.
+
+The core deletes every file named this way when the request ends
+(`F12-explain-screen.md` §4.4), which is why the key is spelled once here
+rather than in each plugin that takes a picture.
+"""
 
 
 class ResultError(ValueError):
@@ -52,6 +66,37 @@ class Result:
     data: dict[str, Any] = field(default_factory=dict)
     undo: dict[str, Any] | None = None
     code: str = ""
+
+    @classmethod
+    def gathered(cls, message: str, *, text: str, source: str, label: str) -> Self:
+        """A result that carries content read off this machine (T2.4).
+
+        The distinction this constructor exists to make: `message` is what the
+        user hears and what the model is told -- "I read 420 characters from
+        the clipboard" -- while `text` is the content itself, which does **not**
+        enter the conversation here. The core asks the user before any of it
+        leaves the device (`F12-explain-screen.md` §4.2), and only then is it
+        put in the prompt, labelled with where it came from.
+
+        A tool that returned the content in `message` would have sent it on the
+        next provider call, before anybody was asked. That is the mistake this
+        makes hard to write.
+
+        Args:
+            message: One line for the user and the model. Must not contain the
+                content.
+            text: What was read.
+            source: `clipboard`, `screen`, `web` or `file` -- a
+                `scout.guard.Source` value, as a string so that the SDK does
+                not depend on the Guard.
+            label: How the preview names it: "the clipboard", "the active
+                window".
+        """
+        return cls(
+            succeeded=True,
+            message=message,
+            data={CONTENT: text, CONTENT_SOURCE: source, CONTENT_LABEL: label},
+        )
 
     def __post_init__(self) -> None:
         if not self.message.strip():

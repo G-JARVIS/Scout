@@ -176,6 +176,13 @@ class Settings(BaseModel):
     # lapses; the design spec does not fix it, so this is a guess marked as one.
     confirm_timeout_s: Annotated[float, Field(gt=0, le=120)] = 15.0
 
+    # Privacy. The design spec calls masking "optional", which leaves the
+    # default open; on is the only defensible one, because the cost of masking
+    # a number that did not need it is a preview that reads oddly, and the cost
+    # of not masking one that did is a phone number in somebody's model
+    # provider's logs (`F12-explain-screen.md` §4.6).
+    mask_sensitive: bool = True
+
     @field_validator("wake_word")
     @classmethod
     def _canonical_wake_word(cls, value: str) -> str:

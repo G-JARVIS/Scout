@@ -114,8 +114,9 @@ def test_the_shipped_phrases_build_router_rules() -> None:
     rules = host.rules
 
     assert len(rules) > 20
-    assert {rule.plugin for rule in rules} == {"apps", "web", "system", "modes"}, (
-        "dictation declares no phrases: F5 §4.1 says dictation is chosen explicitly"
+    assert {rule.plugin for rule in rules} == {"apps", "web", "system", "modes", "screen"}, (
+        "dictation, clipboard and capture_screen declare no phrases: dictation is chosen "
+        "explicitly (F5 §4.1), and explaining something needs the model (F12 §4.1)"
     )
 
 

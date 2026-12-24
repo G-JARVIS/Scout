@@ -20,6 +20,7 @@ few lines that call them.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, NoReturn, Protocol, runtime_checkable
 
 __all__ = [
@@ -28,6 +29,8 @@ __all__ = [
     "Context",
     "Modes",
     "PermissionDeniedError",
+    "Screen",
+    "Shot",
     "context_for",
 ]
 
@@ -72,6 +75,7 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     "system.power": ("power",),
     "clipboard.read": ("clipboard",),
     "clipboard.write": ("clipboard",),
+    "screen.capture": ("screen",),
     "keyboard.type": ("keyboard",),
     "modes": ("modes",),
 }
@@ -131,6 +135,31 @@ class Clipboard(Protocol):
 
 
 @runtime_checkable
+class Shot(Protocol):
+    """A screenshot on disk. `scout.capabilities.screen.Shot` is the real one."""
+
+    @property
+    def path(self) -> Path: ...
+    @property
+    def width(self) -> int: ...
+    @property
+    def height(self) -> int: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def scope(self) -> str: ...
+
+
+@runtime_checkable
+class Screen(Protocol):
+    """The active window's title and a picture of it (F12)."""
+
+    async def title(self) -> str: ...
+    async def capture(self, scope: str = "window") -> Shot: ...
+    async def discard(self, shot: Shot) -> None: ...
+
+
+@runtime_checkable
 class Modes(Protocol):
     """Workspace modes (F11). `start` returns a line for the user to hear."""
 
@@ -157,6 +186,7 @@ class Capabilities:
     power: Power | None = None
     keyboard: Keyboard | None = None
     clipboard: Clipboard | None = None
+    screen: Screen | None = None
     modes: Modes | None = None
 
 
@@ -186,6 +216,7 @@ class Context:
     power: Power
     keyboard: Keyboard
     clipboard: Clipboard
+    screen: Screen
     modes: Modes
 
     def __init__(

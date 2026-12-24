@@ -34,7 +34,9 @@ from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
+from scout.capabilities.clipboard import WindowsClipboard
 from scout.capabilities.keyboard import WindowsKeyboard
+from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
 from scout.capabilities.web import WindowsBrowser
 from scout.config import Settings, app_paths, load_settings
@@ -182,7 +184,7 @@ class _Session:
         paths = app_paths()
 
         guard = Guard()
-        host = PluginHost(guard, _capabilities())
+        host = PluginHost(guard, _capabilities(paths.cache_dir))
         for folder in (paths.plugins_dir, Path(__file__).resolve().parents[3] / "plugins"):
             if folder.is_dir():
                 host.load_all(folder)
@@ -207,6 +209,7 @@ class _Session:
             provider=None,
             typist=None,
             session_id=start_session(connection, channel="voice"),
+            mask_sensitive=settings.mask_sensitive,
         )
         log.info(
             "core.built",
@@ -276,8 +279,13 @@ class _Session:
             await self.server.send(frame)
 
 
-def _capabilities() -> Capabilities:
-    """What this machine can do. Windows only, which is all v0.1 ships."""
+def _capabilities(cache_dir: Path) -> Capabilities:
+    """What this machine can do. Windows only, which is all v0.1 ships.
+
+    `cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
+    the cache holds "screenshots awaiting a request" and is emptied on start,
+    so the capability is told the folder rather than choosing one.
+    """
     return Capabilities(
         apps=WindowsApps(),
         browser=WindowsBrowser(),
@@ -286,6 +294,8 @@ def _capabilities() -> Capabilities:
         display=WindowsDisplay(),
         power=WindowsPower(),
         keyboard=WindowsKeyboard(),
+        clipboard=WindowsClipboard(),
+        screen=WindowsScreen(cache_dir),
     )
 
 

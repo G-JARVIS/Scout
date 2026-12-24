@@ -1,0 +1,34 @@
+id = "screen"
+name = "Screen"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Take a picture of the active window when asked"
+permissions = ["screen.capture"]
+
+# No phrases, for the reason the clipboard plugin's manifest gives.
+
+[[tools]]
+name = "capture_screen"
+description = """Take a picture of the active window, or of the whole screen. \
+Only when the user asks for a screenshot or says the thing they want explained \
+is on screen rather than on the clipboard. The picture stays on this machine: \
+you are told its size and the window's title, never its contents."""
+risk_tier = 2
+undoable = false
+phrases = []
+
+[tools.params]
+scope = { type = "string", enum = ["window", "screen"], optional = true }
+
+[[tools]]
+name = "active_window"
+description = "Say which window is in front. Use it to tell what the user is looking at"
+risk_tier = 0
+undoable = false
+phrases = [
+    "what window is this",
+    "which window am i on",
+    "ye kaunsi window hai",
+]
+
+[tools.params]

@@ -30,26 +30,31 @@ microphone, one Guard and one audit chain is not a feature anybody asked for.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
 from scout.brain import AgentLoop, Ending, PromptInputs, Provider, Turn, build, tools_for
+from scout.brain.loop import Disclosure
 from scout.brain.messages import ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
-from scout.guard import MODES_PLUGIN, Confirmation, Guard, Outcome, Provenance, Verdict
+from scout.guard import MODES_PLUGIN, Confirmation, Guard, Outcome, Provenance, Tier, Verdict
 from scout.ipc import messages as m
 from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
 from scout.log import get_logger
 from scout.modes import START_TOOL
 from scout.plugins import PluginHost
+from scout.privacy import mask
 from scout.router import Decision, RuleRouter
 from scout.sdk import Result
+from scout.sdk.result import SHOT
 from scout.store import Connection
 from scout.store.records import (
     finish_command,
@@ -68,6 +73,24 @@ log = get_logger(__name__)
 #: The spec sets no figure. Sixty seconds is the agent loop's own wall clock
 #: (§4), and a confirmation that outlived the request that asked for it would
 #: let a user approve an action whose turn had already been recorded as over.
+DISCLOSURE_PLUGIN = "disclosure"
+"""What the audit row and the confirmation call the core's own ask.
+
+Not a plugin: no plugin can send anything anywhere, and the decision to put
+content in a prompt is the core's. It is spelled like one so that
+`actions.plugin_id` has something true in it -- `06-data-model.md` requires the
+column -- and so that a row recording what left the device is easy to find.
+"""
+
+PREVIEW_CHARACTERS = 2000
+"""How much of the content the preview shows.
+
+Long enough to recognise a page or a message, short enough to read before
+deciding. What is *sent* is not truncated: the preview says how many characters
+there are in total, and a user who wants to see all of it can read it where
+they copied it from.
+"""
+
 CONFIRMATION_SECONDS = 60.0
 
 #: What a turn is called in the `commands` row when nothing ran.
@@ -152,6 +175,7 @@ class Pipeline:
         typist: Typist | None = None,
         session_id: str | None = None,
         clock: Callable[[], float] = time.monotonic,
+        mask_sensitive: bool = True,
     ) -> None:
         self._send = send
         self._host = host
@@ -164,12 +188,14 @@ class Pipeline:
         self._typist = typist
         self._session_id = session_id
         self._clock = clock
+        self._mask = mask_sensitive
 
         self._running: asyncio.Task[Outcomes] | None = None
         self._capture: Capture | None = None
         self._cancellation: Cancellation | None = None
         self._pending: dict[UUID, Pending] = {}
         self._session_uuid: UUID | None = None
+        self._shots: set[Path] = set()
 
     # The three things the shell can start
 
@@ -397,6 +423,7 @@ class Pipeline:
             raise
         finally:
             self._host.observer = None
+            self._discard_shots()
             outcomes.total_ms = int(timeline.total_ms)
             self._close_command(outcomes)
             await self._finish(outcomes)
@@ -470,7 +497,9 @@ class Pipeline:
                 allowed_tools=tools,
             )
         )
-        brain = AgentLoop(self._provider, self._host, tools)
+        brain = AgentLoop(
+            self._provider, self._host, tools, disclose=partial(self._disclose, command_id)
+        )
         turn = Turn(request=text, conversation=conversation, provenance=Provenance())
 
         while True:
@@ -544,6 +573,66 @@ class Pipeline:
             log.info("confirmation.timeout", confirmation_id=str(confirmation_id))
             return None
 
+    async def _disclose(self, command_id: UUID, disclosure: Disclosure) -> str | None:
+        """Ask before content read off this machine is sent to the provider.
+
+        `F12-explain-screen.md` §4.2: "before anything leaves the device, show
+        a preview with what will be sent and to which provider". That is this
+        method, and three things about it are deliberate:
+
+        **A click or typed words, never a voice yes.** The Guard's T2 rule
+        allows a spoken yes, and this does not: the thing being confirmed is a
+        preview the user has to *read*, and "yes" to a sentence nobody looked
+        at is not consent to send it (F12 §4.3).
+
+        **Masking happens here, not in the plugin.** What goes in the prompt is
+        exactly the text the preview showed -- if they were masked in different
+        places they could differ, and the preview would be a different document
+        from the one that was sent.
+
+        **The audit row records the size and the destination, never the
+        content** (F12 §4.8). The preview and the row are built from the same
+        facts and are deliberately not the same dict.
+        """
+        masked = mask(disclosure.text) if self._mask else None
+        shared = masked.text if masked is not None else disclosure.text
+        where = self._provider.name if self._provider is not None else "nowhere"
+
+        verdict = Verdict(
+            outcome=Outcome.NEEDS_CONFIRMATION,
+            tier=Tier.SENSITIVE,
+            confirmation=Confirmation.CLICK_OR_TYPED,
+            reason=f"Send {len(shared)} characters from {disclosure.label} to {where}?",
+            plugin=DISCLOSURE_PLUGIN,
+            tool=str(disclosure.source),
+            untrusted_turn=True,
+        )
+        recorded = {
+            "to": where,
+            "source": str(disclosure.source),
+            "characters": len(shared),
+            "masked": "off" if masked is None else masked.summary,
+        }
+        shown = {**recorded, "preview": shared[:PREVIEW_CHARACTERS]}
+
+        answer = await self._ask(verdict, shown, command_id)
+        granted = answer is not None and answer.granted
+        self._record_call(
+            command_id,
+            verdict,
+            recorded,
+            Result.ok("sent") if granted else None,
+            str(answer.kind) if granted and answer is not None else "denied",
+        )
+        log.info(
+            "disclosure.answered",
+            source=str(disclosure.source),
+            granted=granted,
+            characters=len(shared),
+            masked=0 if masked is None else masked.found,
+        )
+        return shared if granted else None
+
     async def _say(self, text: str, command_id: UUID) -> None:
         """Speak a reply and send its text, whether or not it was spoken."""
         if not text:
@@ -572,6 +661,29 @@ class Pipeline:
             total_ms=int(timeline.total_ms),
             reply=why,
         )
+
+    def _keep_shot(self, result: Result | None) -> None:
+        """Remember a screenshot so the end of the request can delete it."""
+        if result is None:
+            return
+        path = result.data.get(SHOT)
+        if isinstance(path, str) and path:
+            self._shots.add(Path(path))
+
+    def _discard_shots(self) -> None:
+        """`F12-explain-screen.md` §4.4: deleted right after the request.
+
+        The tool does not delete its own shot, because the preview the user
+        looks at happens after the tool returns. The request ending is the
+        moment nothing needs it any more, and that moment is here -- including
+        when the turn failed or was cancelled.
+        """
+        for path in self._shots:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+        if self._shots:
+            log.info("screen.cache_cleared", files=len(self._shots))
+        self._shots.clear()
 
     async def _finish(self, outcomes: Outcomes) -> None:
         await self._send(
@@ -645,6 +757,7 @@ class Pipeline:
         the turn, so a call the *model* asked for is recorded exactly like one
         the router matched.
         """
+        self._keep_shot(result)
         if self._connection is None:
             return
         status = "refused" if result is None else ("ok" if result.succeeded else "failed")

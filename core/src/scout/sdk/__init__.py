@@ -34,6 +34,8 @@ from scout.sdk.context import (
     Modes,
     PermissionDeniedError,
     Power,
+    Screen,
+    Shot,
     context_for,
 )
 from scout.sdk.result import Result, ResultError
@@ -67,6 +69,8 @@ __all__ = [
     "Result",
     "ResultError",
     "SchemaError",
+    "Screen",
+    "Shot",
     "ToolSpec",
     "ToolSpecError",
     "ValidationError",
