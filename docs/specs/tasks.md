@@ -80,6 +80,7 @@ means infrastructure with no feature ID of its own.
 | T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Harness done; needs the reference laptop |
 | T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Done |
 | T1.33 | Train the custom "Hey Scout" model and pin it; until then the bundled phrase is openWakeWord's "Hey Jarvis" | F1 | VC | Not started |
+| T1.34 | Wire the pipeline: trigger or typed text through transcription, the routes, the Guard, the plugins and the reply to the recorded rows; end-to-end test; measure the simple command end to end | F1–F9 | IP | Done |
 
 ## Phase 2 — v0.2 Friends beta (M2, F10–F16)
 

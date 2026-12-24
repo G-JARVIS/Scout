@@ -9,11 +9,20 @@ the model is not there.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from scout.tts import MAX_SENTENCES, Playback, Speaker, SpeechError, Spoken, sentences_in
+from scout.tts import (
+    MAX_SENTENCES,
+    PiperTts,
+    Playback,
+    Speaker,
+    SpeechError,
+    Spoken,
+    sentences_in,
+)
 from scout.tts.playback import PlaybackError
 from scout.tts.reply import short_form
 
@@ -59,10 +68,6 @@ def test_a_missing_voice_model_is_a_speech_error_not_a_crash() -> None:
     """F4 §4.5 makes this a supported state rather than a failure: the reply is
     shown instead of spoken, and the core still starts on a machine where
     nobody has run the model fetcher."""
-    from pathlib import Path
-
-    from scout.tts import PiperTts
-
     with pytest.raises(SpeechError, match="no voice model"):
         PiperTts(Path("C:/nowhere/no-such-voice.onnx")).speak("hello")
 
@@ -103,7 +108,7 @@ def test_a_reply_with_no_full_stop_is_left_alone() -> None:
     assert short_form("done") == "done"
 
 
-# Muting (AC3, AC4)
+# Muting, from AC3 and AC4
 
 
 async def test_muted_nothing_is_synthesised_at_all() -> None:

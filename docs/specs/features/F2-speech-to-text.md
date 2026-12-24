@@ -167,7 +167,37 @@ class of machine `00-product.md` names), faster-whisper `base` int8 costs:
 | Audio | Time | Note |
 | --- | --- | --- |
 | 1 s of speech | 3.1 s | The floor: Whisper pads every call to a 30 s window |
-| 1 s of speech, measured again by the harness (T1.31) | 3.17 s median over 20 runs | `benchmarks/phase-1-developer-desktop.json`, on an i5-12500H desktop — not the reference laptop |
+| 1 s of speech, measured again by the harness (T1.31) | 3.17 s, then 1.33 s | Two runs of the same harness on the same machine, days apart. The spread is the finding: see below |
+
+### What one setting at a time costs (T1.34)
+
+`scripts/stt_experiment.py`, five timed runs per variant on the pinned
+`hey_mycroft_test.wav`, `base` int8, this desktop:
+
+| Variant | Median | Word errors |
+| --- | --- | --- |
+| current (language detected) | 1233 ms | 3 |
+| `temperature=0`, no fallback | 1209 ms | 3 |
+| `without_timestamps=True` | 1227 ms | 3 |
+| `cpu_threads` = 12 physical cores | 1338 ms | 3 |
+| **language given rather than detected** | **657 ms** | 3 |
+| `tiny` | not measured | — |
+
+**Fixing the language halves the time**, and is the only change that does
+anything: detection decodes a window to work out the language and then decodes
+again, so a command in a language the settings already name is transcribed
+twice. 657 ms is inside the 500–900 ms budget. Nothing else moves the figure,
+and pinning `cpu_threads` to the physical cores makes it worse.
+
+Two cautions on the word errors. Every variant scores the same 3, so nothing
+here trades accuracy for speed — but the clip says "hey mycroft", which the
+engine hears as "Hear my craft", and a wake word is not a command. What this
+table shows is which settings cost time; whether `en` loses Hinglish needs the
+clips T1.8 is waiting on, since Scout's own hint is Hinglish and §4.2's whole
+point is that a Hinglish command must not be forced into one language.
+
+T1.34 measured this and changed nothing: adopting a setting is its own task,
+with its own tests.
 | 5 s, mostly silence | 3.6 s | A typical command |
 | 5 s, all speech | 8.9 s | Decoding dominates once there are tokens to emit |
 | 10 s, all speech | 22.8 s | Superlinear in tokens, not in audio |
@@ -209,6 +239,11 @@ long the command was.
   leaves the machine — which inverts the privacy promise in §7. `stt_model` and
   the T1.6 interface make all three a configuration change rather than a
   rewrite, so nothing here is blocked on deciding.
+  **T1.34 adds a fourth, measured:** give the engine the language instead of
+  letting it detect one, which halves the time and brings it inside the budget
+  without changing the model at all. It is not adopted here, because what it
+  costs a Hinglish command cannot be known until the clips exist (T1.8) — and
+  a fixed language is exactly what §4.2 says Scout must not assume.
 - The design spec names faster-whisper but not the model size. T1.5 ships
   **`base`, multilingual, int8, greedy decoding**: `base.en` cannot do Hinglish
   at all, int8 is what the architecture requires, and beam search costs more

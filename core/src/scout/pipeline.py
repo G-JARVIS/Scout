@@ -1,0 +1,661 @@
+"""The command pipeline: one request from trigger to recorded outcome (T1.34).
+
+`03-command-pipeline.md` §1 lists twelve stages, and until this module existed
+every one of them was implemented and none of them was connected: the router,
+the Brain, the Guard, the plugin host, the listener and the store each worked
+and each was reachable only from its own tests. This file is the only place
+that knows the order they go in.
+
+What it owns:
+
+- a trigger (`capture.start`) or typed text (`command.submit`) starts a turn;
+- audio is captured, transcribed, and destroyed by `transcribe_capture`;
+- dictation types, the rule router calls a tool directly, anything else goes
+  to the Brain;
+- every tool call goes through the Guard, and a T2 or T3 call becomes a
+  `confirmation.requested` frame and waits for the shell's answer;
+- the reply is spoken and sent as `reply.text`;
+- the command, its actions and its timings are recorded (T1.29);
+- `command.finished` closes the turn, whatever happened.
+
+What it deliberately does not own: how to transcribe, how to match a phrase,
+what a tier means, what a tool does. Those are the modules it calls. This file
+is sequencing and nothing else, which is why it can be read in one sitting.
+
+One request at a time. A second trigger while a turn is running cancels the
+first (F1 §4) rather than interleaving, because two turns sharing one
+microphone, one Guard and one audit chain is not a feature anybody asked for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any, Protocol
+from uuid import UUID, uuid4
+
+from scout.audio import Capture, CaptureResult, MutedError, StopReason
+from scout.brain import AgentLoop, Ending, PromptInputs, Provider, Turn, build, tools_for
+from scout.cancel import Cancellation, CancelledBy, is_stop_word
+from scout.guard import Confirmation, Guard, Outcome, Provenance, Verdict
+from scout.ipc import messages as m
+from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
+from scout.log import get_logger
+from scout.plugins import PluginHost
+from scout.router import Decision, RuleRouter
+from scout.sdk import Result
+from scout.store import Connection
+from scout.store.records import (
+    finish_command,
+    record_action,
+    record_command,
+    record_message,
+)
+from scout.stt import Transcriber, Transcript, transcribe_capture
+from scout.timing import Stage, Timeline
+from scout.tts import Speaker
+
+log = get_logger(__name__)
+
+#: How long the shell has to answer a confirmation before the turn gives up.
+#:
+#: The spec sets no figure. Sixty seconds is the agent loop's own wall clock
+#: (§4), and a confirmation that outlived the request that asked for it would
+#: let a user approve an action whose turn had already been recorded as over.
+CONFIRMATION_SECONDS = 60.0
+
+#: What a turn is called in the `commands` row when nothing ran.
+NOTHING_HEARD = "nothing was heard"
+
+
+class Sender(Protocol):
+    """Sends one frame to the shell. The IPC server, or a list in a test."""
+
+    async def __call__(self, frame: Frame) -> None: ...
+
+
+class Typist(Protocol):
+    """Types dictated text into the focused window (F5)."""
+
+    async def __call__(self, text: str) -> Result: ...
+
+
+@dataclass(slots=True)
+class Pending:
+    """A confirmation the shell has been asked for and has not answered."""
+
+    confirmation_id: UUID
+    verdict: Verdict
+    arguments: dict[str, Any]
+    answered: asyncio.Future[m.ConfirmationAnsweredPayload]
+    turn: Turn | None = None
+    """Set when the Brain asked; absent when the rule route did."""
+
+
+@dataclass(slots=True)
+class Outcomes:
+    """What one request produced, for the caller and the tests."""
+
+    command_id: UUID
+    transcript: str
+    route: str
+    status: str
+    total_ms: int
+    steps: int = 0
+    reply: str = ""
+    results: list[Result] = field(default_factory=list)
+    refusals: list[str] = field(default_factory=list)
+
+
+class Pipeline:
+    """Runs one request at a time, from trigger to recorded outcome.
+
+    Args:
+        send: How to reach the shell.
+        host: The plugin host; the only route to a tool.
+        router: The rule router, built from the loaded manifests.
+        guard: The Guard. Held here as well as in the host because the
+            dictation route and the Brain both need the same instance -- two
+            Guards would mean two sets of grants.
+        connection: The encrypted database, or None to run without recording.
+            None is for the benchmark and for a core started with no key; a
+            turn that cannot be recorded still runs, and says so in the log.
+        transcriber: Speech to text, or None when there is no model.
+        speaker: Text to speech, or None when there is no voice.
+        provider: The model, or None when no key is configured -- in which
+            case anything the rule router does not match is answered with a
+            sentence saying so, rather than failing silently. The agent loop is
+            built per turn rather than held, because the tools it may call come
+            from the mode, and a loop built once at start-up would keep the
+            first turn's tool list forever.
+        typist: Where dictated text goes.
+        session_id: The session row these commands belong to.
+    """
+
+    def __init__(
+        self,
+        *,
+        send: Sender,
+        host: PluginHost,
+        router: RuleRouter,
+        guard: Guard,
+        connection: Connection | None = None,
+        transcriber: Transcriber | None = None,
+        speaker: Speaker | None = None,
+        provider: Provider | None = None,
+        typist: Typist | None = None,
+        session_id: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._send = send
+        self._host = host
+        self._router = router
+        self._guard = guard
+        self._connection = connection
+        self._transcriber = transcriber
+        self._speaker = speaker
+        self._provider = provider
+        self._typist = typist
+        self._session_id = session_id
+        self._clock = clock
+
+        self._running: asyncio.Task[Outcomes] | None = None
+        self._capture: Capture | None = None
+        self._cancellation: Cancellation | None = None
+        self._pending: dict[UUID, Pending] = {}
+        self._session_uuid: UUID | None = None
+
+    # The three things the shell can start
+
+    async def spoken(self, capture: Capture, *, dictation: bool = False) -> Outcomes:
+        """Run one spoken request: capture, transcribe, route, act, reply."""
+        self._capture = capture
+        try:
+            return await self._turn(self._from_speech(capture, dictation=dictation))
+        finally:
+            self._capture = None
+
+    async def typed(self, text: str, session_id: UUID | None = None) -> Outcomes:
+        """Run one typed request (F3). The same pipeline, minus the microphone."""
+        if session_id is not None:
+            self._session_uuid = session_id
+        return await self._turn(self._from_text(text))
+
+    def answer_confirmation(self, payload: m.ConfirmationAnsweredPayload) -> bool:
+        """Deliver the shell's answer to whichever call is waiting for it.
+
+        Returns False for an id nothing is waiting on -- a late answer to a
+        confirmation that already timed out, which is not an error and must not
+        be allowed to run the action.
+        """
+        waiting = self._pending.pop(payload.confirmation_id, None)
+        if waiting is None or waiting.answered.done():
+            log.warning("confirmation.unexpected", confirmation_id=str(payload.confirmation_id))
+            return False
+        waiting.answered.set_result(payload)
+        return True
+
+    def stop_capture(self) -> None:
+        """End the recording and keep what was said (the hotkey was released).
+
+        Not a cancel: `capture.stop` means the user finished speaking, so the
+        audio is transcribed and routed. Cancelling would throw it away, which
+        is what Escape and "stop" do.
+        """
+        if self._capture is not None:
+            self._capture.request_stop(StopReason.REQUESTED)
+
+    def cancel(self, source: CancelledBy = CancelledBy.SHELL) -> None:
+        """Stop the running turn, if there is one (F1 §4)."""
+        if self._capture is not None:
+            self._capture.cancel()
+        if self._cancellation is not None:
+            self._cancellation.cancel(source)
+        if self._running is not None and not self._running.done():
+            self._running.cancel()
+
+    # One turn
+
+    async def _turn(self, work: Callable[[], Awaitable[Outcomes]]) -> Outcomes:
+        """Run one request, cancelling whatever was running before it."""
+        if self._running is not None and not self._running.done():
+            # F1 §4: a new trigger cancels the old turn. Awaited so the old
+            # turn's `command.finished` is sent before the new turn's frames.
+            self.cancel(CancelledBy.NEW_TRIGGER)
+            with suppress(asyncio.CancelledError):
+                await self._running
+
+        self._cancellation = Cancellation()
+        task = asyncio.ensure_future(work())
+        self._running = task
+        return await task
+
+    def _from_speech(
+        self, capture: Capture, *, dictation: bool
+    ) -> Callable[[], Awaitable[Outcomes]]:
+        async def run() -> Outcomes:
+            timeline = Timeline()
+            await self._state("listening")
+
+            try:
+                with timeline.measure(Stage.TRANSCRIBE):
+                    result = await capture.run()
+                    transcript = await self._transcribe(result)
+            except MutedError:
+                # F4: a muted microphone is not an error to report as a
+                # failure. Nothing was recorded, so there is nothing to route.
+                return await self._nothing("muted", timeline)
+
+            if transcript is None or not transcript.text.strip():
+                return await self._nothing(NOTHING_HEARD, timeline)
+
+            if is_stop_word(transcript.text):
+                # "stop" is not a command to route: it cancels (F1 §4).
+                self.cancel(CancelledBy.SPOKEN)
+                return await self._nothing("cancelled", timeline)
+
+            return await self._route(
+                transcript.text,
+                timeline,
+                dictation=dictation,
+                stt_ms=int(transcript.stt_ms),
+                transcript=transcript,
+            )
+
+        return run
+
+    def _from_text(self, text: str) -> Callable[[], Awaitable[Outcomes]]:
+        async def run() -> Outcomes:
+            timeline = Timeline()
+            return await self._route(text, timeline, dictation=False, stt_ms=None)
+
+        return run
+
+    async def _transcribe(self, capture: CaptureResult) -> Transcript | None:
+        """Transcribe, and destroy the audio whatever happens (T1.7)."""
+        if self._transcriber is None:
+            log.warning("transcribe.unavailable")
+            return None
+        return await transcribe_capture(capture, self._transcriber)
+
+    # The three routes
+
+    async def _route(
+        self,
+        text: str,
+        timeline: Timeline,
+        *,
+        dictation: bool,
+        stt_ms: int | None,
+        transcript: Transcript | None = None,
+    ) -> Outcomes:
+        """Decide the route, act on it, record it, and close the turn."""
+        command_id = uuid4()
+
+        if transcript is not None:
+            await self._send(
+                m.TranscriptFinal(
+                    payload=m.TranscriptFinalPayload(
+                        session_id=self._session(),
+                        command_id=command_id,
+                        text=transcript.text,
+                        language=transcript.language,
+                        confidence=transcript.confidence,
+                        stt_ms=stt_ms or 0,
+                    )
+                )
+            )
+
+        with timeline.measure(Stage.ROUTE):
+            decision = (
+                Decision(route="dictation", reason="dictation mode")
+                if dictation
+                else self._router.route(text)
+            )
+
+        await self._send(
+            m.CommandRouted(
+                payload=m.CommandRoutedPayload(
+                    command_id=command_id,
+                    route=decision.route,
+                    intent=decision.intent,
+                    confidence=decision.confidence or None,
+                )
+            )
+        )
+
+        outcomes = Outcomes(
+            command_id=command_id,
+            transcript=text,
+            route=decision.route,
+            status="ok",
+            total_ms=0,
+        )
+
+        # Written now, not at the end: `actions.command_id` is a foreign key,
+        # and the actions happen in between.
+        self._open_command(outcomes, decision, stt_ms=stt_ms)
+
+        # Every tool call this turn makes is recorded through the host, which
+        # is the one place both routes pass through.
+        self._host.observer = partial(self._record_call, command_id)
+
+        try:
+            if decision.route == "dictation":
+                await self._dictate(text, outcomes)
+            elif decision.route == "rule":
+                await self._rule(decision, outcomes, command_id)
+            else:
+                await self._think(text, outcomes, command_id)
+        except asyncio.CancelledError:
+            outcomes.status = "cancelled"
+            raise
+        finally:
+            self._host.observer = None
+            outcomes.total_ms = int(timeline.total_ms)
+            self._close_command(outcomes)
+            await self._finish(outcomes)
+
+        return outcomes
+
+    async def _dictate(self, text: str, outcomes: Outcomes) -> None:
+        """F5: clean the text up and type it. Still a tool call, still guarded."""
+        if self._typist is None:
+            outcomes.status = "failed"
+            outcomes.reply = "Dictation needs a keyboard capability, which is not configured."
+            return
+
+        result = await self._typist(text)
+        outcomes.results.append(result)
+        outcomes.status = "ok" if result.succeeded else "failed"
+        outcomes.reply = result.message
+
+    async def _rule(self, decision: Decision, outcomes: Outcomes, command_id: UUID) -> None:
+        """The rule route: one tool, no model, under 20 ms to decide."""
+        if decision.plugin is None or decision.tool is None:
+            outcomes.status = "failed"
+            return
+
+        verdict, result = await self._host.call(decision.plugin, decision.tool, decision.arguments)
+
+        if verdict.outcome is Outcome.NEEDS_CONFIRMATION:
+            answer = await self._ask(verdict, decision.arguments, command_id)
+            if answer is None or not answer.granted:
+                outcomes.status = "refused"
+                outcomes.reply = "Not done."
+                # The user said no, or nobody answered. The host never saw this
+                # call run, so this is the one row the pipeline writes itself.
+                self._record_call(command_id, verdict, decision.arguments, None, "denied")
+                return
+            result = await self._host.call_confirmed(
+                verdict, decision.arguments, kind=str(answer.kind)
+            )
+
+        if verdict.outcome is Outcome.REFUSED:
+            outcomes.status = "refused"
+            outcomes.refusals.append(verdict.reason)
+            outcomes.reply = verdict.reason
+            await self._say(outcomes.reply, command_id)
+            return
+
+        if result is not None:
+            outcomes.results.append(result)
+            outcomes.status = "ok" if result.succeeded else "failed"
+            outcomes.reply = result.message
+            await self._say(outcomes.reply, command_id)
+
+    async def _think(self, text: str, outcomes: Outcomes, command_id: UUID) -> None:
+        """The brain route: the loop owns the steps, this owns the confirmations."""
+        if self._provider is None:
+            outcomes.status = "failed"
+            outcomes.reply = "No model is configured, so I can only do the commands I know."
+            await self._say(outcomes.reply, command_id)
+            return
+
+        await self._state("thinking")
+        manifests = [loaded.manifest for loaded in self._host.plugins.values()]
+        tools = tools_for(manifests)
+        # The same list in both places, which is the point: the prompt says
+        # what the model may ask for and the loop enforces it. Two lists would
+        # mean a model told about a tool the loop then refuses.
+        conversation = build(PromptInputs(request=text, allowed_tools=tools))
+        brain = AgentLoop(self._provider, self._host, tools)
+        turn = Turn(request=text, conversation=conversation, provenance=Provenance())
+
+        while True:
+            turn = await brain.run(turn)
+            outcomes.steps = turn.steps
+
+            if turn.pending is None:
+                break
+
+            # The loop stopped to ask. The pipeline owns the asking, because
+            # the loop has no connection to the shell -- and should not.
+            answer = await self._ask(turn.pending, dict(turn.pending_arguments), command_id)
+            turn = await brain.confirm(turn, accepted=answer is not None and answer.granted)
+            if turn.pending is None:
+                break
+
+        outcomes.reply = turn.reply
+        outcomes.status = _status_for(turn.ending)
+
+        if turn.ending is Ending.ASKED:
+            await self._send(
+                m.ClarificationRequested(
+                    payload=m.ClarificationRequestedPayload(
+                        command_id=command_id, question=turn.reply
+                    )
+                )
+            )
+            return
+
+        await self._say(outcomes.reply, command_id)
+
+    # Confirmations, speech, state, recording
+
+    async def _ask(
+        self, verdict: Verdict, arguments: Mapping[str, Any], command_id: UUID
+    ) -> m.ConfirmationAnsweredPayload | None:
+        """Ask the shell, and wait. None means nobody answered in time."""
+        confirmation_id = uuid4()
+        answered: asyncio.Future[m.ConfirmationAnsweredPayload] = (
+            asyncio.get_running_loop().create_future()
+        )
+        self._pending[confirmation_id] = Pending(
+            confirmation_id=confirmation_id,
+            verdict=verdict,
+            arguments=dict(arguments),
+            answered=answered,
+        )
+
+        await self._state("confirming")
+        await self._send(
+            m.ConfirmationRequested(
+                payload=m.ConfirmationRequestedPayload(
+                    confirmation_id=confirmation_id,
+                    command_id=command_id,
+                    plugin_id=verdict.plugin,
+                    tool=verdict.tool,
+                    summary=verdict.reason or f"{verdict.tool} in {verdict.plugin}",
+                    risk_tier=int(verdict.tier),
+                    accepts=_accepts_for(verdict.confirmation),
+                    args_preview=dict(arguments),
+                    untrusted=verdict.untrusted_turn,
+                )
+            )
+        )
+
+        try:
+            return await asyncio.wait_for(answered, CONFIRMATION_SECONDS)
+        except TimeoutError:
+            # Silence is not consent (F7). The call is dropped, not held.
+            self._pending.pop(confirmation_id, None)
+            log.info("confirmation.timeout", confirmation_id=str(confirmation_id))
+            return None
+
+    async def _say(self, text: str, command_id: UUID) -> None:
+        """Speak a reply and send its text, whether or not it was spoken."""
+        if not text:
+            return
+        spoken = False
+        if self._speaker is not None:
+            reply = await self._speaker.say(text)
+            spoken = reply.spoken
+        await self._send(
+            m.ReplyText(payload=m.ReplyTextPayload(command_id=command_id, text=text, spoken=spoken))
+        )
+
+    async def _state(self, state: OrbState) -> None:
+        await self._send(
+            m.StateChanged(payload=m.StateChangedPayload(state=state, session_id=self._session()))
+        )
+
+    async def _nothing(self, why: str, timeline: Timeline) -> Outcomes:
+        """Close a turn that produced no command, without recording one."""
+        await self._state("idle")
+        return Outcomes(
+            command_id=uuid4(),
+            transcript="",
+            route="none",
+            status="cancelled" if why == "cancelled" else "ok",
+            total_ms=int(timeline.total_ms),
+            reply=why,
+        )
+
+    async def _finish(self, outcomes: Outcomes) -> None:
+        await self._send(
+            m.CommandFinished(
+                payload=m.CommandFinishedPayload(
+                    command_id=outcomes.command_id,
+                    status=outcomes.status,  # type: ignore[arg-type]
+                    total_ms=outcomes.total_ms,
+                    steps=min(outcomes.steps, 8),
+                )
+            )
+        )
+        await self._state("idle")
+
+    def _open_command(self, outcomes: Outcomes, decision: Decision, *, stt_ms: int | None) -> None:
+        """Open the `commands` row. A turn that cannot be recorded still runs."""
+        if self._connection is None or self._session_id is None:
+            return
+        record_command(
+            self._connection,
+            command_id=str(outcomes.command_id),
+            session_id=self._session_id,
+            transcript=outcomes.transcript,
+            route=outcomes.route,
+            intent=decision.intent,
+            # `06-data-model.md` allows four statuses and none of them means
+            # "in progress", so the row opens as `failed` and is corrected when
+            # the turn ends. That is not a placeholder: a command whose core
+            # died halfway through did fail, and a row left saying `ok` because
+            # nothing got round to updating it would be a lie in the one
+            # direction that matters.
+            status="failed",
+            stt_ms=stt_ms,
+        )
+        record_message(
+            self._connection,
+            session_id=self._session_id,
+            role="user",
+            content=outcomes.transcript,
+        )
+
+    def _close_command(self, outcomes: Outcomes) -> None:
+        """Complete the row, and record what Scout said back."""
+        if self._connection is None or self._session_id is None:
+            return
+        finish_command(
+            self._connection,
+            str(outcomes.command_id),
+            status=outcomes.status,
+            total_ms=outcomes.total_ms,
+        )
+        if outcomes.reply:
+            record_message(
+                self._connection,
+                session_id=self._session_id,
+                role="assistant",
+                content=outcomes.reply,
+            )
+
+    def _record_call(
+        self,
+        command_id: UUID,
+        verdict: Verdict,
+        arguments: Mapping[str, Any],
+        result: Result | None,
+        confirmation: str,
+    ) -> None:
+        """Append one action to the audit chain (T1.29).
+
+        Bound to a command id and handed to the plugin host for the length of
+        the turn, so a call the *model* asked for is recorded exactly like one
+        the router matched.
+        """
+        if self._connection is None:
+            return
+        status = "refused" if result is None else ("ok" if result.succeeded else "failed")
+        declaration = self._declaration(verdict.plugin, verdict.tool)
+        record_action(
+            self._connection,
+            command_id=str(command_id),
+            plugin_id=verdict.plugin,
+            tool=verdict.tool,
+            arguments=arguments,
+            params=declaration,
+            risk_tier=int(verdict.tier),
+            # What actually happened, which is what `06-data-model.md` allows
+            # here: none, voice, click, typed or denied. The Guard's
+            # `Confirmation` says what was *required* ("voice_or_click"), and
+            # writing that would record the rule rather than the event.
+            confirmation=confirmation,
+            status=status,
+            error=None if result is None or result.succeeded else result.code,
+            undo=None if result is None else result.undo,
+        )
+
+    def _declaration(self, plugin: str, tool: str) -> Mapping[str, Any]:
+        """The tool's declared parameters, which say what is sensitive."""
+        loaded = self._host.plugins.get(plugin)
+        if loaded is None:
+            return {}
+        declared = loaded.manifest.tool(tool)
+        return {} if declared is None else declared.params
+
+    def _session(self) -> UUID:
+        if self._session_uuid is None:
+            self._session_uuid = uuid4()
+        return self._session_uuid
+
+
+def _status_for(ending: Ending) -> str:
+    """One of `command.finished`'s four statuses, from the loop's ending."""
+    if ending is Ending.ANSWERED or ending is Ending.ASKED:
+        return "ok"
+    if ending is Ending.CANCELLED:
+        return "cancelled"
+    if ending is Ending.NEEDS_CONFIRMATION:
+        return "refused"
+    return "failed"
+
+
+def _accepts_for(confirmation: Confirmation) -> list[ConfirmationKind]:
+    """What the panel's buttons may be, from the Guard's own mapping.
+
+    `05-ipc-protocol.md` says the shell shows exactly what `accepts` names, so
+    this is the one place that turns a `Confirmation` into those names -- and
+    it is derived from the enum rather than written out per tier, because two
+    lists of the same thing drift.
+    """
+    if confirmation is Confirmation.VOICE_OR_CLICK:
+        return ["voice", "click"]
+    if confirmation is Confirmation.CLICK_OR_TYPED:
+        return ["click", "typed"]
+    # Only T2 and T3 reach a panel at all: T0 and T1 run, T4 is refused.
+    return ["click"]

@@ -51,7 +51,7 @@ def stored_keys(credential_store: object) -> None:
 
     Through `write_secret` rather than by patching `read_secret`, so that an
     adapter which stopped reading its key through the secret store would fail
-    here. The store itself is `tests/unit/conftest.py`'s in-memory one: a test
+    here. The store itself is `tests/conftest.py`'s in-memory one: a test
     suite that writes to the developer's own Credential Manager is a test suite
     that leaves things behind.
     """
