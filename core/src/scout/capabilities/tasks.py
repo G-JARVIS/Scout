@@ -19,7 +19,7 @@ fact that something happened.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Final
 from uuid import uuid4
@@ -47,6 +47,7 @@ class StoredTasks:
         *,
         zone: str = DEFAULT_ZONE,
         clock: Callable[[], datetime] | None = None,
+        changed: Callable[[Task], Awaitable[None]] | None = None,
     ) -> None:
         """
         Args:
@@ -55,10 +56,15 @@ class StoredTasks:
             clock: What "now" means. Injected so that a test can resolve "at
                 six" against a fixed moment rather than against the test's own
                 wall clock, which is the only way to assert the result.
+            changed: Called with the row after anything changes it. The
+                scheduler and the panel both need to hear about a task the
+                moment it exists, and neither belongs in here: this knows how
+                a task is stored, not what else happens because of one (T2.16).
         """
         self._store = Store(connection)
         self._zone = zone
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._changed = changed
 
     @property
     def zone(self) -> str:
@@ -99,6 +105,7 @@ class StoredTasks:
             reminder=row.remind_at is not None,
             asked_for_one=remind_at is not None,
         )
+        await self._announce(row)
         return row
 
     async def listed(self, status: str = OPEN) -> list[Task]:
@@ -109,11 +116,21 @@ class StoredTasks:
 
     async def complete(self, task_id: str) -> Task | None:
         """Mark one done. None when there is no open task with that id."""
-        return self._close(task_id, DONE)
+        return await self._finish(task_id, DONE)
 
     async def cancel(self, task_id: str) -> Task | None:
         """Cancel one. None when there is no open task with that id."""
-        return self._close(task_id, CANCELLED)
+        return await self._finish(task_id, CANCELLED)
+
+    async def _finish(self, task_id: str, status: str) -> Task | None:
+        row = self._close(task_id, status)
+        if row is not None:
+            await self._announce(row)
+        return row
+
+    async def _announce(self, row: Task) -> None:
+        if self._changed is not None:
+            await self._changed(row)
 
     def _close(self, task_id: str, status: str) -> Task | None:
         row = self._store.tasks.get(task_id)

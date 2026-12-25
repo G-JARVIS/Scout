@@ -14,9 +14,10 @@ What this module owns:
   should not go on to arrange windows around a window that is not there.
 - **The ceiling.** `allowed_tools_json` is handed to the Guard when the mode
   starts and taken back when it stops. It can only take tools away.
-- **The timer.** One asyncio task per mode. `reminder.fired` carries a task id,
-  so the timer writes a `tasks` row and fires against it; T2.16 replaces the
-  sleeping task with the scheduler and keeps the row.
+- **The timer.** A `tasks` row with a `remind_at`, handed to the reminder
+  scheduler -- the same one the user's own reminders go through (T2.16). It
+  used to be an `asyncio.sleep` per mode, which meant a forty-minute timer was
+  lost the moment the core restarted; now it is a row, so it is read back.
 
 The trigger phrases become router rules here too, because the router is handed
 rules and does not read the database.
@@ -24,12 +25,10 @@ rules and does not read the database.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Final, Protocol
-from uuid import UUID, uuid4
+from typing import Final, Protocol, runtime_checkable
+from uuid import uuid4
 
 from scout.guard import Guard, Outcome
 from scout.ipc import Frame
@@ -47,6 +46,7 @@ __all__ = [
     "START_TOOL",
     "ModeRun",
     "ModeRunner",
+    "Schedule",
     "Sender",
     "StepOutcome",
     "rules_for",
@@ -58,6 +58,19 @@ class Sender(Protocol):
     """How a frame reaches the shell. The pipeline's own sender fits."""
 
     async def __call__(self, frame: Frame) -> None: ...
+
+
+@runtime_checkable
+class Schedule(Protocol):
+    """The part of the reminder scheduler a mode needs (T2.16).
+
+    A protocol rather than the class, so that `modes` does not import the
+    scheduler to start a timer: a mode's timer is a reminder, and this is all a
+    reminder has to be able to do.
+    """
+
+    def schedule(self, task: Task) -> None: ...
+    def cancel(self, task_id: str) -> None: ...
 
 
 log = get_logger(__name__)
@@ -199,13 +212,16 @@ class ModeRunner:
         *,
         connection: Connection | None = None,
         send: Sender | None = None,
+        reminders: Schedule | None = None,
     ) -> None:
         self._host = host
         self._guard = guard
         self._connection = connection
         self._send = send
+        self._reminders = reminders
         self._active: Mode | None = None
-        self._timers: set[asyncio.Task[None]] = set()
+        self._timed: set[str] = set()
+        """The task ids this mode's timers were written against."""
 
     # What the `modes` plugin's tools call
 
@@ -277,8 +293,10 @@ class ModeRunner:
         name = self._active.name
         self._active = None
         self._guard.restrict(None, None)
-        for task in list(self._timers):
-            task.cancel()
+        for task_id in list(self._timed):
+            if self._reminders is not None:
+                self._reminders.cancel(task_id)
+        self._timed.clear()
         await self._announce(None, None)
         log.info("modes.stopped", mode=name)
         return f"{name} mode is off."
@@ -345,14 +363,12 @@ class ModeRunner:
         )
 
     def _start_timer(self, index: int, step: TimerStep, mode: Mode) -> StepOutcome:
-        """Write the task row and start the countdown."""
+        """Write the task row and hand it to the scheduler."""
         fires_at = datetime.now(UTC) + timedelta(minutes=step.minutes)
-        task_id = self._write_task(step, mode, fires_at)
-        task = asyncio.create_task(
-            self._fire(task_id, step, fires_at), name=f"scout.mode_timer.{mode.name}"
-        )
-        self._timers.add(task)
-        task.add_done_callback(self._timers.discard)
+        row = self._write_task(step, mode, fires_at)
+        self._timed.add(row.id)
+        if self._reminders is not None:
+            self._reminders.schedule(row)
         return StepOutcome(
             index=index,
             label=step.describe,
@@ -361,38 +377,24 @@ class ModeRunner:
             optional=step.optional,
         )
 
-    def _write_task(self, step: TimerStep, mode: Mode, fires_at: datetime) -> UUID:
-        """A `tasks` row for the timer, so the reminder has something to point at.
+    def _write_task(self, step: TimerStep, mode: Mode, fires_at: datetime) -> Task:
+        """A `tasks` row for the timer, so the reminder has something to fire.
 
-        Without a database the timer still runs and still fires; the id is then
-        a reference to nothing, which is better than a mode whose timer is
-        silently dropped on a core with no key.
+        Without a database the row is not written and the scheduler still gets
+        the task: the timer then fires from memory and is lost on a restart,
+        which is better than a mode whose timer is silently dropped on a core
+        with no key.
         """
-        task_id = uuid4()
-        if self._connection is None:
-            return task_id
-        Store(self._connection).tasks.add(
-            Task(
-                id=str(task_id),
-                title=f"{mode.name}: {step.describe}",
-                due_at=fires_at,
-                remind_at=fires_at,
-                created_at=datetime.now(UTC),
-            )
+        row = Task(
+            id=str(uuid4()),
+            title=f"{mode.name}: {step.describe}",
+            due_at=fires_at,
+            remind_at=fires_at,
+            created_at=datetime.now(UTC),
         )
-        return task_id
-
-    async def _fire(self, task_id: UUID, step: TimerStep, fires_at: datetime) -> None:
-        with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.sleep(step.minutes * 60)
-            await self._frame(
-                m.ReminderFired(
-                    payload=m.ReminderFiredPayload(
-                        task_id=task_id, title=step.describe, remind_at=fires_at.isoformat()
-                    )
-                )
-            )
-            log.info("modes.timer_fired", minutes=step.minutes)
+        if self._connection is None:
+            return row
+        return Store(self._connection).tasks.add(row)
 
     async def _announce(self, mode: str | None, allowed: list[str] | None) -> None:
         await self._frame(

@@ -29,6 +29,7 @@ import sys
 from collections.abc import Coroutine, Sequence
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 from scout import __version__
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
@@ -64,14 +65,21 @@ from scout.ipc.messages import (
     ModeActivate,
     Ping,
     Pong,
+    TaskRow,
+    TasksListed,
+    TasksListedPayload,
+    TasksUpdated,
+    TasksUpdatedPayload,
 )
 from scout.log import configure_logging, get_logger
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
+from scout.scheduler import Reminders
 from scout.sdk import Capabilities
 from scout.store import Connection, RetentionJob, empty_cache, open_store
+from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.tts import PiperTts, Speaker, SpeechError
@@ -140,6 +148,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
             retention = RetentionJob(connection, logs_dir=paths.logs_dir)
             await retention.start()
             await session.server.start()
+            await session.start()
             try:
                 await _until_stopped()
             finally:
@@ -185,6 +194,9 @@ class _Session:
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
+        self.host: PluginHost | None = None
+        self.tasks: StoredTasks | None = None
+        self.reminders: Reminders | None = None
         self.speaker: Speaker | None = None
         self._muted = False
         self._dictation = False
@@ -207,13 +219,19 @@ class _Session:
         for folder in _plugin_folders(paths.plugins_dir):
             host.load_all(folder)
 
+        # A mode's timer is a reminder like any other, so both go through one
+        # scheduler (T2.16).
+        self.reminders = Reminders(connection, send=self._send)
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
-        self.modes = ModeRunner(host, guard, connection=connection, send=self._send)
+        self.modes = ModeRunner(
+            host, guard, connection=connection, send=self._send, reminders=self.reminders
+        )
         # The other one that needs the store: a task is a row, and a plugin
         # reaches it through the `tasks` scope rather than opening the database
         # (T2.15).
-        self.tasks = StoredTasks(connection, zone=settings.timezone)
+        self.tasks = StoredTasks(connection, zone=settings.timezone, changed=self._task_changed)
+        self.host = host
         host.capabilities = replace(host.capabilities, modes=self.modes, tasks=self.tasks)
 
         self.speaker = _speaker()
@@ -240,6 +258,59 @@ class _Session:
             provider=None if provider is None else provider.name,
         )
 
+    async def start(self) -> None:
+        """What has to happen before the first frame, not at build time.
+
+        Reminders are read back from the table here: §4.5 wants the ones whose
+        time passed while Scout was off to fire once, and firing means sending
+        a frame, which needs the server up (T2.16).
+        """
+        if self.reminders is not None:
+            await self.reminders.start()
+        await self._announce_tasks()
+
+    async def _task_changed(self, task: Task) -> None:
+        """A task was added, completed or cancelled."""
+        if self.reminders is not None:
+            if task.status == "open":
+                self.reminders.schedule(task)
+            else:
+                self.reminders.cancel(task.id)
+        await self._announce_tasks()
+
+    async def _announce_tasks(self) -> None:
+        """Send the open tasks, so the panel never has to ask (F14 §5)."""
+        if self.tasks is None:
+            return
+        rows = await self.tasks.listed()
+        await self._send(
+            TasksListed(
+                payload=TasksListedPayload(
+                    tasks=[
+                        TaskRow(
+                            task_id=UUID(row.id),
+                            title=row.title,
+                            remind_at=None if row.remind_at is None else row.remind_at.isoformat(),
+                            status=row.status,
+                        )
+                        for row in rows
+                    ]
+                )
+            )
+        )
+
+    async def _update_task(self, payload: TasksUpdatedPayload) -> None:
+        """The panel's Done and Cancel buttons.
+
+        Through the host, like every other way a tool runs: the Guard decides,
+        the active mode's list applies, and the panel gets no private path to
+        the database that the voice route does not have.
+        """
+        if self.host is None:
+            return
+        tool = "complete_task" if payload.status == "done" else "cancel_task"
+        await self.host.call("tasks", tool, {"task_id": str(payload.task_id)})
+
     async def handle(self, frame: Frame) -> None:
         if isinstance(frame, Ping) and self.server is not None:
             # Liveness, and the one frame that needs nothing from the pipeline.
@@ -263,6 +334,8 @@ class _Session:
             self.pipeline.cancel(CancelledBy.SHELL)
         elif isinstance(frame, ModeActivate):
             self._start(self.pipeline.activate_mode(frame.payload.mode))
+        elif isinstance(frame, TasksUpdated):
+            self._start(self._update_task(frame.payload))
         elif isinstance(frame, MicMute):
             self._muted = frame.payload.muted
             if self.speaker is not None:
@@ -289,6 +362,8 @@ class _Session:
 
     async def close(self) -> None:
         """Stop anything still running, so shutdown does not leave a turn."""
+        if self.reminders is not None:
+            await self.reminders.stop()
         if self.pipeline is not None:
             self.pipeline.cancel(CancelledBy.SHELL)
         for task in list(self._turns):
