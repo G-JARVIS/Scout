@@ -18,8 +18,10 @@ import os
 import sys
 from pathlib import Path
 
+import comtypes
 import pytest
 
+from scout.capabilities import system
 from scout.capabilities.apps import (
     ALIASES,
     AppEntry,
@@ -217,3 +219,49 @@ def test_the_start_menu_folders_exist_on_this_machine() -> None:
     ]
 
     assert any(folder.is_dir() for folder in folders)
+
+
+# COM on the thread the work runs on (T2.34)
+
+
+def test_com_is_initialised_and_released_around_the_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """COM is per-thread, and `asyncio.to_thread` uses a fresh worker.
+
+    Without this the audio API and WMI fail with "CoInitialize has not been
+    called" on a real machine, which no fake device can show.
+    """
+    calls: list[str] = []
+    monkeypatch.setattr(comtypes, "CoInitialize", lambda: calls.append("in"))
+    monkeypatch.setattr(comtypes, "CoUninitialize", lambda: calls.append("out"))
+
+    with system._com():
+        calls.append("work")
+
+    assert calls == ["in", "work", "out"]
+
+
+def test_com_is_released_even_when_the_work_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A thread left in an apartment it never leaves is a leak per command."""
+    calls: list[str] = []
+    monkeypatch.setattr(comtypes, "CoInitialize", lambda: calls.append("in"))
+    monkeypatch.setattr(comtypes, "CoUninitialize", lambda: calls.append("out"))
+
+    with pytest.raises(CapabilityError), system._com():
+        raise CapabilityError("no audio device")
+
+    assert calls == ["in", "out"]
+
+
+async def test_the_volume_can_be_read_on_this_machine() -> None:
+    """The one assertion a fake audio device cannot make.
+
+    `AudioUtilities.GetSpeakers()` returns the library's device wrapper rather
+    than the raw COM device, so the interface has to be asked for by name; the
+    previous call raised `AttributeError` here and the volume command reported
+    "set_volume did not work".
+    """
+    level = await WindowsAudio().volume()
+
+    assert 0 <= level <= 100

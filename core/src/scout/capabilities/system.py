@@ -23,6 +23,8 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Final
 
 from scout.log import get_logger
@@ -66,6 +68,35 @@ def clamp(value: int, low: int = 0, high: int = 100) -> int:
     return max(low, min(high, value))
 
 
+@contextmanager
+def _com() -> Iterator[None]:
+    """COM, initialised for the thread this runs on (T2.34).
+
+    COM is per-thread, and `asyncio.to_thread` hands the work to a fresh worker
+    from the default executor: the audio API and WMI both fail there with
+    "CoInitialize has not been called", however many times another thread has
+    initialised it. Importing comtypes initialises the importing thread only,
+    which is why this looked like it worked -- the first call ran on whichever
+    thread happened to do the import.
+
+    Only a started core shows it. Every unit test passes a fake audio device
+    and never reaches COM at all, so a live volume command is the test that
+    found this.
+    """
+    try:
+        import comtypes  # noqa: PLC0415 - imported here for the same reason as pycaw
+    except ImportError as error:  # pragma: no cover - the dependency is pinned
+        raise CapabilityError("the COM library is not installed") from error
+
+    # comtypes builds both of these from the COM runtime when it is imported, so
+    # they exist at run time and in nothing a type checker can read.
+    comtypes.CoInitialize()  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        comtypes.CoUninitialize()  # type: ignore[attr-defined]
+
+
 class WindowsAudio:
     """The `audio` capability, through the Core Audio API.
 
@@ -76,33 +107,35 @@ class WindowsAudio:
 
     @staticmethod
     def _endpoint() -> object:
-        try:
-            from ctypes import POINTER, cast  # noqa: PLC0415
+        """The default output device's volume interface.
 
-            from comtypes import CLSCTX_ALL  # noqa: PLC0415 - COM init, see above
-            from pycaw.pycaw import (  # noqa: PLC0415
-                AudioUtilities,
-                IAudioEndpointVolume,
-            )
+        `EndpointVolume` rather than activating the interface here: the library
+        returns a device wrapper, not the raw COM device, so the older
+        `Activate` call raised `AttributeError` on a real machine. Asking the
+        wrapper for the interface it already knows how to build is both shorter
+        and the library's own supported way in.
+        """
+        try:
+            from pycaw.pycaw import AudioUtilities  # noqa: PLC0415 - COM, see _com
         except ImportError as error:  # pragma: no cover - the dependency is pinned
             raise CapabilityError("the audio library is not installed") from error
 
         speakers = AudioUtilities.GetSpeakers()
         if speakers is None:
             raise CapabilityError("this machine has no audio output device")
-        interface = speakers.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-        # comtypes builds the interface's methods at run time from the COM type
+        # comtypes builds an interface's methods at run time from the COM type
         # information, so neither the pointer type nor the methods on it can be
         # described to a type checker.
-        pointer: object = cast(interface, POINTER(IAudioEndpointVolume))  # type: ignore[type-var]
-        return pointer
+        endpoint: object = speakers.EndpointVolume
+        return endpoint
 
     async def volume(self) -> int:
         """The current output volume, 0 to 100."""
 
         def read() -> int:
-            endpoint = self._endpoint()
-            level: float = endpoint.GetMasterVolumeLevelScalar()  # type: ignore[attr-defined]
+            with _com():
+                endpoint = self._endpoint()
+                level: float = endpoint.GetMasterVolumeLevelScalar()  # type: ignore[attr-defined]
             return round(level * 100)
 
         return await asyncio.to_thread(read)
@@ -112,8 +145,9 @@ class WindowsAudio:
         wanted = clamp(percent)
 
         def write() -> None:
-            endpoint = self._endpoint()
-            endpoint.SetMasterVolumeLevelScalar(wanted / 100, None)  # type: ignore[attr-defined]
+            with _com():
+                endpoint = self._endpoint()
+                endpoint.SetMasterVolumeLevelScalar(wanted / 100, None)  # type: ignore[attr-defined]
 
         await asyncio.to_thread(write)
         log.info("system.volume_set", percent=wanted)
@@ -138,11 +172,12 @@ class WindowsDisplay:
 
     async def brightness(self) -> int:
         def read() -> int:
-            service = self._wmi()
-            rows = list(service.ExecQuery("SELECT * FROM WmiMonitorBrightness"))  # type: ignore[attr-defined]
-            if not rows:
-                raise CapabilityError("this display does not report its brightness")
-            return int(rows[0].CurrentBrightness)
+            with _com():
+                service = self._wmi()
+                rows = list(service.ExecQuery("SELECT * FROM WmiMonitorBrightness"))  # type: ignore[attr-defined]
+                if not rows:
+                    raise CapabilityError("this display does not report its brightness")
+                return int(rows[0].CurrentBrightness)
 
         return await asyncio.to_thread(read)
 
@@ -151,11 +186,12 @@ class WindowsDisplay:
         wanted = clamp(percent)
 
         def write() -> None:
-            service = self._wmi()
-            rows = list(service.ExecQuery("SELECT * FROM WmiMonitorBrightnessMethods"))  # type: ignore[attr-defined]
-            if not rows:
-                raise CapabilityError("this display's brightness cannot be set from software")
-            rows[0].WmiSetBrightness(0, wanted)
+            with _com():
+                service = self._wmi()
+                rows = list(service.ExecQuery("SELECT * FROM WmiMonitorBrightnessMethods"))  # type: ignore[attr-defined]
+                if not rows:
+                    raise CapabilityError("this display's brightness cannot be set from software")
+                rows[0].WmiSetBrightness(0, wanted)
 
         await asyncio.to_thread(write)
         log.info("system.brightness_set", percent=wanted)

@@ -200,10 +200,8 @@ class _Session:
 
         guard = Guard()
         host = PluginHost(guard, _capabilities(paths.cache_dir))
-        for folder in (paths.plugins_dir, Path(__file__).resolve().parents[3] / "plugins"):
-            if folder.is_dir():
-                host.load_all(folder)
-                break
+        for folder in _plugin_folders(paths.plugins_dir):
+            host.load_all(folder)
 
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
@@ -293,6 +291,26 @@ class _Session:
     async def _send(self, frame: Frame) -> None:
         if self.server is not None:
             await self.server.send(frame)
+
+
+def _plugin_folders(user_dir: Path) -> list[Path]:
+    """Every folder to load plugins from: the shipped ones, then the user's.
+
+    Both, in that order, and not one or the other. The first version stopped at
+    the first folder that existed, and `paths.create()` makes the user's plugin
+    folder on every start -- so on a real installation the shipped plugins were
+    shadowed by an empty directory and the rule route had no rules at all. The
+    only way to see that is to start the core and ask it what it loaded, which
+    is why the smoke test that found it is worth more than the unit test that
+    did not.
+
+    Shipped first, so that `02-architecture.md`'s built-ins are in place before
+    anything the user installed. What should happen when a user plugin declares
+    a shipped plugin's id is T2.6's question -- third-party plugins are disabled
+    by default, with an explicit enable step -- and is not decided here.
+    """
+    shipped = Path(__file__).resolve().parents[3] / "plugins"
+    return [folder for folder in (shipped, user_dir) if folder.is_dir()]
 
 
 def _capabilities(cache_dir: Path) -> Capabilities:

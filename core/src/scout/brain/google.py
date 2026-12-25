@@ -42,9 +42,14 @@ __all__ = ["DEFAULT_MODEL", "GEMINI_SECRET_REF", "GeminiProvider"]
 log = get_logger(__name__)
 
 BASE_URL: Final = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL: Final = "gemini-2.0-flash"
+DEFAULT_MODEL: Final = "gemini-2.5-flash"
 """The fast, free-tier model ADR 0003 is describing. A different one is a
-setting, not a code change."""
+setting, not a code change.
+
+Pinned by name, so it goes stale: the API answers **404** for a model it has
+retired, which is what a live request to the previous default now gets. The
+provider row holds a model of the user's choosing for exactly this reason, and
+this constant is only what a row gets when Scout creates one."""
 
 GEMINI_SECRET_REF: Final = secret_ref_for("provider", "gemini")
 

@@ -119,6 +119,9 @@ means infrastructure with no feature ID of its own.
 | T2.30 | Build the provider from the settings and the `providers` table, type dictation through the guarded plugin path, and add `scout keys set` / `scout keys remove` | F5, F8 | VC | Done |
 | T2.31 | Settle `type_text`'s tier (F5 §5 and §6 say T1, the manifest says T2) and enforce F5 §6's rule that a turn holding untrusted content may not dictate at all | F5 | BD | Not started |
 | T2.32 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence | F8 | VC | Not started |
+| T2.34 | Make a started core work on a real machine: load the shipped plugin folder as well as the user's, initialise COM on the worker thread the capability runs on, ask the audio library for the interface it now returns, and pin a model the API still serves | F7, F8, F10 | VC | Done |
+| T2.35 | The rule router answers "open the site where I practise coding problems" with `open_app`: a phrase with a free slot swallows a sentence meant for the brain | F6 | VC | Not started |
+| T2.36 | `commands.total_ms` records 1 ms for a brain turn that took 2.4 s; the timeline does not cover the brain route | INF | VC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
