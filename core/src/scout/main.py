@@ -47,6 +47,7 @@ from scout.config import (
     app_paths,
     delete_secret,
     load_settings,
+    secret_exists,
     secret_ref_for,
     write_secret,
 )
@@ -97,8 +98,10 @@ async def main(argv: Sequence[str] | None = None) -> int:
     settings = load_settings(paths.config_file)
 
     if getattr(options, "command", None) == "keys":
-        # Before the bus, the store and the IPC server: this is a command the
+        # Before the bus, the store and the IPC server: these are commands the
         # user runs in a terminal, not a core that serves a shell.
+        if options.action == "status":
+            return _keys_status()
         return _keys(options.action, options.provider)
 
     async with EventBus() as bus:
@@ -349,6 +352,28 @@ def _provider(settings: Settings, connection: Connection) -> Provider | None:
         return None
 
 
+def _keys_status() -> int:
+    """Say which providers have a key stored, and never what any of them is.
+
+    The question "is there a key?" is answerable without the value: `secret_exists`
+    reads the entry and returns a boolean, so nothing but the words "stored" and
+    "missing" can reach the terminal. That is the whole command -- a status that
+    showed a prefix, a length or a fingerprint would be a status that leaks a
+    little, and there is no version of a little that is safe to put in a
+    terminal, a screenshot or a support thread.
+    """
+    try:
+        stored = {kind: secret_exists(secret_ref_for("provider", kind)) for kind in KINDS}
+    except SecretStoreError as error:
+        sys.stdout.write(f"{error}\n")
+        return 1
+
+    width = max(len(kind) for kind in KINDS)
+    for kind, present in stored.items():
+        sys.stdout.write(f"{kind:<{width}}  {'stored' if present else 'missing'}\n")
+    return 0
+
+
 def _keys(action: str, provider: str) -> int:
     """Store or remove a provider key, in Credential Manager and nowhere else.
 
@@ -448,6 +473,7 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command")
     keys = commands.add_parser("keys", help="store or remove a provider key")
     actions = keys.add_subparsers(dest="action", required=True)
+    actions.add_parser("status", help="say which providers have a key stored")
     for action, what in (
         ("set", "ask for a key and store it in Credential Manager"),
         ("remove", "delete a stored key"),

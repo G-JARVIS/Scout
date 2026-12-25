@@ -49,7 +49,8 @@ beyond the session (F15), and multi-step browser work (F20).
    in `providers.secret_ref`. A key is stored with `scout keys set <provider>`,
    which asks for it with hidden input, writes it to Credential Manager and
    nowhere else, and never prints or logs the value; `scout keys remove
-   <provider>` deletes it.
+   <provider>` deletes it; `scout keys status` says "stored" or "missing" for
+   each kind and nothing else about any key.
 7. No row, no adapter for the kind named, or no key stored is **not** a failure
    to start. The brain route answers "No model is configured, so I can only do
    the commands I know" and the rule router keeps working, which is what a first
