@@ -1,0 +1,75 @@
+"""Scout cannot send a message, and that is checked rather than intended.
+
+`F13-drafts.md` §6: "**No tool may send a message, in any plugin, at any
+tier.** Sending is the one thing a mistaken draft cannot be taken back from."
+§2 says the same in the strongest terms a spec has: no mail account, no SMTP,
+no API token, "no 'send it for me' tool at any tier".
+
+A rule like that is kept by nothing at all unless something reads the manifests
+and says so. This is that something: it walks every shipped plugin, including
+ones written after this file, and fails on the first tool that offers to send.
+
+The check is the tool's *name* and what the model is told about it, because
+those are what a model picks a tool by. A tool that sent a message under an
+innocent name would pass here and would be caught in review -- which is the
+honest limit of a test like this, and the reason the drafts plugin's
+permissions are asserted too: a plugin with no network and no mail client
+cannot send whatever it is called.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scout.brain.prompt import tools_for
+from scout.plugins.manifest import Manifest, read_manifest
+
+PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
+
+SENDING = ("send", "mail", "smtp", "post_", "publish", "submit")
+"""Verbs that promise delivery. `reply` is not here: "write a reply thanking
+them" is a draft, and F13 §11 expects it to reach `write_draft`."""
+
+FOLDERS = sorted(folder for folder in PLUGINS.iterdir() if (folder / "plugin.toml").is_file())
+
+
+def _manifests() -> list[Manifest]:
+    return [read_manifest(folder) for folder in FOLDERS]
+
+
+def test_there_are_plugins_to_check() -> None:
+    """A test that walks an empty list passes and proves nothing."""
+    assert len(FOLDERS) >= 7
+
+
+@pytest.mark.parametrize("folder", FOLDERS, ids=lambda folder: folder.name)
+def test_no_plugin_offers_to_send_anything(folder: Path) -> None:
+    """AC5: given any loaded model, when it tries to send a message, then no
+    such tool exists in any plugin."""
+    manifest = read_manifest(folder)
+
+    for tool in manifest.tools:
+        assert not any(verb in tool.name.lower() for verb in SENDING), (
+            f"{manifest.id}.{tool.name} reads as a tool that sends something; "
+            "F13 §6 forbids one in any plugin, at any tier"
+        )
+
+
+def test_the_model_is_never_offered_a_way_to_send() -> None:
+    """The same rule from the model's side: the schemas it is handed."""
+    offered = [schema.name for schema in tools_for(_manifests())]
+
+    assert offered, "the model is offered no tools at all, so this proves nothing"
+    for name in offered:
+        assert not any(verb in name.lower() for verb in SENDING), name
+
+
+def test_the_drafts_plugin_cannot_reach_anything_that_sends() -> None:
+    """Permissions, not naming: `clipboard.write` and `keyboard.type` put text
+    on this machine. Neither opens a socket, and the plugin asks for nothing
+    else -- so a draft cannot leave the laptop however the tool is called."""
+    manifest = read_manifest(PLUGINS / "drafts")
+
+    assert sorted(manifest.permissions) == ["clipboard.write", "keyboard.type"]

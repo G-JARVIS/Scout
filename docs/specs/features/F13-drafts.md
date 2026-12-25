@@ -146,3 +146,30 @@ Guard rules specific to this feature:
   revised draft is delivered and confirmed again, as a new draft.
 - The design spec does not say what happens to a draft the user never
   confirms. Assumed: it is dropped at the end of the turn.
+
+Settled in T2.14, and recorded here because the spec reads otherwise:
+
+- **One declared tier, the higher one.** §6 gives the clipboard path T1 and the
+  window path T2. A manifest declares one tier per tool and the Guard reads it
+  before the call, so the alternative to declaring T2 is asking the plugin at
+  call time what tier this call is -- a second Guard, in the least auditable
+  place. T2 for both, which is also what §4.4 asks for on the clipboard path,
+  and which is what makes §4.5 true: the confirmation carries the arguments, so
+  a confirmed draft is a read draft.
+- **The confirmation kinds in §4.3 and AC2 are one notch above their tiers.**
+  §4.3 calls the window path T2 and then describes T3's confirmation ("a click
+  or typed confirmation"); AC2 says the same. The Guard owns the mapping from
+  tier to kind, so a T2 draft is confirmed by voice or click. The tiers are
+  from the design spec's feature table and win; the prose is what needs fixing.
+- **Which destination is the brain's to choose.** §4.2 wants the window when
+  the user is composing there, and the active window title is already in the
+  brain's prompt. Reading that title in the plugin instead would mean granting
+  it `screen.capture` -- screenshots, to read a title -- and the model gets the
+  title for free. Left out, the destination is the clipboard (§3).
+- **`draft.ready` is not implemented, and §7 is the reason it will have to be.**
+  The panel is handed the call's own arguments, so it already shows the whole
+  draft; a second message carrying the same text would be a second copy to keep
+  out of the logs. But the `sensitive` flag that keeps a draft out of the audit
+  row (§7) is the same flag ADR 0009 says should mask the panel's copy, and the
+  pipeline does not mask it today. The day it does, §6 needs `draft.ready` to
+  stay true. T2.37 is the masking, T2.38 is the message.

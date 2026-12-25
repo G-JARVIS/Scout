@@ -1046,3 +1046,93 @@ async def test_dictation_without_the_plugin_says_so(
 
     assert outcomes.status == "failed"
     assert "dictation plugin" in outcomes.reply
+
+
+# Drafts, the F13 feature
+
+DRAFT = "Dear Professor Rao,\n\nMay I have a week's extension?\n\nThank you,\nAarav"
+
+
+def _writes_a_draft(built: dict[str, Any], arguments: dict[str, Any]) -> None:
+    """A model that answers the way F13 §11 expects one to."""
+    with_brain(
+        built,
+        [
+            [
+                Chunk(
+                    kind=ChunkKind.TOOL_REQUEST,
+                    tool_request=ToolRequest(
+                        id="call-1", tool="drafts.write_draft", arguments=arguments
+                    ),
+                )
+            ],
+            [Chunk(kind=ChunkKind.TEXT, text="Read it before you send it.")],
+        ],
+    )
+
+
+async def test_a_draft_reaches_the_clipboard_and_the_panel_shows_all_of_it(
+    built: dict[str, Any], clipboard: FakeClipboard
+) -> None:
+    """F13 AC1, AC3 and §7 in one turn, because they are one turn: the whole
+    draft is in front of the user when they are asked, the clipboard is where
+    it goes when nothing else was named, and what is written down afterwards is
+    the length rather than the mail."""
+    _writes_a_draft(built, {"text": DRAFT})
+
+    turn = asyncio.ensure_future(
+        built["pipeline"].typed("write an email to my professor asking for an extension")
+    )
+    await answer_the_confirmation(built, granted=True)
+    outcomes = await turn
+
+    assert outcomes.status == "ok"
+    assert clipboard.text == DRAFT
+    payload = built["sent"].of("confirmation.requested")[-1].payload
+    assert payload.args_preview["text"] == DRAFT, "a summary is not a draft (§6)"
+    args_json = built["store"].execute("SELECT args_json FROM actions").fetchone()[0]
+    assert "extension" not in args_json, "the audit log keeps a draft's length, not the draft"
+
+
+async def test_a_draft_the_user_refuses_is_not_delivered(
+    built: dict[str, Any], clipboard: FakeClipboard, keyboard: FakeKeyboard
+) -> None:
+    """AC4: nothing is typed and the clipboard is unchanged.
+
+    The command itself ends `ok`, which is not a contradiction: a refusal on
+    the brain route is answered rather than dropped -- the model is told the
+    user said no and says something back. What the refusal has to show is that
+    nothing was delivered, which is the rest of this test.
+
+    What it deliberately does not assert is a row in `actions`: there is none,
+    although `confirmation` has a `denied` value for exactly this and the
+    dictation path writes one. Asserting the absence would hold the gap in
+    place, so it is written down as T2.39 instead.
+    """
+    clipboard.text = "whatever was there before"
+    _writes_a_draft(built, {"text": DRAFT, "destination": "window"})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("write a message saying i will be late"))
+    await answer_the_confirmation(built, granted=False)
+    outcomes = await turn
+
+    assert outcomes.status == "ok"
+    assert keyboard.typed == []
+    assert clipboard.text == "whatever was there before"
+
+
+async def test_a_draft_for_the_window_is_typed_once_it_is_allowed(
+    built: dict[str, Any], keyboard: FakeKeyboard
+) -> None:
+    """AC2, and AC6 with it: the draft ends in a newline and is not sent by
+    one. `type_text` is reached through the Guard, as every tool is."""
+    _writes_a_draft(built, {"text": DRAFT + "\n", "destination": "window"})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("draft a reply thanking them"))
+    await answer_the_confirmation(built, granted=True)
+    outcomes = await turn
+
+    assert outcomes.status == "ok"
+    assert keyboard.typed == [DRAFT]
+    action = built["store"].execute("SELECT plugin_id, tool, confirmation FROM actions").fetchone()
+    assert tuple(action) == ("drafts", "write_draft", "click")

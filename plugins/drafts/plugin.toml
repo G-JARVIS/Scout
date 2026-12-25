@@ -1,0 +1,47 @@
+id = "drafts"
+name = "Drafts"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Write an email or a message and leave it where the user can edit and send it"
+permissions = ["clipboard.write", "keyboard.type"]
+
+# No phrases. `F13-drafts.md` §4.1: "The brain writes the draft; this feature is
+# the delivery." The rule router can recognise "write an email to my professor",
+# but it cannot write the mail, so a phrase here would reach a tool with nothing
+# to deliver. Every command in F13 §11 is routed to the brain for that reason.
+
+# There is no `send_*` tool here, and F13 §6 makes that a rule rather than an
+# omission: no tool in any plugin may send a message, at any tier. Sending is
+# the one thing a mistaken draft cannot be taken back from, and the whole point
+# of the feature is that the user presses send themselves.
+
+[[tools]]
+name = "write_draft"
+description = """Put a draft you have written where the user can read it, edit \
+it and send it themselves. Scout cannot send anything, so this is how a mail or \
+a message reaches them: on the clipboard, or typed into the window in front when \
+that is where they are already composing -- you are told its title. Leave \
+`destination` out for the clipboard, which is where a draft goes when there is \
+nowhere better. Pass the whole draft as `text`: the user is shown all of it and \
+has to agree before it is delivered."""
+risk_tier = 2
+undoable = false
+phrases = []
+
+[tools.params]
+# Sensitive, like dictation's `text`, and for the plainer of the two reasons:
+# §7 keeps a draft out of the audit log, which is built from the arguments and
+# masks whatever carries this flag.
+#
+# What the flag does *not* do today is mask the confirmation panel's copy -- the
+# pipeline hands the panel the call's own arguments -- and F13 §6 needs exactly
+# that: "The confirmation shows the whole draft, not a summary of it." So the
+# draft is readable where it has to be read and masked where it is written down.
+# ADR 0009 says the panel's copy should be masked too, which is T2.37; §5's
+# `draft.ready` is what keeps §6 true once it is, and that is T2.38.
+#
+# 2000 is the cap a declared argument may ask for (`05-ipc-protocol.md`'s
+# schema, enforced by the manifest loader), and dictation's `text` has the same
+# one. A mail that does not fit is a mail the model should have written shorter.
+text = { type = "string", maxLength = 2000, sensitive = true }
+destination = { type = "string", enum = ["clipboard", "window"], optional = true }
