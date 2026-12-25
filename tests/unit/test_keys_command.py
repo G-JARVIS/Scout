@@ -225,3 +225,64 @@ async def test_the_app_runs_with_no_key_after_a_remove(
         assert provider_for(connection, Settings()) is None
 
     assert await main(["--health"]) == 0
+
+
+# What is stored, without saying what it is (T2.33)
+
+
+async def test_status_reports_stored_and_missing(
+    typed: list[str], credential_store: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await main(["keys", "set", "gemini"])
+    capsys.readouterr()
+
+    assert await main(["keys", "status"]) == 0
+
+    lines = dict(
+        line.split() for line in capsys.readouterr().out.splitlines() if len(line.split()) == 2
+    )
+    assert lines["gemini"] == "stored"
+    assert lines["groq"] == "missing"
+    assert set(lines) == set(KINDS), "every kind is accounted for, not only the stored ones"
+
+
+async def test_status_never_prints_the_key(
+    typed: list[str], credential_store: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The one thing this command must not do, and the reason it exists."""
+    await main(["keys", "set", "gemini"])
+    capsys.readouterr()
+
+    await main(["keys", "status"])
+
+    output = capsys.readouterr().out
+    assert TYPED_KEY not in output
+    for fragment in (TYPED_KEY[:6], TYPED_KEY[-6:]):
+        assert fragment not in output, "not a prefix, not a suffix, not a fingerprint"
+
+
+async def test_status_never_logs_the_key(typed: list[str], credential_store: object) -> None:
+    await main(["keys", "set", "gemini"])
+
+    with structlog.testing.capture_logs() as entries:
+        await main(["keys", "status"])
+
+    for entry in entries:
+        assert TYPED_KEY not in repr(entry), entry["event"]
+
+
+async def test_status_with_nothing_stored_is_not_a_failure(
+    credential_store: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fresh installation has no keys, and asking about them is not an error."""
+    assert await main(["keys", "status"]) == 0
+
+    assert "stored" not in capsys.readouterr().out
+
+
+async def test_status_takes_no_provider(credential_store: object) -> None:
+    """It reports every kind, so naming one would be a second way to ask."""
+    with pytest.raises(SystemExit) as refused:
+        await main(["keys", "status", "gemini"])
+
+    assert refused.value.code == 2
