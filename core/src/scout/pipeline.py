@@ -214,6 +214,20 @@ class Pipeline:
 
     # The three things the shell can start
 
+    @property
+    def host(self) -> PluginHost:
+        """The loader, for whoever has to rebuild the rules after it changes."""
+        return self._host
+
+    def rules_changed(self, router: RuleRouter) -> None:
+        """Replace the rule router, after plugins were approved or turned off.
+
+        The router is built from the loaded manifests, so it is only correct
+        for as long as that set does not change -- and from T2.6 it changes
+        while Scout is running (F10 §4.2 and §4.5).
+        """
+        self._router = router
+
     async def spoken(self, capture: Capture, *, dictation: bool = False) -> Outcomes:
         """Run one spoken request: capture, transcribe, route, act, reply."""
         self._capture = capture

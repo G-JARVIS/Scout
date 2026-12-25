@@ -18,6 +18,7 @@ from scout.guard.tiers import Tier
 from scout.router.rules import Rule, RuleError, rules_from_manifest
 from scout.sdk.context import SCOPES
 from scout.sdk.schema import Parameter, SchemaError
+from scout.version import as_numbers, core_version
 
 __all__ = ["MANIFEST_NAME", "Manifest", "ManifestError", "ToolDeclaration"]
 
@@ -66,6 +67,13 @@ class Manifest:
     permissions: tuple[str, ...]
     tools: tuple[ToolDeclaration, ...]
     folder: Path
+    min_core_version: tuple[int, int, int] = (0, 0, 0)
+    """The oldest core this plugin says it works on (T2.1).
+
+    Checked at read time rather than carried for information: a plugin written
+    against an API this core does not have fails somewhere in the middle of a
+    command, and the manifest is the one place it can say so first.
+    """
 
     @property
     def rules(self) -> list[Rule]:
@@ -143,8 +151,28 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
     )
 
 
-def read_manifest(folder: Path) -> Manifest:
+def _core_problem(declared: object, core: str) -> tuple[tuple[int, int, int], str | None]:
+    """The `min_core_version` field, and what is wrong with it."""
+    if declared is None:
+        # Not required: a plugin that makes no claim is read as working on
+        # this one, which is what every plugin written before the field did.
+        return (0, 0, 0), None
+    try:
+        needed = as_numbers(str(declared))
+    except ValueError as error:
+        return (0, 0, 0), f"min_core_version: {error}"
+    if needed > as_numbers(core):
+        return needed, f"it needs core {declared!s} and this core is {core}"
+    return needed, None
+
+
+def read_manifest(folder: Path, *, core: str | None = None) -> Manifest:
     """Read and validate the manifest in a plugin folder.
+
+    Args:
+        folder: The folder holding `plugin.toml`.
+        core: The running core's version. Injected so a test can check the
+            comparison rather than the machine it runs on.
 
     Raises:
         ManifestError: Anything wrong with it, with every problem listed.
@@ -171,6 +199,10 @@ def read_manifest(folder: Path) -> Manifest:
     permissions = [str(scope) for scope in data.get("permissions", [])]
     problems.extend(_permission_problems(permissions))
 
+    needs_core, core_problem = _core_problem(data.get("min_core_version"), core or core_version())
+    if core_problem is not None:
+        problems.append(core_problem)
+
     tools: list[ToolDeclaration] = []
     for entry in data.get("tools", []):
         declared, tool_problems = _tool_from(entry)
@@ -192,6 +224,7 @@ def read_manifest(folder: Path) -> Manifest:
         permissions=tuple(permissions),
         tools=tuple(tools),
         folder=folder,
+        min_core_version=needs_core,
     )
     # Building the rules validates every phrase, including ADR 0008's rule that
     # a phrase above T1 may not end in a slot. Done here so a bad phrase stops

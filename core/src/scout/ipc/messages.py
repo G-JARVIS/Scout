@@ -354,6 +354,10 @@ class PluginPermissionRequestedPayload(Payload):
     version: str
     source: Literal["builtin", "local", "registry"]
     permissions: list[str]
+    permission_words: list[str] = Field(
+        default_factory=list,
+        description="`permissions`, one sentence each, as the screen shows them (T2.3)",
+    )
     tools: list[PluginTool]
 
 
@@ -385,6 +389,59 @@ class PluginStateChanged(Frame):
     direction: ClassVar[Direction] = "to_shell"
     type: Literal["plugin.state.changed"] = "plugin.state.changed"
     payload: PluginStateChangedPayload
+
+
+class PluginRow(Payload):
+    """One installed plugin, as the settings screen lists it (F10 §5)."""
+
+    plugin_id: str
+    name: str
+    version: str
+    source: Literal["builtin", "local", "registry"]
+    state: Literal["loaded", "pending", "disabled", "error"]
+    permissions: list[str]
+    permission_words: list[str] = Field(
+        description="The same scopes in plain words; the shell shows these (T2.3)"
+    )
+    tools: int
+    problem: str | None = Field(default=None, description="Why it is not loaded, for the user")
+
+
+class PluginsListedPayload(Payload):
+    plugins: list[PluginRow]
+
+
+class PluginsListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["plugins.listed"] = "plugins.listed"
+    payload: PluginsListedPayload
+
+
+class PluginsRescan(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.rescan"] = "plugins.rescan"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class PluginsSetEnabledPayload(Payload):
+    plugin_id: str
+    enabled: bool
+
+
+class PluginsSetEnabled(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.set_enabled"] = "plugins.set_enabled"
+    payload: PluginsSetEnabledPayload
+
+
+class PluginsRemovePayload(Payload):
+    plugin_id: str
+
+
+class PluginsRemove(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.remove"] = "plugins.remove"
+    payload: PluginsRemovePayload
 
 
 class ModeActivatePayload(Payload):
@@ -535,6 +592,12 @@ class ReminderFiredPayload(Payload):
     task_id: UUID
     title: str
     remind_at: str
+    late: bool = False
+    """Whether its time passed while Scout was not running (F14 §4.5).
+
+    The shell says so in the notification. "Submit the form" at nine in the
+    morning, with nothing to say it was due last night, is a reminder the user
+    reads as now."""
 
 
 class ReminderFired(Frame):
@@ -567,6 +630,52 @@ class BriefingDismissed(Frame):
     direction: ClassVar[Direction] = "to_core"
     type: Literal["briefing.dismissed"] = "briefing.dismissed"
     payload: Payload = Payload()
+
+
+TaskStatus = Literal["open", "done", "cancelled"]
+"""The three states `06-data-model.md` gives a task. The same three the
+`tasks.status` column checks, so the panel and the table cannot drift."""
+
+
+class TaskRow(Payload):
+    """One task, as the panel shows it (F14 §5).
+
+    Four fields and no notes: the panel is a list to glance at, and the notes
+    are the long part the user wrote for themselves.
+    """
+
+    task_id: UUID
+    title: str
+    remind_at: str | None
+    status: TaskStatus
+
+
+class TasksListedPayload(Payload):
+    tasks: list[TaskRow] = Field(default_factory=list)
+
+
+class TasksListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["tasks.listed"] = "tasks.listed"
+    payload: TasksListedPayload
+
+
+class TasksUpdatedPayload(Payload):
+    """Completing or cancelling from the panel.
+
+    `status` is where it is going, not what it did: the panel has a Done button
+    and a Cancel button, and `06-data-model.md` already names the two states
+    they lead to. An open task cannot be "updated" to open.
+    """
+
+    task_id: UUID
+    status: Literal["done", "cancelled"]
+
+
+class TasksUpdated(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["tasks.updated"] = "tasks.updated"
+    payload: TasksUpdatedPayload
 
 
 class SuggestionOfferedPayload(Payload):
@@ -648,6 +757,9 @@ ToCoreMessage = Annotated[
     | ConfirmationAnswered
     | ActionUndo
     | PluginPermissionAnswered
+    | PluginsRescan
+    | PluginsSetEnabled
+    | PluginsRemove
     | ModeActivate
     | SettingsSet
     | Query
@@ -655,7 +767,8 @@ ToCoreMessage = Annotated[
     | DataExport
     | DataErase
     | SuggestionAnswered
-    | BriefingDismissed,
+    | BriefingDismissed
+    | TasksUpdated,
     Field(discriminator="type"),
 ]
 
@@ -676,12 +789,14 @@ ToShellMessage = Annotated[
     | ActionFinished
     | PluginPermissionRequested
     | PluginStateChanged
+    | PluginsListed
     | ModeChanged
     | SettingsChanged
     | QueryResult
     | MutateResult
     | DataExportReady
     | ReminderFired
+    | TasksListed
     | SuggestionOffered
     | MetricsUpdated
     | BriefingReady
@@ -722,6 +837,10 @@ MESSAGES: tuple[type[Frame], ...] = (
     PluginPermissionRequested,
     PluginPermissionAnswered,
     PluginStateChanged,
+    PluginsListed,
+    PluginsRescan,
+    PluginsSetEnabled,
+    PluginsRemove,
     ModeActivate,
     ModeChanged,
     SettingsSet,
@@ -736,6 +855,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     ReminderFired,
     BriefingReady,
     BriefingDismissed,
+    TasksListed,
+    TasksUpdated,
     SuggestionOffered,
     SuggestionAnswered,
     MetricsUpdated,

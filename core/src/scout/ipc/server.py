@@ -37,6 +37,7 @@ from websockets.http11 import Request, Response
 from scout.ipc.messages import MAX_FRAME_BYTES, Hello, MessageError, parse_frame
 from scout.ipc.protocol import PROTOCOL_VERSION, CloseCode, Frame, protocol_major
 from scout.log import get_logger
+from scout.version import core_version
 
 __all__ = [
     "ALLOWED_ORIGIN",
@@ -249,7 +250,7 @@ class IpcServer:
         return HelloOk(
             corr_id=hello.id,
             payload=HelloOkPayload(
-                core_version=_core_version(),
+                core_version=core_version(),
                 profile_name="default",
                 state="idle",
                 mode=None,
@@ -273,15 +274,6 @@ class IpcServer:
                 log.warning("ipc.bad_frame", problem=str(error))
                 continue
             await self._on_frame(frame)
-
-
-def _core_version() -> str:
-    from importlib.metadata import PackageNotFoundError, version  # noqa: PLC0415 - only needed here
-
-    try:
-        return version("scout-core")
-    except PackageNotFoundError:  # pragma: no cover - installed in every real run
-        return "0.0.0"
 
 
 def read_token_from_environment() -> str:

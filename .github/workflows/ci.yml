@@ -230,9 +230,21 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
 
+      # The three ignores are `notify-rust`'s D-Bus crates, which reach the
+      # lock file through the notification plugin and are compiled only on
+      # Linux (`cfg(unix)`). Scout ships Windows binaries, so these are
+      # advisories about code that is never built -- and all three are
+      # "unmaintained", not a vulnerability. Every other warning still fails
+      # the job, and these three are listed by id so that a real advisory
+      # against the same crates is not hidden with them. Drop them when
+      # `notify-rust` moves to a maintained zbus (T2.44).
       - name: Audit Rust dependencies
         working-directory: desktop/src-tauri
-        run: cargo audit --deny warnings
+        run: >
+          cargo audit --deny warnings
+          --ignore RUSTSEC-2026-0370
+          --ignore RUSTSEC-2026-0371
+          --ignore RUSTSEC-2026-0372
 
   deps:
     name: dependency vulnerabilities

@@ -334,6 +334,7 @@ The core answers with `action.finished` carrying `status: "undone"`.
 | `version` | string | |
 | `source` | enum | `builtin`, `local`, `registry`. |
 | `permissions` | array of string | Scopes from the manifest. |
+| `permission_words` | array of string | The same scopes, one sentence each, in the words of `04-security-privacy.md`. The shell shows these and never the scope strings (T2.3). |
 | `tools` | array of object | `{name, description, risk_tier}`. |
 
 ### `plugin.permission.answered` →
@@ -351,6 +352,42 @@ The core answers with `action.finished` carrying `status: "undone"`.
 | `plugin_id` | string | |
 | `enabled` | boolean | |
 | `reason` | enum or null | `user`, `kill_switch`, `load_failed`, `version_mismatch`. |
+
+### `plugins.listed` ←
+
+Every plugin the core found, in the order it found them: shipped first, then
+the user's. Sent when a connection opens and after anything changes the list,
+so the settings screen never has to ask for it.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `plugins` | array of object | One row per folder. |
+
+Each row: `plugin_id`, `name`, `version`, `source` (`builtin`, `local`,
+`registry`), `state` (`loaded`, `pending`, `disabled`, `error`), `permissions`,
+`permission_words`, `tools` (a count), and `problem` — why it is not loaded, in
+words meant for the user, or null.
+
+### `plugins.rescan` →
+
+No payload. Look at the plugin folders again, for a user who has just dropped
+one in.
+
+### `plugins.set_enabled` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `plugin_id` | string | |
+| `enabled` | boolean | Off keeps the approval and the checksum (F10 §4.5). |
+
+### `plugins.remove` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `plugin_id` | string | Forgets the approval; the folder is the user's to delete. |
+
+There is deliberately no `plugins.install` or `plugins.approve` from a tool:
+every path into these four is a click in the settings screen (F10 §6).
 
 ### `mode.activate` →
 
@@ -439,6 +476,21 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 | `task_id` | UUID | |
 | `title` | string | |
 | `remind_at` | ISO 8601 | |
+| `late` | boolean | Its time passed while Scout was not running (F14 §4.5). |
+
+### `tasks.listed` ←
+
+Sent when the list changes and once per connection, so the panel never has to
+ask. `tasks` is an array of `{ task_id, title, remind_at, status }`;
+`remind_at` is null where the task has no reminder, and `status` is `open`,
+`done` or `cancelled`.
+
+### `tasks.updated` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `task_id` | UUID | |
+| `status` | `done` or `cancelled` | The panel's two buttons. Answered with a fresh `tasks.listed`. |
 
 ### `briefing.ready` ←
 
@@ -516,14 +568,14 @@ stops the speech; the shell takes the banner away without waiting.
 | `command.routed`, `command.finished`, `reply.text`, `clarification.requested`, `tts.state` | ← |
 | `confirmation.requested`, `action.started`, `action.finished` | ← |
 | `confirmation.answered`, `action.undo` | → |
-| `plugin.permission.requested`, `plugin.state.changed` | ← |
-| `plugin.permission.answered`, `mode.activate`, `settings.set` | → |
+| `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
+| `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
 | `mode.changed`, `settings.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready` | ← |
-| `reminder.fired`, `suggestion.offered`, `metrics.updated`, `error` | ← |
+| `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
 | `briefing.ready` | ← |
-| `suggestion.answered`, `briefing.dismissed` | → |
+| `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
 
 ## Open questions
 

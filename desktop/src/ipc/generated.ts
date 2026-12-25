@@ -41,6 +41,8 @@ export type QueryResource = "actions" | "commands" | "memories" | "tasks" | "plu
 
 export type MutateResource = "memories" | "tasks" | "plugins" | "providers";
 
+export type TaskStatus = "open" | "done" | "cancelled";
+
 export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "internal";
 
 export interface HelloPayload {
@@ -194,6 +196,8 @@ export interface PluginPermissionRequestedPayload {
   version: string;
   source: "builtin" | "local" | "registry";
   permissions: string[];
+  /** `permissions`, one sentence each, as the screen shows them (T2.3) */
+  permission_words: string[];
   tools: PluginTool[];
 }
 
@@ -214,6 +218,33 @@ export interface PluginStateChangedPayload {
   plugin_id: string;
   enabled: boolean;
   reason: "user" | "kill_switch" | "load_failed" | "version_mismatch" | null;
+}
+
+export interface PluginsListedPayload {
+  plugins: PluginRow[];
+}
+
+export interface PluginRow {
+  plugin_id: string;
+  name: string;
+  version: string;
+  source: "builtin" | "local" | "registry";
+  state: "loaded" | "pending" | "disabled" | "error";
+  permissions: string[];
+  /** The same scopes in plain words; the shell shows these (T2.3) */
+  permission_words: string[];
+  tools: number;
+  /** Why it is not loaded, for the user */
+  problem: string | null;
+}
+
+export interface PluginsSetEnabledPayload {
+  plugin_id: string;
+  enabled: boolean;
+}
+
+export interface PluginsRemovePayload {
+  plugin_id: string;
 }
 
 export interface ModeActivatePayload {
@@ -284,6 +315,7 @@ export interface ReminderFiredPayload {
   task_id: string;
   title: string;
   remind_at: string;
+  late: boolean;
 }
 
 export interface BriefingReadyPayload {
@@ -297,6 +329,22 @@ export interface BriefingLine {
 }
 
 export type Payload = Record<string, never>;
+
+export interface TasksListedPayload {
+  tasks: TaskRow[];
+}
+
+export interface TaskRow {
+  task_id: string;
+  title: string;
+  remind_at: string | null;
+  status: TaskStatus;
+}
+
+export interface TasksUpdatedPayload {
+  task_id: string;
+  status: "done" | "cancelled";
+}
 
 export interface SuggestionOfferedPayload {
   suggestion_id: string;
@@ -460,6 +508,26 @@ export interface PluginStateChangedMessage extends EnvelopeBase {
   payload: PluginStateChangedPayload;
 }
 
+export interface PluginsListedMessage extends EnvelopeBase {
+  type: "plugins.listed";
+  payload: PluginsListedPayload;
+}
+
+export interface PluginsRescanMessage extends EnvelopeBase {
+  type: "plugins.rescan";
+  payload: EmptyPayload;
+}
+
+export interface PluginsSetEnabledMessage extends EnvelopeBase {
+  type: "plugins.set_enabled";
+  payload: PluginsSetEnabledPayload;
+}
+
+export interface PluginsRemoveMessage extends EnvelopeBase {
+  type: "plugins.remove";
+  payload: PluginsRemovePayload;
+}
+
 export interface ModeActivateMessage extends EnvelopeBase {
   type: "mode.activate";
   payload: ModeActivatePayload;
@@ -530,6 +598,16 @@ export interface BriefingDismissedMessage extends EnvelopeBase {
   payload: Payload;
 }
 
+export interface TasksListedMessage extends EnvelopeBase {
+  type: "tasks.listed";
+  payload: TasksListedPayload;
+}
+
+export interface TasksUpdatedMessage extends EnvelopeBase {
+  type: "tasks.updated";
+  payload: TasksUpdatedPayload;
+}
+
 export interface SuggestionOfferedMessage extends EnvelopeBase {
   type: "suggestion.offered";
   payload: SuggestionOfferedPayload;
@@ -562,6 +640,9 @@ export type ToCoreMessage =
   | ConfirmationAnsweredMessage
   | ActionUndoMessage
   | PluginPermissionAnsweredMessage
+  | PluginsRescanMessage
+  | PluginsSetEnabledMessage
+  | PluginsRemoveMessage
   | ModeActivateMessage
   | SettingsSetMessage
   | QueryMessage
@@ -569,6 +650,7 @@ export type ToCoreMessage =
   | DataExportMessage
   | DataEraseMessage
   | BriefingDismissedMessage
+  | TasksUpdatedMessage
   | SuggestionAnsweredMessage;
 
 export type ToShellMessage =
@@ -588,6 +670,7 @@ export type ToShellMessage =
   | ActionFinishedMessage
   | PluginPermissionRequestedMessage
   | PluginStateChangedMessage
+  | PluginsListedMessage
   | ModeChangedMessage
   | SettingsChangedMessage
   | QueryResultMessage
@@ -595,6 +678,7 @@ export type ToShellMessage =
   | DataExportReadyMessage
   | ReminderFiredMessage
   | BriefingReadyMessage
+  | TasksListedMessage
   | SuggestionOfferedMessage
   | MetricsUpdatedMessage
   | ErrorMessage;

@@ -1,6 +1,6 @@
 [project]
 name = "scout-core"
-version = "0.0.1"
+version = "0.2.0"
 description = "Scout core service: audio, speech, router, brain, Guard, plugins, memory, store"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -44,6 +44,7 @@ dependencies = [
     # "Asia/Kolkata" without this and every named zone in `settings.timezone`
     # would fail on the machines Scout runs on (F14 §4.2).
     "tzdata>=2024.1",
+    "apscheduler>=3.11,<4",
 ]
 
 [project.scripts]

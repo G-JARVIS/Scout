@@ -11,7 +11,12 @@ import type {
   BriefingReadyPayload,
   ConfirmationKind,
   ConfirmationRequestedPayload,
+  PluginPermissionRequestedPayload,
+  PluginRow,
+  PluginsListedPayload,
   StateChangedPayload,
+  TaskRow,
+  TasksListedPayload,
 } from "../ipc/generated";
 import type { OrbView } from "../orb/state";
 
@@ -44,6 +49,29 @@ export interface SessionState {
    * the lines, because they come from the user's own tasks.
    */
   briefing: BriefingLine[];
+  /** Every plugin the core found, as it last listed them (F10 §5). */
+  plugins: PluginRow[];
+  /** True while the plugins screen is open. */
+  pluginsOpen: boolean;
+  /**
+   * The approval request the core is waiting on, by plugin id (F10 §4.3).
+   *
+   * The answer has to carry the `request_id` the core sent, so that an answer
+   * to a screen the user saw ten minutes ago cannot approve a manifest that
+   * has changed since.
+   */
+  pluginRequests: Record<string, string>;
+  /** The open tasks, as the core last listed them (F14 §5, T2.16). */
+  tasks: TaskRow[];
+  /**
+   * True while the task panel is open.
+   *
+   * F14 §4.4 opens it by clicking the notification. Windows does not give the
+   * notification plugin a click to listen for, so a reminder opens the panel
+   * itself: the user has just been interrupted by Scout either way, and the
+   * panel is what the interruption is about. Recorded in F14 §12.
+   */
+  tasksOpen: boolean;
 }
 
 export const INITIAL: SessionState = {
@@ -54,6 +82,11 @@ export const INITIAL: SessionState = {
   partial: "",
   boxOpen: false,
   reply: "",
+  plugins: [],
+  pluginsOpen: false,
+  pluginRequests: {},
+  tasks: [],
+  tasksOpen: false,
   sessionId: null,
   briefing: [],
 };
@@ -66,7 +99,12 @@ export type Action =
   | { kind: "box.open" }
   | { kind: "box.close" }
   | { kind: "box.submitted" }
-  | { kind: "briefing.dismissed" };
+  | { kind: "briefing.dismissed" }
+  | { kind: "plugins.open" }
+  | { kind: "plugins.close" }
+  | { kind: "plugins.answered"; pluginId: string }
+  | { kind: "tasks.open" }
+  | { kind: "tasks.close" };
 
 /**
  * The next state after something happens.
@@ -104,6 +142,26 @@ export function reduce(state: SessionState, action: Action): SessionState {
 
     case "briefing.dismissed":
       return { ...state, briefing: [] };
+
+    case "plugins.open":
+      return { ...state, pluginsOpen: true };
+
+    case "plugins.close":
+      return { ...state, pluginsOpen: false };
+
+    case "plugins.answered": {
+      // The request is spent either way: approved or declined, the core is no
+      // longer waiting on it, and a second click must not answer it twice.
+      const rest = Object.fromEntries(
+        Object.entries(state.pluginRequests).filter(([pluginId]) => pluginId !== action.pluginId),
+      );
+      return { ...state, pluginRequests: rest };
+    }
+    case "tasks.open":
+      return { ...state, tasksOpen: true };
+
+    case "tasks.close":
+      return { ...state, tasksOpen: false };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -171,6 +229,31 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       const payload = frame.payload as unknown as BriefingReadyPayload;
       return { ...state, briefing: [...payload.lines] };
     }
+
+    case "plugins.listed": {
+      const payload = frame.payload as unknown as PluginsListedPayload;
+      return { ...state, plugins: payload.plugins };
+    }
+
+    case "plugin.permission.requested": {
+      // §4.3: a plugin nobody has approved is not loaded, so the screen that
+      // asks is the only thing that can change that. It opens itself.
+      const payload = frame.payload as unknown as PluginPermissionRequestedPayload;
+      return {
+        ...state,
+        pluginsOpen: true,
+        pluginRequests: { ...state.pluginRequests, [payload.plugin_id]: payload.request_id },
+      };
+    }
+    case "tasks.listed": {
+      const payload = frame.payload as unknown as TasksListedPayload;
+      return { ...state, tasks: payload.tasks };
+    }
+
+    case "reminder.fired":
+      // The notification itself is a side effect and belongs to the app, not
+      // to a reducer: what happens here is that the panel comes up with it.
+      return { ...state, tasksOpen: true };
 
     case "shutdown":
       // The core said it is going away, which is different from noticing that

@@ -87,12 +87,12 @@ means infrastructure with no feature ID of its own.
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
 | T2.0 | Feature specs for F10 to F16 from the template, plus 30 more golden commands (10 Hinglish) in `tests/eval/commands.yaml` | INF | All | Done |
-| T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Not started |
-| T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Not started |
-| T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Not started |
-| T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Not started |
-| T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Not started |
-| T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Not started |
+| T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Done |
+| T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Done |
+| T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Done |
+| T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Done |
+| T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Done |
+| T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Done |
 | T2.7 | `modes` plugin and `modes` table, including `allowed_tools_json` enforcement | F11 | IP | Done |
 | T2.8 | Mode activation over IPC (`mode.activate`, `mode.changed`) | F11 | IP | Done |
 | T2.9 | Mode timers through the scheduler (the 50-minute study timer) | F11 | VC | Done |
@@ -102,7 +102,7 @@ means infrastructure with no feature ID of its own.
 | T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Done |
 | T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Done |
 | T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Done |
-| T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Not started |
+| T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Done |
 | T2.17 | `memory` plugin and `memories` table with view, edit and delete | F15 | BD | Not started |
 | T2.18 | fastembed embeddings and sqlite-vec retrieval of the top 5 memories | F15 | BD | Not started |
 | T2.19 | Save a memory only on "remember" or on user approval of a proposal | F15 | BD | Not started |
@@ -129,6 +129,8 @@ means infrastructure with no feature ID of its own.
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
+| T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Not started |
+| T2.44 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus | F14 | SC | Not started |
 | T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)

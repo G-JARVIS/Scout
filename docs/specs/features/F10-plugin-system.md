@@ -146,10 +146,11 @@ the granted scopes is refused rather than queued for confirmation.
 
 ## 12. Open questions
 
-- The design spec does not say where a *shipped* plugin's approval comes from.
-  Assumed: the plugins Scout ships with are approved at install, because the
-  user already approved Scout; a first run that asked for six approvals would
-  train people to click through them.
+- ~~The design spec does not say where a *shipped* plugin's approval comes
+  from.~~ **Settled (T2.6).** The plugins Scout ships with are approved at
+  install: the user already approved Scout, and a first run that asked for six
+  approvals would train people to click through them. Everything in the user's
+  plugin folder is pending until they approve it.
 - Nothing says what happens to a plugin's data when it is removed. Assumed:
   nothing, in v0.2 — plugins have no storage of their own yet.
 - Whether a plugin may declare a *new* permission scope, or only the seventeen
@@ -159,5 +160,38 @@ the granted scopes is refused rather than queued for confirmation.
   the list in code because workspace modes (F11) need an API on `ctx` and the
   design spec names no scope for them. The rule stands as written -- a
   third-party plugin still cannot invent one.
-- The design spec says a checksum is "recorded at install" but not what to do
-  when it changes. The rule in §4.4 is this spec's.
+- ~~The design spec says a checksum is "recorded at install" but not what to do
+  when it changes.~~ The rule in §4.4 is this spec's, and T2.4 implements it:
+  the row holds a digest per file as well as one for the folder, so the plugin
+  goes back to pending **and the message names the file** that changed.
+- ~~What should happen when a user plugin declares a shipped plugin's id.~~
+  **Settled (T2.6).** The shipped folder is read first and the user's folder
+  cannot claim an id already taken: the approval, the Guard's grants and the
+  audit log are all keyed by id, so merging them would mean approving one
+  plugin and running another.
+
+Settled in T2.1 to T2.6:
+
+- **`min_core_version` is checked, not just carried.** A plugin written against
+  an API this core does not have fails somewhere in the middle of someone's
+  command; the manifest is the one place it can say so first. Anything after
+  the patch number is ignored, so a plugin that works on `0.2.0` works on
+  `0.2.0-rc1`. The core's own version has one source (`scout.version`), because
+  a plugin refused for needing a newer core than the one reporting itself is an
+  afternoon lost.
+- **Approval is the whole declared set or nothing**, and the answer carries the
+  `request_id` the core sent. If the manifest changed between the screen and
+  the click, the sets no longer match and the approval is refused rather than
+  applied: the user would otherwise be approving something they never read.
+- **The words belong to the core.** `permission_words` travels with every
+  permission list, and the shell renders it. A shell that mapped scopes to
+  friendlier sentences of its own could drift from what the Guard enforces,
+  which is the one thing an approval screen may not do.
+- **An ungranted API is a refusal with a name.** `ctx` has no attribute for a
+  scope that was not granted, and the error says which scope is missing instead
+  of "AttributeError" -- the message holds a plugin id and a scope and nothing
+  else, so it is safe to show (AC7).
+- **The settings screen is reached from the tray.** Scout's window is an orb;
+  §6 says every path into approving a plugin is a click, so there has to be a
+  click to make. The screen also opens itself when the core asks about a
+  pending plugin.
