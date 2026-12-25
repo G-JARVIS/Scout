@@ -124,19 +124,19 @@ class WindowsAudio:
         except ImportError as error:  # pragma: no cover - the dependency is pinned
             raise CapabilityError("the audio library is not installed") from error
 
-        speakers = AudioUtilities.GetSpeakers()
-        if speakers is None:
-            raise CapabilityError("this machine has no audio output device")
         try:
+            # A machine with nothing to play through does not answer with None:
+            # asking for the default endpoint raises "element not found", and a
+            # build runner and a desktop with every output disabled both land
+            # here. The user should hear a sentence, not a COM status code.
+            speakers = AudioUtilities.GetSpeakers()
+            if speakers is None:
+                raise CapabilityError("this machine has no audio output device")
             # comtypes builds an interface's methods at run time from the COM type
             # information, so neither the pointer type nor the methods on it can be
             # described to a type checker.
             endpoint: object = speakers.EndpointVolume
         except COMError as error:
-            # A machine with no output device does not answer with None: it hands
-            # back a device whose volume interface cannot be built. A build runner
-            # and a desktop with every output disabled both land here, and the user
-            # should hear a sentence rather than a COM status code.
             raise CapabilityError("this machine has no audio output device") from error
         return endpoint
 

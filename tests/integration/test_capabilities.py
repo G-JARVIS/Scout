@@ -278,19 +278,17 @@ async def test_the_volume_can_be_read_where_there_is_an_output_device() -> None:
 async def test_a_machine_with_no_output_device_hears_a_sentence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A build runner found this: the device object is handed back either way.
+    """A build runner found this, and it is not the None the old guard expected.
 
-    `GetSpeakers()` does not answer with None when there is nothing to play
-    through; the volume interface raises instead, and the raw COM status code
-    reached the user as "set_volume did not work: COMError".
+    Asking for the default output endpoint on a machine that has none raises
+    "element not found" rather than answering with None, and the raw COM status
+    code reached the user as "set_volume did not work: COMError".
     """
 
-    class Deaf:
-        @property
-        def EndpointVolume(self) -> object:  # noqa: N802 - the library's own name
-            raise COMError(-2147023728, "Element not found.", (None,) * 5)
+    def no_device() -> object:
+        raise COMError(-2147023728, "Element not found.", (None,) * 5)
 
-    monkeypatch.setattr(AudioUtilities, "GetSpeakers", staticmethod(Deaf))
+    monkeypatch.setattr(AudioUtilities, "GetSpeakers", staticmethod(no_device))
 
     with pytest.raises(CapabilityError, match="no audio output device"):
         await WindowsAudio().volume()
