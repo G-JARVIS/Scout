@@ -7,6 +7,8 @@
 
 import type { UnknownFrame } from "../ipc";
 import type {
+  BriefingLine,
+  BriefingReadyPayload,
   ConfirmationKind,
   ConfirmationRequestedPayload,
   StateChangedPayload,
@@ -34,6 +36,14 @@ export interface SessionState {
   reply: string;
   /** The session a typed command continues, or null to start a new one. */
   sessionId: string | null;
+  /**
+   * The start-up briefing, until the user dismisses it (F16, T2.21).
+   *
+   * Empty means there is nothing to show -- either it has been dismissed or the
+   * setting is off. The shell never decides what is in it: the core composes
+   * the lines, because they come from the user's own tasks.
+   */
+  briefing: BriefingLine[];
 }
 
 export const INITIAL: SessionState = {
@@ -45,6 +55,7 @@ export const INITIAL: SessionState = {
   boxOpen: false,
   reply: "",
   sessionId: null,
+  briefing: [],
 };
 
 export type Action =
@@ -54,7 +65,8 @@ export type Action =
   | { kind: "answered" }
   | { kind: "box.open" }
   | { kind: "box.close" }
-  | { kind: "box.submitted" };
+  | { kind: "box.submitted" }
+  | { kind: "briefing.dismissed" };
 
 /**
  * The next state after something happens.
@@ -86,7 +98,12 @@ export function reduce(state: SessionState, action: Action): SessionState {
       return { ...state, boxOpen: false };
 
     case "box.submitted":
-      return { ...state, reply: "" };
+      // AC5: speaking or typing a command dismisses the briefing. A banner
+      // that stays up while the user is working is an obstacle.
+      return { ...state, reply: "", briefing: [] };
+
+    case "briefing.dismissed":
+      return { ...state, briefing: [] };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -148,6 +165,11 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         return { ...state, muted: typeof value === "boolean" ? value : state.muted };
       }
       return state;
+    }
+
+    case "briefing.ready": {
+      const payload = frame.payload as unknown as BriefingReadyPayload;
+      return { ...state, briefing: [...payload.lines] };
     }
 
     case "shutdown":

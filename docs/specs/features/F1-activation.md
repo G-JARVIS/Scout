@@ -162,12 +162,17 @@ precedes a command. The trigger is recorded; the assertion is on the route.
   spec does not cover that case. T1.2 decided it: the 0.8 s timer starts at the
   first speech, and a separate, longer patience (4 s, `no_speech_ms`) ends a
   capture in which nothing was ever said.
-- **The bundled phrase.** The design spec names a custom "Hey Scout" model, which
-  has to be trained before it exists (T1.33). Until then the bundled choice is
-  openWakeWord's pretrained "Hey Jarvis", which the spec already names as a
-  fallback a user can pick, and `settings.wake_word` defaults to `bundled`
-  rather than to a phrase. Scout does not claim to answer to "Hey Scout" before
-  that model is trained and pinned.
+- **The bundled phrase.** The design spec names a custom "Hey Scout" model,
+  which has to be trained before it exists. T1.33 built the trainer --
+  `scripts/train_wake_word.py`, synthetic speech from Scout's own Piper voice,
+  balanced against the confusable negatives ("hey scott", "boy scout") -- and
+  the slot: `wake_word = "bundled"` resolves to `hey_scout.onnx` when the
+  models folder has it and to openWakeWord's "Hey Jarvis" when it does not,
+  logging which. The model file itself is built, not fetched, so it is not in
+  `models.toml`: there is no URL and no digest for the fetcher to check, and
+  what vouches for it is the script that made it, which is in the repository
+  and reproducible from a seed. Shipping the trained file in the installer is
+  T2.46. Until then Scout does not claim to answer to "Hey Scout".
 - **Applying a changed phrase.** The gate and the device follow a settings
   change immediately; swapping to a *different* model needs a detector built
   from the new setting, which the request pipeline will pass in once it exists.

@@ -32,7 +32,9 @@ from pathlib import Path
 
 from scout import __version__
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
+from scout.autostart import TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ensure_provider, provider_for
+from scout.briefing import Briefing
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
@@ -48,18 +50,23 @@ from scout.config import (
     app_paths,
     delete_secret,
     load_settings,
+    save_settings,
     secret_exists,
     secret_ref_for,
+    with_setting,
     write_secret,
 )
 from scout.guard import Guard
 from scout.ipc import Frame, IpcServer, TokenMissingError
+from scout.ipc import messages as m
 from scout.ipc.messages import (
+    BriefingDismissed,
     Cancel,
     CaptureStart,
     CaptureStop,
     CommandSubmit,
     ConfirmationAnswered,
+    Hello,
     MicMute,
     ModeActivate,
     Ping,
@@ -72,6 +79,7 @@ from scout.plugins import PluginHost
 from scout.router import RuleRouter
 from scout.sdk import Capabilities
 from scout.store import Connection, RetentionJob, empty_cache, open_store
+from scout.store.connection import StoreError
 from scout.store.records import start_session, verify_chain
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.tts import PiperTts, Speaker, SpeechError
@@ -98,12 +106,12 @@ async def main(argv: Sequence[str] | None = None) -> int:
     configure_logging(log_dir=paths.logs_dir)
     settings = load_settings(paths.config_file)
 
-    if getattr(options, "command", None) == "keys":
-        # Before the bus, the store and the IPC server: these are commands the
-        # user runs in a terminal, not a core that serves a shell.
-        if options.action == "status":
-            return _keys_status()
-        return _keys(options.action, options.provider)
+    # `scout keys ...` and `scout autostart ...` are answered before the bus,
+    # the store and the IPC server: they are commands the user runs in a
+    # terminal, not a core that serves a shell.
+    done = await _subcommand(options, settings, paths.config_file)
+    if done is not None:
+        return done
 
     async with EventBus() as bus:
         log.info(
@@ -123,6 +131,11 @@ async def main(argv: Sequence[str] | None = None) -> int:
         # Any screenshot still on disk belongs to a request that never
         # finished; `06-data-model.md` §1 says the cache is emptied on start.
         empty_cache(paths.cache_dir)
+
+        # The setting travels in `config.toml` and the Task Scheduler entry does
+        # not, so a machine restored from a backup has the setting and no entry.
+        # Checked on every start, and never allowed to stop one.
+        await _reconcile_autostart(settings)
 
         session = _Session(bus)
         try:
@@ -147,6 +160,81 @@ async def main(argv: Sequence[str] | None = None) -> int:
                 await session.close()
                 await session.server.stop()
     return 0
+
+
+async def _subcommand(
+    options: argparse.Namespace, settings: Settings, config_file: Path
+) -> int | None:
+    """The exit code if this invocation was a terminal command, else None."""
+    command = getattr(options, "command", None)
+    if command == "autostart":
+        return await _autostart(options.action, settings, config_file)
+    if command == "keys":
+        if options.action == "status":
+            return _keys_status()
+        return _keys(options.action, options.provider)
+    return None
+
+
+async def _autostart(action: str, settings: Settings, config_file: Path) -> int:
+    """`scout autostart on|off|status`.
+
+    The setting and the Task Scheduler entry are written together, because a
+    user who turns this on in a terminal and finds it off in the settings
+    screen has been lied to by one of them.
+    """
+    entry = Autostart(executable=_executable(), arguments=_start_arguments())
+    if action == "status":
+        state = await entry.state()
+        sys.stdout.write(
+            f"start at login: {state.value} (setting: "
+            f"{'on' if settings.start_at_login else 'off'})\n"
+            f"  runs: {entry.entry.runs}\n"
+        )
+        return 0 if state is not State.UNSUPPORTED else 1
+
+    wanted = action == "on"
+    try:
+        state = await entry.apply(wanted=wanted)
+    except AutostartError as error:
+        sys.stdout.write(f"Windows refused: {error}\n")
+        return 1
+
+    if state is State.UNSUPPORTED:
+        sys.stdout.write("Starting at login needs Windows' task scheduler.\n")
+        return 1
+
+    save_settings(config_file, with_setting(settings, start_at_login=wanted))
+    sys.stdout.write(
+        f"Scout will {'start' if wanted else 'not start'} when you sign in "
+        f"(Task Scheduler entry {TASK_NAME!r}, {state.value}, no administrator rights).\n"
+    )
+    return 0
+
+
+async def _reconcile_autostart(settings: Settings) -> None:
+    """Make Windows agree with `settings.start_at_login`, quietly (T2.40)."""
+    try:
+        state = await Autostart(executable=_executable(), arguments=_start_arguments()).apply(
+            wanted=settings.start_at_login
+        )
+    except AutostartError as error:
+        # Logged, not raised: Scout is already running, so the only thing lost
+        # is the next start, and a core that refused to come up because of it
+        # would lose this one too.
+        log.warning("autostart.not_applied", problem=str(error))
+        return
+    log.info("autostart.checked", state=state.value, wanted=settings.start_at_login)
+
+
+def _executable() -> Path:
+    """What Windows should start: the packaged build, or this interpreter."""
+    return Path(sys.executable)
+
+
+def _start_arguments() -> str:
+    """What to pass it. A checkout needs `-m scout`; a build needs nothing."""
+    return "" if Path(sys.executable).stem.casefold() == "scout" else "-m scout"
 
 
 def _verify_audit() -> int:
@@ -190,6 +278,8 @@ class _Session:
         self._dictation = False
         self._settings: Settings | None = None
         self._turns: set[asyncio.Task[object]] = set()
+        self.briefing: Briefing | None = None
+        self._briefed = False
 
     def build(self, settings: Settings, connection: Connection) -> None:
         """Assemble the pipeline from the settings. Called once, at start-up.
@@ -214,6 +304,8 @@ class _Session:
         # reaches it through the `tasks` scope rather than opening the database
         # (T2.15).
         self.tasks = StoredTasks(connection, zone=settings.timezone)
+        # F16: it reads the same task store a plugin would, and nothing else.
+        self.briefing = Briefing(self.tasks, mode=settings.briefing)
         host.capabilities = replace(host.capabilities, modes=self.modes, tasks=self.tasks)
 
         self.speaker = _speaker()
@@ -241,6 +333,9 @@ class _Session:
         )
 
     async def handle(self, frame: Frame) -> None:
+        if self._about_the_briefing(frame):
+            return
+
         if isinstance(frame, Ping) and self.server is not None:
             # Liveness, and the one frame that needs nothing from the pipeline.
             await self.server.send(Pong(corr_id=frame.id))
@@ -269,6 +364,59 @@ class _Session:
                 self.speaker.set_muted(self._muted)
         else:
             log.info("ipc.frame.ignored", type=getattr(frame, "type", "?"))
+
+    def _about_the_briefing(self, frame: Frame) -> bool:
+        """The two frames that are about the briefing, and nothing else.
+
+        Separate from `handle` because neither is a request: one is the shell
+        connecting and one is the user cutting Scout off, and both are answered
+        before the pipeline exists -- a briefing on a start where the provider
+        is missing is still a briefing.
+        """
+        if isinstance(frame, Hello):
+            # The briefing happens on a connection rather than on a request,
+            # and only on the first of a run: a shell restart must not repeat
+            # it (F16 AC3).
+            self._start(self._brief())
+            return True
+        if isinstance(frame, BriefingDismissed):
+            # AC5: a key, a click or a command stops the speech at once.
+            if self.speaker is not None:
+                self.speaker.interrupt()
+            log.info("briefing.dismissed")
+            return True
+        return False
+
+    async def _brief(self) -> None:
+        """Say what is waiting, once, when the shell first connects (F16).
+
+        Failures are logged and dropped: a briefing is a courtesy, and a core
+        that fails to start because it could not greet the user is worse than a
+        quiet start.
+        """
+        if self._briefed or self.briefing is None:
+            return
+        self._briefed = True
+        try:
+            lines = await self.briefing.compose()
+        except (OSError, StoreError) as error:
+            log.warning("briefing.failed", problem=str(error))
+            return
+        if not lines:
+            return
+
+        await self._send(
+            m.BriefingReady(
+                payload=m.BriefingReadyPayload(
+                    lines=tuple(m.BriefingLine(kind=line.kind, text=line.text) for line in lines),
+                    spoken=self.briefing.spoken,
+                )
+            )
+        )
+        if self.briefing.spoken and self.speaker is not None:
+            # §4.4: speech obeys the F4 mute, which the speaker already knows
+            # about -- a muted Scout shows the briefing and stays quiet.
+            await self.speaker.say(" ".join(line.text for line in lines))
 
     def _capture(self) -> Capture:
         """A fresh capture. One per turn: a capture is used once."""
@@ -476,6 +624,12 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     )
 
     commands = parser.add_subparsers(dest="command")
+    autostart = commands.add_parser("autostart", help="start Scout when you sign in")
+    autostart.add_argument(
+        "action",
+        choices=("on", "off", "status"),
+        help="register the logon entry, remove it, or say what Windows has",
+    )
     keys = commands.add_parser("keys", help="store or remove a provider key")
     actions = keys.add_subparsers(dest="action", required=True)
     actions.add_parser("status", help="say which providers have a key stored")

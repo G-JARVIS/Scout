@@ -129,12 +129,40 @@ they are the feature's evaluation rows.
 
 ## 12. Open questions
 
-- The design spec does not give a default for the setting. Assumed: **on and
-  spoken**, because a P1 feature that is off by default is not shipped. This is
-  the first thing to change if the beta finds it irritating.
-- Nothing says what the greeting should be, or whether it varies with the time
-  of day. Assumed: a plain greeting, with the name only when a memory holds
-  one.
+- ~~The design spec does not give a default for the setting.~~ **Settled
+  (T2.21).** `briefing = "on"`: spoken and shown. A P1 feature that is off by
+  default is not shipped, and `silent` covers the shared room. The first thing
+  to change if the beta finds it irritating.
+- ~~Nothing says what the greeting should be.~~ **Settled (T2.21).** "Hello."
+  and, when a memory holds a name, "Hello, <name>." It does not vary with the
+  time of day: "good evening" at 2 am is worse than "hello" at any hour, and a
+  machine that has been awake since yesterday does not know which it is.
+
+Settled in T2.21 and T2.40:
+
+- **The briefing is composed apart from being sent.** `scout.briefing` returns
+  lines; `main` sends and speaks them. Every rule in §4 is a rule about the
+  lines, so every one of them is tested without a shell, a speaker or a clock.
+- **The name is the only part that waits on memory.** F15 is a separate
+  feature and may be off, absent or still loading its model; a briefing that
+  failed because it could not look up a name would be a briefing nobody sees.
+- **Reminder times are said in the user's zone, not UTC.** "11 pm" and "the
+  next day" are the same instant, and only one of them is what the user set.
+- **An unknown `settings.timezone` costs the times, not the briefing.** It
+  falls back to UTC and logs, because a typo in a setting should not make
+  start-up silent.
+- **Nothing is read when the setting is off.** Not composed and then
+  discarded: a briefing that is off does not touch the task table either.
+- **The key listener lives only while the banner is up.** A shell that
+  answered every keystroke in the app would dismiss a briefing that was never
+  shown, and send the core a frame about nothing.
+- **Starting at login is a per-user Task Scheduler entry** (T2.40), written
+  with `/RL LIMITED` so it runs with the user's own rights. The `Run` registry
+  key is invisible in Windows' own UI, a Startup shortcut cannot say "only
+  after logon", and a service needs administrator rights --
+  `04-security-privacy.md` rules that out. The setting and the entry are kept
+  apart on purpose: `settings.start_at_login` is what the user asked for and
+  `Autostart.state()` is what Windows actually has, and they can disagree.
 - Whether a late reminder (F14 §4.5) fires inside the briefing or as its own
   notification is unanswered. Assumed: as its own notification, so a reminder
   is never only a line in a briefing the user talked over.

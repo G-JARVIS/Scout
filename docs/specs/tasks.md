@@ -79,7 +79,7 @@ means infrastructure with no feature ID of its own.
 | T1.30 | First 50 evaluation commands, 20 per person from daily use | INF | All | Not started |
 | T1.31 | Benchmark every v0.1 stage against the latency budget on the reference laptop | INF | VC | Harness done; needs the reference laptop |
 | T1.32 | Cancellation with Esc and with the spoken word "stop" | INF | VC | Done |
-| T1.33 | Train the custom "Hey Scout" model and pin it; until then the bundled phrase is openWakeWord's "Hey Jarvis" | F1 | VC | Not started |
+| T1.33 | Trainer for the custom "Hey Scout" model from synthetic speech, and the models-folder slot `wake_word = "bundled"` prefers; the trained file itself is built by `scripts/train_wake_word.py`, not committed | F1 | VC | Done |
 | T1.34 | Wire the pipeline: trigger or typed text through transcription, the routes, the Guard, the plugins and the reply to the recorded rows; end-to-end test; measure the simple command end to end | F1–F9 | IP | Done |
 
 ## Phase 2 — v0.2 Friends beta (M2, F10–F16)
@@ -107,7 +107,7 @@ means infrastructure with no feature ID of its own.
 | T2.18 | fastembed embeddings and sqlite-vec retrieval of the top 5 memories | F15 | BD | Not started |
 | T2.19 | Save a memory only on "remember" or on user approval of a proposal | F15 | BD | Not started |
 | T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Not started |
-| T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Not started |
+| T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
 | T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Not started |
 | T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Not started |
 | T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
@@ -126,9 +126,10 @@ means infrastructure with no feature ID of its own.
 | T2.37 | Mask the confirmation panel's copy of a sensitive argument, which ADR 0009 requires and the pipeline does not do: a dictated passage is shown in full today | F5, F13 | BD | Not started |
 | T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Not started |
 | T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
-| T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Not started |
+| T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
+| T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

@@ -286,6 +286,18 @@ export interface ReminderFiredPayload {
   remind_at: string;
 }
 
+export interface BriefingReadyPayload {
+  lines: BriefingLine[];
+  spoken: boolean;
+}
+
+export interface BriefingLine {
+  kind: "greeting" | "tasks" | "reminders" | "nothing";
+  text: string;
+}
+
+export type Payload = Record<string, never>;
+
 export interface SuggestionOfferedPayload {
   suggestion_id: string;
   command_id: string;
@@ -508,6 +520,16 @@ export interface ReminderFiredMessage extends EnvelopeBase {
   payload: ReminderFiredPayload;
 }
 
+export interface BriefingReadyMessage extends EnvelopeBase {
+  type: "briefing.ready";
+  payload: BriefingReadyPayload;
+}
+
+export interface BriefingDismissedMessage extends EnvelopeBase {
+  type: "briefing.dismissed";
+  payload: Payload;
+}
+
 export interface SuggestionOfferedMessage extends EnvelopeBase {
   type: "suggestion.offered";
   payload: SuggestionOfferedPayload;
@@ -546,6 +568,7 @@ export type ToCoreMessage =
   | MutateMessage
   | DataExportMessage
   | DataEraseMessage
+  | BriefingDismissedMessage
   | SuggestionAnsweredMessage;
 
 export type ToShellMessage =
@@ -571,6 +594,7 @@ export type ToShellMessage =
   | MutateResultMessage
   | DataExportReadyMessage
   | ReminderFiredMessage
+  | BriefingReadyMessage
   | SuggestionOfferedMessage
   | MetricsUpdatedMessage
   | ErrorMessage;

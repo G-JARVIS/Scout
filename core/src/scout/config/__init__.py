@@ -19,7 +19,13 @@ from scout.config.secrets import (
     secret_ref_for,
     write_secret,
 )
-from scout.config.settings import ConfigError, Settings, load_settings
+from scout.config.settings import (
+    ConfigError,
+    Settings,
+    load_settings,
+    save_settings,
+    with_setting,
+)
 
 __all__ = [
     "AppPaths",
@@ -31,7 +37,9 @@ __all__ = [
     "delete_secret",
     "load_settings",
     "read_secret",
+    "save_settings",
     "secret_exists",
     "secret_ref_for",
+    "with_setting",
     "write_secret",
 ]

@@ -22,6 +22,10 @@ dependencies = [
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
     "rapidfuzz>=4.0,<5",
+    # Writing `config.toml` back out. Reading it is `tomllib`, which the
+    # standard library has; writing is not, and a hand-rolled writer would
+    # mangle the first setting whose value needs quoting.
+    "tomli-w>=1.0,<2",
     # Windows audio and WMI, for the system plugin's volume and brightness.
     # Imported inside the capability methods: both initialise COM, and a core
     # that could not start on a machine with no audio device would be a worse

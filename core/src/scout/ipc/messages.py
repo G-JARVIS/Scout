@@ -543,6 +543,32 @@ class ReminderFired(Frame):
     payload: ReminderFiredPayload
 
 
+class BriefingLine(Payload):
+    """One line of the start-up briefing, and what it is about (F16 §5)."""
+
+    kind: Literal["greeting", "tasks", "reminders", "nothing"]
+    text: str
+
+
+class BriefingReadyPayload(Payload):
+    lines: tuple[BriefingLine, ...]
+    spoken: bool
+
+
+class BriefingReady(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["briefing.ready"] = "briefing.ready"
+    payload: BriefingReadyPayload
+
+
+class BriefingDismissed(Frame):
+    """The user cut the briefing off: a key, a click or a command (AC5)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["briefing.dismissed"] = "briefing.dismissed"
+    payload: Payload = Payload()
+
+
 class SuggestionOfferedPayload(Payload):
     suggestion_id: UUID
     command_id: UUID
@@ -628,7 +654,8 @@ ToCoreMessage = Annotated[
     | Mutate
     | DataExport
     | DataErase
-    | SuggestionAnswered,
+    | SuggestionAnswered
+    | BriefingDismissed,
     Field(discriminator="type"),
 ]
 
@@ -657,6 +684,7 @@ ToShellMessage = Annotated[
     | ReminderFired
     | SuggestionOffered
     | MetricsUpdated
+    | BriefingReady
     | Error,
     Field(discriminator="type"),
 ]
@@ -706,6 +734,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     DataExportReady,
     DataErase,
     ReminderFired,
+    BriefingReady,
+    BriefingDismissed,
     SuggestionOffered,
     SuggestionAnswered,
     MetricsUpdated,

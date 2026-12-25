@@ -41,9 +41,12 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 
 __all__ = [
     "BUNDLED_MODEL",
+    "BUNDLED_MODELS",
     "CUSTOM_MODEL_HINT",
     "DEFAULT_THRESHOLD",
+    "FALLBACK_MODEL",
     "FEATURE_MODELS",
+    "SCOUT_MODEL",
     "OpenWakeWord",
     "WakeWordDetector",
     "WakeWordError",
@@ -56,9 +59,25 @@ log = get_logger(__name__)
 #: The two models every wake word shares: audio to mel, mel to embedding.
 FEATURE_MODELS: Final = ("melspectrogram.onnx", "embedding_model.onnx")
 
-#: openWakeWord's pretrained "Hey Jarvis", which ships as the bundled choice
-#: until the custom "Hey Scout" model is trained (T1.33).
-BUNDLED_MODEL: Final = "hey_jarvis_v0.1.onnx"
+#: The trained "Hey Scout" model (T1.33). Produced by
+#: `scripts/train_wake_word.py` from synthetic speech and placed in the models
+#: folder beside the downloaded ones. It is not in `models.toml`: it is built
+#: rather than fetched, so there is no URL and no digest for the fetcher to
+#: check -- the thing that vouches for it is the script that made it.
+SCOUT_MODEL: Final = "hey_scout.onnx"
+
+#: openWakeWord's pretrained "Hey Jarvis". The fallback: a machine where the
+#: custom model has not been built still has a wake word, and says in the log
+#: which phrase it is listening for, because "Hey Scout" silently not working
+#: is worse than "Hey Jarvis" working.
+FALLBACK_MODEL: Final = "hey_jarvis_v0.1.onnx"
+
+#: What `wake_word = "bundled"` resolves to, newest first.
+BUNDLED_MODELS: Final = (SCOUT_MODEL, FALLBACK_MODEL)
+
+BUNDLED_MODEL: Final = FALLBACK_MODEL
+"""Deprecated name for `FALLBACK_MODEL`; kept so settings and tests that named
+it keep working."""
 
 CUSTOM_MODEL_HINT: Final = (
     "Put the model in Scout's models folder and set wake_word = "
@@ -311,13 +330,31 @@ def resolve_model(choice: WakeWordChoice) -> Path | None:
     if choice.kind is WakeWordKind.OFF:
         return None
     if choice.kind is WakeWordKind.BUNDLED:
-        return model_dir() / BUNDLED_MODEL
+        return _bundled()
 
     assert choice.file is not None  # noqa: S101 - WakeWordChoice guarantees it
     path = model_dir() / choice.file
     if not path.is_file():
         raise WakeWordError(f"{choice.file} is not in {model_dir()}. {CUSTOM_MODEL_HINT}")
     return path
+
+
+def _bundled() -> Path:
+    """The trained "Hey Scout" model if it has been built, else "Hey Jarvis".
+
+    Returning the fallback's path when neither exists is deliberate: the
+    detector then fails with "the model is not in <folder>", which names the
+    folder the user has to put a model in. Returning None here would instead
+    look like the wake word being switched off.
+    """
+    folder = model_dir()
+    for name in BUNDLED_MODELS:
+        path = folder / name
+        if path.is_file():
+            if name != SCOUT_MODEL:
+                log.info("wake_word.fallback_phrase", model=name, wanted=SCOUT_MODEL)
+            return path
+    return folder / FALLBACK_MODEL
 
 
 def detector_for(
