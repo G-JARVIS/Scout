@@ -12,8 +12,10 @@ from __future__ import annotations
 from scout.config.paths import AppPaths, app_paths
 from scout.config.secrets import (
     SecretNotFoundError,
+    SecretStoreError,
     delete_secret,
     read_secret,
+    secret_exists,
     secret_ref_for,
     write_secret,
 )
@@ -23,11 +25,13 @@ __all__ = [
     "AppPaths",
     "ConfigError",
     "SecretNotFoundError",
+    "SecretStoreError",
     "Settings",
     "app_paths",
     "delete_secret",
     "load_settings",
     "read_secret",
+    "secret_exists",
     "secret_ref_for",
     "write_secret",
 ]

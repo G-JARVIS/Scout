@@ -159,6 +159,16 @@ class FakeScreen:
         return SimpleNamespace(path=path, width=800, height=600, title="notes.txt", scope=scope)
 
 
+class FakeKeyboard:
+    """Where dictated text lands instead of the focused window (F5)."""
+
+    def __init__(self) -> None:
+        self.typed: list[str] = []
+
+    async def type_text(self, text: str) -> None:
+        self.typed.append(text)
+
+
 class FakeMedia:
     """The play/pause keys, so a mode that stops the music has something to stop."""
 
@@ -251,6 +261,11 @@ def media() -> FakeMedia:
 
 
 @pytest.fixture
+def keyboard() -> FakeKeyboard:
+    return FakeKeyboard()
+
+
+@pytest.fixture
 def clipboard() -> FakeClipboard:
     return FakeClipboard("Ring Priya on 9876543210 about the viva tomorrow.")
 
@@ -268,6 +283,7 @@ def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
     media: FakeMedia,
     clipboard: FakeClipboard,
     screen: FakeScreen,
+    keyboard: FakeKeyboard,
 ) -> dict[str, Any]:
     """The real pipeline, with the operating system and the model doubled."""
     guard = Guard()
@@ -277,6 +293,7 @@ def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
         "media": media,
         "clipboard": clipboard,
         "screen": screen,
+        "keyboard": keyboard,
     }
     host = PluginHost(guard, Capabilities(**capabilities))
     host.load_all(PLUGIN_ROOT)
@@ -312,6 +329,7 @@ def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
         "media": media,
         "clipboard": clipboard,
         "screen": screen,
+        "keyboard": keyboard,
     }
 
 
@@ -950,3 +968,81 @@ async def _next_confirmation(built: dict[str, Any], *, after: int) -> Any:
             return asked[-1].payload
         await asyncio.sleep(0.01)
     raise AssertionError("the pipeline never asked a second time")
+
+
+# Dictation, through the plugin and the Guard (T2.30)
+
+
+def dictated(built: dict[str, Any], text: str, clip: Path) -> Capture:
+    """A capture the fake transcriber will hear as `text`."""
+    built["transcriber"].text = text
+    wav_at(clip)
+    return Capture(MemorySource([*read_frames(clip), QUIET, QUIET, QUIET]), ScriptedVad())
+
+
+async def test_dictation_types_the_cleaned_text(
+    built: dict[str, Any], tmp_path: Path, keyboard: FakeKeyboard
+) -> None:
+    """F5 AC1 to AC3, end to end: spoken words reach the keyboard, cleaned.
+
+    Through the `dictation` plugin rather than a typist of its own, so the
+    Guard is on this path too: `02-architecture.md` §2 says it is on the path
+    of every tool call, and a second way to reach the keyboard would be a way
+    around it.
+    """
+    # The filler sits in the middle, which is the only place cleanup removes
+    # one: at the start it may be the subject ("Like it or not").
+    capture = dictated(built, "i will um send the notes tonight", tmp_path / "dictate.wav")
+
+    turn = asyncio.ensure_future(built["pipeline"].spoken(capture, dictation=True))
+    await answer_the_confirmation(built, granted=True)
+    outcomes = await turn
+
+    assert keyboard.typed == ["I will send the notes tonight."], "the filler went, the words stayed"
+    assert outcomes.route == "dictation"
+    assert outcomes.status == "ok"
+
+
+async def test_dictation_is_recorded_as_a_guarded_action(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """The audit log has the call, and the dictated text is masked in it: F5 §7
+    keeps dictation out of the command transcript, and the argument is declared
+    sensitive."""
+    capture = dictated(built, "my password is hunter two", tmp_path / "secret.wav")
+
+    turn = asyncio.ensure_future(built["pipeline"].spoken(capture, dictation=True))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    rows = built["store"].execute("SELECT plugin_id, tool, args_json FROM actions").fetchall()
+    assert [(row["plugin_id"], row["tool"]) for row in rows] == [("dictation", "type_text")]
+    assert "hunter two" not in rows[0]["args_json"], "a sensitive argument is masked"
+    assert verify_chain(built["store"]) == []
+
+
+async def test_dictation_refused_types_nothing(
+    built: dict[str, Any], tmp_path: Path, keyboard: FakeKeyboard
+) -> None:
+    """A confirmation the user declines is not a confirmation."""
+    capture = dictated(built, "type this into the chat", tmp_path / "no.wav")
+
+    turn = asyncio.ensure_future(built["pipeline"].spoken(capture, dictation=True))
+    await answer_the_confirmation(built, granted=False)
+    outcomes = await turn
+
+    assert keyboard.typed == []
+    assert outcomes.status == "refused"
+
+
+async def test_dictation_without_the_plugin_says_so(
+    built: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A core with no dictation plugin reports it rather than failing silently."""
+    monkeypatch.delitem(built["host"]._plugins, "dictation")
+    capture = dictated(built, "anything at all", tmp_path / "none.wav")
+
+    outcomes = await built["pipeline"].spoken(capture, dictation=True)
+
+    assert outcomes.status == "failed"
+    assert "dictation plugin" in outcomes.reply

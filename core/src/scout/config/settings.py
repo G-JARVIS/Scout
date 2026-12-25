@@ -158,6 +158,16 @@ class Settings(BaseModel):
     stt_engine: Literal["local", "groq"] = "local"
     hotkey: str = "ctrl+alt+space"
 
+    # Which model answers. `F8-chat-and-qa.md` §7: "the provider is named in
+    # settings and the active one is shown in the panel". The row in the
+    # `providers` table holds the model, the base URL and the budget (ADR
+    # 0003); this names which of those rows to use, and None means the one
+    # marked `is_default`. A kind with no adapter yet -- `anthropic`,
+    # `ollama` -- is accepted and reported as unavailable at start-up rather
+    # than rejected here, because the settings file is not the place to learn
+    # which adapters this build happens to ship.
+    provider: Literal["gemini", "groq", "openai_compat", "anthropic", "ollama"] | None = None
+
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True

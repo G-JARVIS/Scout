@@ -61,11 +61,15 @@ class GeminiProvider:
         budget: Budget | None = None,
         client: httpx.AsyncClient | None = None,
         base_url: str = BASE_URL,
+        secret_ref: str | None = None,
     ) -> None:
         self._model = model
         self._budget = budget or Budget()
         self._client = client
         self._base_url = base_url
+        # `providers.secret_ref` names the entry, so a user with two keys can
+        # keep them apart. The default is the one name the setup wizard writes.
+        self._secret_ref = secret_ref or GEMINI_SECRET_REF
 
     @property
     def name(self) -> str:
@@ -129,10 +133,11 @@ class GeminiProvider:
         key in every heap dump and every repr for as long as Scout runs.
         """
         try:
-            return read_secret(GEMINI_SECRET_REF)
+            return read_secret(self._secret_ref)
         except SecretNotFoundError as error:
             raise ProviderError(
-                "no Gemini key is stored; add one in Settings or with keyring",
+                f"no Gemini key is stored; add one with 'scout keys set gemini' "
+                f"or under Scout / {self._secret_ref} in Credential Manager",
                 retryable=False,
             ) from error
 

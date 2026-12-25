@@ -179,7 +179,8 @@ class OpenAiCompatProvider:
             return read_secret(self._secret_ref)
         except SecretNotFoundError as error:
             raise ProviderError(
-                f"no {self._kind} key is stored; add one under Scout / {self._secret_ref} "
+                f"no {self._kind} key is stored; add one with "
+                f"'scout keys set {self._kind}' or under Scout / {self._secret_ref} "
                 "in Credential Manager",
                 retryable=False,
             ) from error
