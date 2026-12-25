@@ -100,7 +100,7 @@ means infrastructure with no feature ID of its own.
 | T2.11 | `screen` plugin: mss screenshot, preview before sending, delete right after use | F12 | IP | Done |
 | T2.12 | Masking of phone numbers, emails, Aadhaar and PAN patterns | F12 | BD | Done |
 | T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Done |
-| T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Not started |
+| T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Done |
 | T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Not started |
 | T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Not started |
 | T2.17 | `memory` plugin and `memories` table with view, edit and delete | F15 | BD | Not started |
@@ -123,6 +123,11 @@ means infrastructure with no feature ID of its own.
 | T2.34 | Make a started core work on a real machine: load the shipped plugin folder as well as the user's, initialise COM on the worker thread the capability runs on, ask the audio library for the interface it now returns, and pin a model the API still serves | F7, F8, F10 | VC | Done |
 | T2.35 | The rule router answers "open the site where I practise coding problems" with `open_app`: a phrase with a free slot swallows a sentence meant for the brain | F6 | VC | Not started |
 | T2.36 | `commands.total_ms` records 1 ms for a brain turn that took 2.4 s; the timeline does not cover the brain route | INF | VC | Not started |
+| T2.37 | Mask the confirmation panel's copy of a sensitive argument, which ADR 0009 requires and the pipeline does not do: a dictated passage is shown in full today | F5, F13 | BD | Not started |
+| T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Not started |
+| T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Not started |
+| T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Not started |
+| T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
