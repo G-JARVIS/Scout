@@ -361,6 +361,20 @@ class MemoryVectorRepository(Repository[MemoryVector]):
         self.delete(record.memory_id)
         return self.add(record)
 
+    def nearest(self, embedding: list[float], limit: int = 5) -> list[str]:
+        """The ids closest to this vector, nearest first (F15 §4.3, T2.18).
+
+        A `vec0` MATCH with a LIMIT, which is what sqlite-vec is for: the
+        alternative is reading every vector into Python and sorting there,
+        which is the same answer a thousand times more slowly.
+        """
+        rows = self._connection.execute(
+            "SELECT memory_id FROM memory_vectors "
+            "WHERE embedding MATCH vec_f32(?) AND k = ? ORDER BY distance",
+            (_vector_json(embedding), limit),
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
     def get(self, key: object) -> MemoryVector | None:
         row = self._connection.execute(
             "SELECT memory_id, embedding FROM memory_vectors WHERE memory_id = ?", (key,)

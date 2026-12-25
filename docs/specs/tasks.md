@@ -103,9 +103,9 @@ means infrastructure with no feature ID of its own.
 | T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Done |
 | T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Done |
 | T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Done |
-| T2.17 | `memory` plugin and `memories` table with view, edit and delete | F15 | BD | Not started |
-| T2.18 | fastembed embeddings and sqlite-vec retrieval of the top 5 memories | F15 | BD | Not started |
-| T2.19 | Save a memory only on "remember" or on user approval of a proposal | F15 | BD | Not started |
+| T2.17 | `memory` plugin and the `memories` table: remember, recall, forget | F15 | BD | Done |
+| T2.18 | fastembed embeddings in `sqlite-vec`, top-5 retrieval into the Brain's context | F15 | BD | Done |
+| T2.19 | Save rules: only on "remember ..." or an approved proposal; no credentials | F15 | BD | Done |
 | T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Not started |
 | T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
 | T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Not started |
@@ -131,7 +131,9 @@ means infrastructure with no feature ID of its own.
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
 | T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Not started |
 | T2.44 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus | F14 | SC | Not started |
+| T2.45 | Pin the fastembed model in `models.toml` with a digest, or write the exception into `04-security-privacy.md`; today it is fetched and verified by fastembed | F15 | SC | Not started |
 | T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
+| T2.47 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses | F15 | SC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

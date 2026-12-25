@@ -91,6 +91,7 @@ from scout.ipc.messages import (
     TasksUpdatedPayload,
 )
 from scout.log import configure_logging, get_logger
+from scout.memory import FastEmbedder, Keeper
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
@@ -295,6 +296,7 @@ class _Session:
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
         self.plugins: PluginRegistry | None = None
+        self.memory: Keeper | None = None
         #: Which plugin each outstanding approval request is about (F10 §4.3).
         self._asked: dict[UUID, str] = {}
         self.host: PluginHost | None = None
@@ -345,8 +347,15 @@ class _Session:
         self.tasks = StoredTasks(connection, zone=settings.timezone, changed=self._task_changed)
         # F16: it reads the same task store a plugin would, and nothing else.
         self.briefing = Briefing(self.tasks, mode=settings.briefing)
+        # F15. The embedder is lazy: the model is 130 MB and most starts never
+        # touch a memory, so it is loaded on the first one that does.
+        self.memory = Keeper(
+            connection, embedder=FastEmbedder(cache_dir=paths.models_dir / "fastembed")
+        )
         self.host = host
-        host.capabilities = replace(host.capabilities, modes=self.modes, tasks=self.tasks)
+        host.capabilities = replace(
+            host.capabilities, modes=self.modes, tasks=self.tasks, memory=self.memory
+        )
 
         self.speaker = _speaker()
         provider = _provider(settings, connection)
@@ -361,6 +370,7 @@ class _Session:
             transcriber=_transcriber(settings),
             speaker=self.speaker,
             provider=provider,
+            memory=self.memory,
             session_id=start_session(connection, channel="voice"),
             mask_sensitive=settings.mask_sensitive,
         )
