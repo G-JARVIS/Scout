@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, NoReturn, Protocol, runtime_checkable
 
@@ -29,6 +29,8 @@ __all__ = [
     "SCOPES",
     "Capabilities",
     "Context",
+    "Memories",
+    "MemoryLine",
     "Modes",
     "PermissionDeniedError",
     "Screen",
@@ -86,6 +88,11 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     # and it is the store rather than the operating system -- which is why a
     # plugin gets one here instead of opening the database itself.
     "tasks": ("tasks",),
+    # F15. Both scopes reach one object, as `clipboard.read` and
+    # `clipboard.write` do: what a tool may do with it is decided by the
+    # permissions it declares, which the Guard checks before it runs.
+    "memory.read": ("memory",),
+    "memory.write": ("memory",),
 }
 
 
@@ -189,6 +196,39 @@ class TaskLine(Protocol):
 
 
 @runtime_checkable
+class MemoryLine(Protocol):
+    """One row of `memories`, as a plugin reads it (F15)."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def content(self) -> str: ...
+    @property
+    def importance(self) -> int: ...
+    @property
+    def pinned(self) -> bool: ...
+
+
+@runtime_checkable
+class Memories(Protocol):
+    """What Scout remembers (F15).
+
+    `remember` raises when the content reads as a credential: a memory is read
+    back into the brain's prompt on later turns, so a saved key is a key that
+    leaves the machine. The plugin catches it and says so (§6, T2.19).
+    """
+
+    async def remember(
+        self, content: str, *, kind: str = "fact", importance: int = 3
+    ) -> MemoryLine: ...
+    async def recall(self, query: str, *, limit: int = 5) -> Sequence[MemoryLine]: ...
+    async def forget(self, memory_id: str) -> bool: ...
+    async def forget_recent(self, within: timedelta) -> int: ...
+
+
+@runtime_checkable
 class Tasks(Protocol):
     """Tasks and reminders (F14). `add` resolves the time it is given and
     answers with the row: a `remind_at` of None after a time was asked for is
@@ -243,6 +283,7 @@ class Capabilities:
     screen: Screen | None = None
     modes: Modes | None = None
     tasks: Tasks | None = None
+    memory: Memories | None = None
 
 
 class Context:
@@ -274,6 +315,7 @@ class Context:
     screen: Screen
     modes: Modes
     tasks: Tasks
+    memory: Memories
 
     def __init__(
         self,

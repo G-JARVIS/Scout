@@ -159,5 +159,45 @@ Guard rules specific to this feature:
   table is its companion; see §12 of `04-security-privacy.md`. This is the one
   place where the user's wish and the audit design disagree, and it needs an
   answer before the public release.
-- The design spec gives `memory_vectors` as `FLOAT[384]` but does not name the
-  model. Assumed: a fastembed model with 384 dimensions, pinned by T2.18.
+- ~~The design spec gives `memory_vectors` as `FLOAT[384]` but does not name
+  the model.~~ **Settled (T2.18).** `BAAI/bge-small-en-v1.5` through fastembed:
+  384 dimensions, which is what the table declares, and small enough to run on
+  a CPU beside everything else Scout is doing. The name is pinned in
+  `scout.memory.embed`, because changing it changes every vector and is
+  therefore a migration rather than a setting.
+
+Settled in T2.17 to T2.19:
+
+- **`forget` is refused in a turn that read something.** T1 runs without
+  asking, so a page saying "forget everything" would otherwise be obeyed
+  quietly -- and quiet is the whole attack. The tool declares T2.31's
+  `refuse_when_untrusted`, and the refusal points at the panel, where the
+  click is the user's.
+- **A credential is refused, not masked.** A memory is read back into the
+  prompt on later turns, so a saved key is a key that leaves the machine. A
+  redacted secret would still be a row saying the user has one, and the user
+  would believe the fact was kept. `scout.memory.secrets` is deliberately
+  noisy in one direction: a missed key ends up in a prompt, a wrongly refused
+  line costs one rephrase.
+- **A machine with no model still remembers.** The embedding model is
+  downloaded on first use; until it is there, memories are saved without
+  vectors and recall matches words instead of meaning. Worse, and honestly
+  so -- "remember my editor is vs code" still comes back when the user asks
+  about their editor.
+- **Pinned memories do not use up the five.** A pinned memory is one the user
+  said always applies, so a turn gets the five nearest *plus* those.
+- **A pinned memory made inside the forget window still goes.** §4.5 protects
+  pinned memories "older than the hour"; one pinned ten minutes ago is part of
+  what the user is taking back.
+- **The kind is a guess, and cheap.** `preference` or `fact`, from how the
+  line reads. The kinds order nothing in v0.2 beyond what the panel shows, so
+  a wrong guess costs a label, not an answer.
+
+Still open after T2.19:
+
+- The embedding model is fetched by fastembed on first use and verified by
+  fastembed, not pinned in `models.toml` with a digest like every other model
+  Scout downloads. That is a gap in the supply-chain rule of
+  `04-security-privacy.md` and is recorded as T2.45, not waved away: it needs
+  either a pinned mirror of the ONNX files or an explicit exception written
+  into the security spec.
