@@ -354,6 +354,10 @@ class PluginPermissionRequestedPayload(Payload):
     version: str
     source: Literal["builtin", "local", "registry"]
     permissions: list[str]
+    permission_words: list[str] = Field(
+        default_factory=list,
+        description="`permissions`, one sentence each, as the screen shows them (T2.3)",
+    )
     tools: list[PluginTool]
 
 
@@ -385,6 +389,59 @@ class PluginStateChanged(Frame):
     direction: ClassVar[Direction] = "to_shell"
     type: Literal["plugin.state.changed"] = "plugin.state.changed"
     payload: PluginStateChangedPayload
+
+
+class PluginRow(Payload):
+    """One installed plugin, as the settings screen lists it (F10 §5)."""
+
+    plugin_id: str
+    name: str
+    version: str
+    source: Literal["builtin", "local", "registry"]
+    state: Literal["loaded", "pending", "disabled", "error"]
+    permissions: list[str]
+    permission_words: list[str] = Field(
+        description="The same scopes in plain words; the shell shows these (T2.3)"
+    )
+    tools: int
+    problem: str | None = Field(default=None, description="Why it is not loaded, for the user")
+
+
+class PluginsListedPayload(Payload):
+    plugins: list[PluginRow]
+
+
+class PluginsListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["plugins.listed"] = "plugins.listed"
+    payload: PluginsListedPayload
+
+
+class PluginsRescan(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.rescan"] = "plugins.rescan"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class PluginsSetEnabledPayload(Payload):
+    plugin_id: str
+    enabled: bool
+
+
+class PluginsSetEnabled(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.set_enabled"] = "plugins.set_enabled"
+    payload: PluginsSetEnabledPayload
+
+
+class PluginsRemovePayload(Payload):
+    plugin_id: str
+
+
+class PluginsRemove(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["plugins.remove"] = "plugins.remove"
+    payload: PluginsRemovePayload
 
 
 class ModeActivatePayload(Payload):
@@ -622,6 +679,9 @@ ToCoreMessage = Annotated[
     | ConfirmationAnswered
     | ActionUndo
     | PluginPermissionAnswered
+    | PluginsRescan
+    | PluginsSetEnabled
+    | PluginsRemove
     | ModeActivate
     | SettingsSet
     | Query
@@ -649,6 +709,7 @@ ToShellMessage = Annotated[
     | ActionFinished
     | PluginPermissionRequested
     | PluginStateChanged
+    | PluginsListed
     | ModeChanged
     | SettingsChanged
     | QueryResult
@@ -694,6 +755,10 @@ MESSAGES: tuple[type[Frame], ...] = (
     PluginPermissionRequested,
     PluginPermissionAnswered,
     PluginStateChanged,
+    PluginsListed,
+    PluginsRescan,
+    PluginsSetEnabled,
+    PluginsRemove,
     ModeActivate,
     ModeChanged,
     SettingsSet,

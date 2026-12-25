@@ -242,7 +242,11 @@ class Plugin(Record):
     """An installed plugin, its granted scopes and the checksum taken at install."""
 
     TABLE: ClassVar[str] = "plugins"
-    JSON_COLUMNS: ClassVar[tuple[str, ...]] = ("manifest_json", "granted_permissions_json")
+    JSON_COLUMNS: ClassVar[tuple[str, ...]] = (
+        "manifest_json",
+        "granted_permissions_json",
+        "files_json",
+    )
 
     id: str
     name: str
@@ -252,6 +256,8 @@ class Plugin(Record):
     granted_permissions_json: list[str]
     enabled: bool = True
     sha256: str
+    files_json: dict[str, str] = Field(default_factory=dict)
+    """Each file in the folder and its digest, so a change can be named (T2.4)."""
     installed_at: Utc
 
 

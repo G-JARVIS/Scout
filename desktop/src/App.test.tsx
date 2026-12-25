@@ -187,3 +187,69 @@ describe("unsubscribing", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+describe("plugins (F10 §4.3, T2.3)", () => {
+  it("answers the approval with the set that was on screen", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    const requestId = crypto.randomUUID();
+    core.deliver("plugins.listed", {
+      plugins: [
+        {
+          plugin_id: "portal",
+          name: "College portal",
+          version: "1.0.0",
+          source: "local",
+          state: "pending",
+          permissions: ["browser.open"],
+          permission_words: ["Open pages in your browser"],
+          tools: 1,
+          problem: null,
+        },
+      ],
+    });
+    core.deliver("plugin.permission.requested", {
+      request_id: requestId,
+      plugin_id: "portal",
+      name: "College portal",
+      version: "1.0.0",
+      source: "local",
+      permissions: ["browser.open"],
+      permission_words: ["Open pages in your browser"],
+      tools: [],
+    });
+
+    act(() => {
+      screen.getByLabelText("Approve College portal").click();
+    });
+
+    expect(core.sent.at(-1)).toEqual({
+      type: "plugin.permission.answered",
+      payload: { request_id: requestId, granted: true, permissions: ["browser.open"] },
+    });
+  });
+
+  it("opens from the tray, with nothing pending", () => {
+    // F10 §6: there has to be a way in that no model can reach.
+    const core = fakeLink();
+    const opens: (() => void)[] = [];
+    const unsubscribe = vi.fn();
+    render(
+      <App
+        link={core.link}
+        onPluginsRequested={(fn) => {
+          opens.push(fn);
+          return unsubscribe;
+        }}
+      />,
+    );
+    core.report({ state: "running", port: 1 });
+
+    act(() => {
+      for (const open of opens) open();
+    });
+
+    expect(screen.getByTestId("plugins-panel")).toBeTruthy();
+  });
+});

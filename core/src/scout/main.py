@@ -29,6 +29,7 @@ import sys
 from collections.abc import Coroutine, Sequence
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from scout import __version__
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
@@ -63,12 +64,24 @@ from scout.ipc.messages import (
     MicMute,
     ModeActivate,
     Ping,
+    PluginPermissionAnswered,
+    PluginPermissionRequested,
+    PluginPermissionRequestedPayload,
+    PluginRow,
+    PluginsListed,
+    PluginsListedPayload,
+    PluginsRemove,
+    PluginsRescan,
+    PluginsSetEnabled,
+    PluginStateChanged,
+    PluginStateChangedPayload,
+    PluginTool,
     Pong,
 )
 from scout.log import configure_logging, get_logger
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
-from scout.plugins import PluginHost
+from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import RuleRouter
 from scout.sdk import Capabilities
 from scout.store import Connection, RetentionJob, empty_cache, open_store
@@ -185,6 +198,9 @@ class _Session:
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
+        self.plugins: PluginRegistry | None = None
+        #: Which plugin each outstanding approval request is about (F10 §4.3).
+        self._asked: dict[UUID, str] = {}
         self.speaker: Speaker | None = None
         self._muted = False
         self._dictation = False
@@ -204,8 +220,15 @@ class _Session:
 
         guard = Guard()
         host = PluginHost(guard, _capabilities(paths.cache_dir))
-        for folder in _plugin_folders(paths.plugins_dir):
-            host.load_all(folder)
+        # Nothing is loaded by constructing this: `start()` discovers, and a
+        # plugin the user has not approved stays pending (F10 §4.2, T2.6).
+        self.plugins = PluginRegistry(
+            host,
+            connection,
+            shipped=_shipped_plugins(),
+            user=paths.plugins_dir,
+            changed=self._rules_changed,
+        )
 
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
@@ -240,6 +263,149 @@ class _Session:
             provider=None if provider is None else provider.name,
         )
 
+    async def start(self) -> None:
+        """What has to happen before the first frame.
+
+        Discovery is here rather than in `build` because a pending plugin is
+        something the user is asked about, and asking needs the server up.
+        """
+        await self._rescan()
+
+    async def _plugin_frame(self, frame: Frame) -> bool:
+        """The settings screen's four messages (F10 §5). True if this was one.
+
+        Together rather than as four branches of `handle`, because they are one
+        thing: the only way into the plugin registry, and a click every time.
+        No tool reaches any of this (F10 §6).
+        """
+        if isinstance(frame, PluginPermissionAnswered):
+            await self._answer_permissions(
+                frame.payload.request_id,
+                granted=frame.payload.granted,
+                scopes=frame.payload.permissions,
+            )
+        elif isinstance(frame, PluginsRescan):
+            await self._rescan()
+        elif isinstance(frame, PluginsSetEnabled):
+            await self._set_plugin_enabled(frame.payload.plugin_id, enabled=frame.payload.enabled)
+        elif isinstance(frame, PluginsRemove):
+            await self._remove_plugin(frame.payload.plugin_id)
+        else:
+            return False
+        return True
+
+    async def _rescan(self) -> None:
+        """Look at the folders again and tell the shell what is there."""
+        if self.plugins is None:
+            return
+        listed = self.plugins.discover()
+        await self._send_plugins(listed)
+        for row in listed:
+            if row.state == "pending" and row.permissions:
+                await self._ask_about(row)
+
+    async def _send_plugins(self, listed: list[PluginState]) -> None:
+        await self._send(
+            PluginsListed(
+                payload=PluginsListedPayload(
+                    plugins=[
+                        PluginRow(
+                            plugin_id=row.id,
+                            name=row.name,
+                            version=row.version,
+                            source=row.source,
+                            state=row.state,
+                            permissions=row.permissions,
+                            permission_words=row.words,
+                            tools=row.tools,
+                            problem=row.problem,
+                        )
+                        for row in listed
+                    ]
+                )
+            )
+        )
+
+    async def _ask_about(self, row: PluginState) -> None:
+        """Ask the user to approve one plugin's permissions (F10 §4.3)."""
+        if self.plugins is None:
+            return
+        request_id = uuid4()
+        self._asked[request_id] = row.id
+        await self._send(
+            PluginPermissionRequested(
+                payload=PluginPermissionRequestedPayload(
+                    request_id=request_id,
+                    plugin_id=row.id,
+                    name=row.name,
+                    version=row.version,
+                    source=row.source,
+                    permissions=row.permissions,
+                    permission_words=row.words,
+                    tools=[
+                        PluginTool(
+                            name=tool.name,
+                            description=tool.description,
+                            risk_tier=int(tool.tier),
+                        )
+                        for tool in row.declared
+                    ],
+                )
+            )
+        )
+
+    async def _answer_permissions(
+        self, request_id: UUID, *, granted: bool, scopes: list[str]
+    ) -> None:
+        """The user's answer to one approval screen."""
+        plugin_id = self._asked.pop(request_id, None)
+        if plugin_id is None or self.plugins is None:
+            log.warning("plugins.answer_unknown")
+            return
+        if not granted:
+            log.info("plugins.declined", plugin=plugin_id)
+            await self._send_plugins(self.plugins.listed)
+            return
+        try:
+            self.plugins.approve(plugin_id, scopes)
+        except ValueError as error:
+            # The manifest changed between the screen and the click, so the
+            # user would be approving something they never read (F10 §4.3).
+            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=str(error))
+        await self._send_plugins(self.plugins.listed)
+
+    async def _set_plugin_enabled(self, plugin_id: str, *, enabled: bool) -> None:
+        if self.plugins is None:
+            return
+        state = self.plugins.set_enabled(plugin_id, enabled=enabled)
+        await self._send(
+            PluginStateChanged(
+                payload=PluginStateChangedPayload(
+                    plugin_id=plugin_id,
+                    enabled=enabled and state is not None and state.state == "loaded",
+                    reason="user" if state is not None else "load_failed",
+                )
+            )
+        )
+        await self._send_plugins(self.plugins.listed)
+
+    async def _remove_plugin(self, plugin_id: str) -> None:
+        if self.plugins is None:
+            return
+        self.plugins.remove(plugin_id)
+        await self._send_plugins(self.plugins.listed)
+
+    def _rules_changed(self) -> None:
+        """Rebuild the rule router after the loaded set changed (T2.6).
+
+        A plugin the user just approved whose phrases never reach the router is
+        a plugin that looks broken; one they just turned off whose phrases
+        still match is worse.
+        """
+        if self.pipeline is None or self.modes is None:
+            return
+        self.pipeline.rules_changed(RuleRouter([*self.pipeline.host.rules, *self.modes.rules()]))
+
     async def handle(self, frame: Frame) -> None:
         if isinstance(frame, Ping) and self.server is not None:
             # Liveness, and the one frame that needs nothing from the pipeline.
@@ -263,6 +429,8 @@ class _Session:
             self.pipeline.cancel(CancelledBy.SHELL)
         elif isinstance(frame, ModeActivate):
             self._start(self.pipeline.activate_mode(frame.payload.mode))
+        elif await self._plugin_frame(frame):
+            pass
         elif isinstance(frame, MicMute):
             self._muted = frame.payload.muted
             if self.speaker is not None:
@@ -301,10 +469,10 @@ class _Session:
             await self.server.send(frame)
 
 
-def _plugin_folders(user_dir: Path) -> list[Path]:
-    """Every folder to load plugins from: the shipped ones, then the user's.
+def _shipped_plugins() -> Path:
+    """Where the plugins Scout ships with live.
 
-    Both, in that order, and not one or the other. The first version stopped at
+    Both roots are loaded, not one or the other. The first version stopped at
     the first folder that existed, and `paths.create()` makes the user's plugin
     folder on every start -- so on a real installation the shipped plugins were
     shadowed by an empty directory and the rule route had no rules at all. The
@@ -313,12 +481,10 @@ def _plugin_folders(user_dir: Path) -> list[Path]:
     did not.
 
     Shipped first, so that `02-architecture.md`'s built-ins are in place before
-    anything the user installed. What should happen when a user plugin declares
-    a shipped plugin's id is T2.6's question -- third-party plugins are disabled
-    by default, with an explicit enable step -- and is not decided here.
+    anything the user installed, and so that a user folder claiming a built-in's
+    id is the one refused (F10 §12, answered in `plugins/registry.py`).
     """
-    shipped = Path(__file__).resolve().parents[3] / "plugins"
-    return [folder for folder in (shipped, user_dir) if folder.is_dir()]
+    return Path(__file__).resolve().parents[3] / "plugins"
 
 
 def _capabilities(cache_dir: Path) -> Capabilities:

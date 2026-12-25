@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
-import { onCommandBox, startShell } from "./shell/start";
+import { onCommandBox, onPluginsRequested, startShell } from "./shell/start";
 import "./index.css";
 
 const container = document.getElementById("root");
@@ -16,6 +16,6 @@ const { link } = startShell();
 
 createRoot(container).render(
   <StrictMode>
-    <App link={link} onCommandBox={onCommandBox} />
+    <App link={link} onCommandBox={onCommandBox} onPluginsRequested={onPluginsRequested} />
   </StrictMode>,
 );

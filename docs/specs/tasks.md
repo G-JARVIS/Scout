@@ -87,12 +87,12 @@ means infrastructure with no feature ID of its own.
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
 | T2.0 | Feature specs for F10 to F16 from the template, plus 30 more golden commands (10 Hinglish) in `tests/eval/commands.yaml` | INF | All | Done |
-| T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Not started |
-| T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Not started |
-| T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Not started |
-| T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Not started |
-| T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Not started |
-| T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Not started |
+| T2.1 | `plugin.toml` manifest schema and validation, including `min_core_version` | F10 | IP | Done |
+| T2.2 | Plugin host: discover, validate, load, and build `ctx` from granted scopes only | F10 | IP | Done |
+| T2.3 | Permission approval UI showing requested scopes in plain words | F10 | IP | Done |
+| T2.4 | `plugins` table: manifest, granted subset, SHA-256 recorded at install | F10 | BD | Done |
+| T2.5 | Feed manifest phrases to the router and tool descriptions to the brain | F10 | VC | Done |
+| T2.6 | Third-party plugins disabled by default, with an explicit enable step | F10 | IP | Done |
 | T2.7 | `modes` plugin and `modes` table, including `allowed_tools_json` enforcement | F11 | IP | Done |
 | T2.8 | Mode activation over IPC (`mode.activate`, `mode.changed`) | F11 | IP | Done |
 | T2.9 | Mode timers through the scheduler (the 50-minute study timer) | F11 | VC | Done |

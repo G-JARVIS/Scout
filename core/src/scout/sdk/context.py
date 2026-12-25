@@ -89,11 +89,17 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
-class PermissionDeniedError(Exception):
+class PermissionDeniedError(AttributeError):
     """A capability was asked for that the plugin was not granted.
 
     Not named `PermissionError`: that is a built-in, and it means something else
     entirely (the filesystem said no).
+
+    An `AttributeError`, because that is what reaching for an API that is not
+    there has to raise -- `hasattr` and every library that uses it depend on
+    it. Its own class as well, so the host can tell a plugin that asked for
+    something it was not granted from a plugin with an ordinary bug, and say
+    which scope is missing instead of the word "AttributeError" (T2.2).
     """
 
 
@@ -297,7 +303,7 @@ class Context:
             scope for scope, attributes in SCOPE_ATTRIBUTES.items() if name in attributes
         )
         if needed:
-            raise AttributeError(
+            raise PermissionDeniedError(
                 f"{self.plugin} has no {name} API: it was not granted {' or '.join(needed)}"
             )
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
