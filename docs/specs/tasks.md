@@ -125,7 +125,7 @@ means infrastructure with no feature ID of its own.
 | T2.36 | `commands.total_ms` records 1 ms for a brain turn that took 2.4 s; the timeline does not cover the brain route | INF | VC | Not started |
 | T2.37 | Mask the confirmation panel's copy of a sensitive argument, which ADR 0009 requires and the pipeline does not do: a dictated passage is shown in full today | F5, F13 | BD | Not started |
 | T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Not started |
-| T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Not started |
+| T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Not started |
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
 

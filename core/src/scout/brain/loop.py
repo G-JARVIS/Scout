@@ -348,8 +348,12 @@ class AgentLoop:
         log.info("brain.turn_ended", reason=why, **turn.as_log_fields())
         return turn
 
-    async def confirm(self, turn: Turn, *, accepted: bool) -> Turn:
+    async def confirm(self, turn: Turn, *, accepted: bool, kind: str = "click") -> Turn:
         """Carry on after the user answered a confirmation.
+
+        `kind` is how they answered -- voice, click or typed -- and it is
+        carried through to the audit row rather than assumed, because
+        `04-security-privacy.md` §2 lists those as separate events (T2.39).
 
         A refusal ends the turn rather than going back to the model: a model
         told "the user said no" will often propose the same thing a different
@@ -374,7 +378,7 @@ class AgentLoop:
             return self._stop(turn, Ending.ANSWERED, "the user said no")
 
         result = await self._host.call_confirmed(
-            verdict, dict(turn.pending_arguments), provenance=turn.provenance
+            verdict, dict(turn.pending_arguments), provenance=turn.provenance, kind=kind
         )
         turn.results.append(result)
         if not result.succeeded:
