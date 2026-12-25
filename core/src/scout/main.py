@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import getpass
 import platform
 import signal
 import sys
@@ -31,6 +32,7 @@ from pathlib import Path
 
 from scout import __version__
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
+from scout.brain import KINDS, Provider, ensure_provider, provider_for
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
@@ -39,7 +41,15 @@ from scout.capabilities.keyboard import WindowsKeyboard
 from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
 from scout.capabilities.web import WindowsBrowser
-from scout.config import Settings, app_paths, load_settings
+from scout.config import (
+    SecretStoreError,
+    Settings,
+    app_paths,
+    delete_secret,
+    load_settings,
+    secret_ref_for,
+    write_secret,
+)
 from scout.guard import Guard
 from scout.ipc import Frame, IpcServer, TokenMissingError
 from scout.ipc.messages import (
@@ -85,6 +95,11 @@ async def main(argv: Sequence[str] | None = None) -> int:
     paths.create()
     configure_logging(log_dir=paths.logs_dir)
     settings = load_settings(paths.config_file)
+
+    if getattr(options, "command", None) == "keys":
+        # Before the bus, the store and the IPC server: this is a command the
+        # user runs in a terminal, not a core that serves a shell.
+        return _keys(options.action, options.provider)
 
     async with EventBus() as bus:
         log.info(
@@ -196,6 +211,7 @@ class _Session:
         host.capabilities = replace(host.capabilities, modes=self.modes)
 
         self.speaker = _speaker()
+        provider = _provider(settings, connection)
         self.pipeline = Pipeline(
             send=self._send,
             host=host,
@@ -206,8 +222,7 @@ class _Session:
             connection=connection,
             transcriber=_transcriber(settings),
             speaker=self.speaker,
-            provider=None,
-            typist=None,
+            provider=provider,
             session_id=start_session(connection, channel="voice"),
             mask_sensitive=settings.mask_sensitive,
         )
@@ -216,6 +231,7 @@ class _Session:
             plugins=len(host.plugins),
             tools=len(host.rules),
             modes=len(self.modes.names()),
+            provider=None if provider is None else provider.name,
         )
 
     async def handle(self, frame: Frame) -> None:
@@ -299,6 +315,73 @@ def _capabilities(cache_dir: Path) -> Capabilities:
     )
 
 
+def _provider(settings: Settings, connection: Connection) -> Provider | None:
+    """The model the settings and the `providers` table name, or None (T2.30).
+
+    None is not a failure: the pipeline answers "No model is configured" and the
+    rule router keeps working, which is what a first run looks like before
+    anyone has pasted a key.
+    """
+    try:
+        return provider_for(connection, settings)
+    except SecretStoreError as error:
+        # Credential Manager itself is unreachable. The core still starts; the
+        # brain route says the model is unavailable until it is fixed.
+        log.warning("brain.unavailable", problem=str(error))
+        return None
+
+
+def _keys(action: str, provider: str) -> int:
+    """Store or remove a provider key, in Credential Manager and nowhere else.
+
+    The value is read with `getpass`, so it is never echoed to the terminal,
+    never written to the settings file or the database, and never logged: the
+    only things recorded are the reference and its length
+    (`04-security-privacy.md` §2). Printed rather than logged, because somebody
+    is watching the terminal for the answer.
+    """
+    kind = provider.strip().lower()
+    if kind not in KINDS:
+        sys.stdout.write(f"{provider!r} is not a provider. Choose one of: {', '.join(KINDS)}.\n")
+        return 2
+
+    ref = secret_ref_for("provider", kind)
+    try:
+        if action == "remove":
+            delete_secret(ref)
+            sys.stdout.write(
+                f"Removed the key for {kind} (Scout / {ref}). "
+                "Scout will report the model as unavailable until a key is stored again.\n"
+            )
+            return 0
+
+        key = getpass.getpass(f"Paste the {kind} key (nothing is shown as you type): ").strip()
+        if not key:
+            sys.stdout.write("Nothing was entered, so nothing was stored.\n")
+            return 1
+        write_secret(ref, key)
+        del key  # The value has been handed over; nothing here keeps it.
+    except SecretStoreError as error:
+        sys.stdout.write(f"{error}\n")
+        return 1
+
+    with open_store() as connection:
+        row = ensure_provider(connection, kind)
+
+    if row is None:
+        sys.stdout.write(
+            f"Stored the key for {kind} under Scout / {ref}. "
+            f"{kind} still needs a provider row naming its model and base URL.\n"
+        )
+        return 0
+
+    default = " It is the default provider." if row.is_default else ""
+    sys.stdout.write(
+        f"Stored the key for {kind} under Scout / {ref}, model {row.model}.{default}\n"
+    )
+    return 0
+
+
 def _transcriber(settings: Settings) -> Transcriber | None:
     """The engine the settings name, or None when its model is missing."""
     try:
@@ -343,6 +426,17 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="check the audit log's hash chain and exit; 1 means it was altered",
     )
+
+    commands = parser.add_subparsers(dest="command")
+    keys = commands.add_parser("keys", help="store or remove a provider key")
+    actions = keys.add_subparsers(dest="action", required=True)
+    for action, what in (
+        ("set", "ask for a key and store it in Credential Manager"),
+        ("remove", "delete a stored key"),
+    ):
+        one = actions.add_parser(action, help=what)
+        one.add_argument("provider", help=f"which provider: {', '.join(KINDS)}")
+
     return parser.parse_args(argv)
 
 

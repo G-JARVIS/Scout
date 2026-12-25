@@ -42,6 +42,18 @@ beyond the session (F15), and multi-step browser work (F20).
 5. On a provider failure the core answers `error` / `provider_unavailable`,
    `retryable: true`. On a budget limit, `budget_exceeded`, which is not
    retryable without the user changing something.
+6. Which model answers is decided once, at start-up, from three places (ADR
+   0003, and T2.30): the row in `providers` holds the kind, model, base URL and
+   daily budget; `settings.provider` names which row, and with none the row
+   marked `is_default` is used; Credential Manager holds the key, under the name
+   in `providers.secret_ref`. A key is stored with `scout keys set <provider>`,
+   which asks for it with hidden input, writes it to Credential Manager and
+   nowhere else, and never prints or logs the value; `scout keys remove
+   <provider>` deletes it.
+7. No row, no adapter for the kind named, or no key stored is **not** a failure
+   to start. The brain route answers "No model is configured, so I can only do
+   the commands I know" and the rule router keeps working, which is what a first
+   run looks like before anyone has pasted a key.
 
 ## 5. Interfaces
 

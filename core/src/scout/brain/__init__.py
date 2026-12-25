@@ -7,6 +7,14 @@ thing it can do with what a model says is ask the Guard to run a tool.
 
 from __future__ import annotations
 
+from scout.brain.configure import (
+    KINDS,
+    MODELS,
+    SUPPORTED,
+    ensure_provider,
+    provider_for,
+    provider_from,
+)
 from scout.brain.loop import (
     MAX_FAILURES,
     MAX_STEPS,
@@ -40,12 +48,15 @@ from scout.brain.provider import (
 )
 
 __all__ = [
+    "KINDS",
     "MAX_FAILURES",
     "MAX_MEMORIES",
     "MAX_STEPS",
     "MAX_TURNS",
+    "MODELS",
     "MODES",
     "REQUEST_SECONDS",
+    "SUPPORTED",
     "SYSTEM_RULES",
     "TOOL_SECONDS",
     "AgentLoop",
@@ -68,5 +79,8 @@ __all__ = [
     "Usage",
     "build",
     "collect",
+    "ensure_provider",
+    "provider_for",
+    "provider_from",
     "tools_for",
 ]

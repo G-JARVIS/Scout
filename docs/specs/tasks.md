@@ -116,6 +116,9 @@ means infrastructure with no feature ID of its own.
 | T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
 | T2.28 | Three shipped modes (study, coding, focus) seeded by a migration, with the step schema, the optional-step rule and the Guard ceiling | F11 | IP | Done |
 | T2.29 | Images to the provider adapter, so a screenshot can be explained | F12 | VC | Not started |
+| T2.30 | Build the provider from the settings and the `providers` table, type dictation through the guarded plugin path, and add `scout keys set` / `scout keys remove` | F5, F8 | VC | Done |
+| T2.31 | Settle `type_text`'s tier (F5 §5 and §6 say T1, the manifest says T2) and enforce F5 §6's rule that a turn holding untrusted content may not dictate at all | F5 | BD | Not started |
+| T2.32 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence | F8 | VC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

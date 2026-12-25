@@ -36,7 +36,11 @@ worked around.
 2. The transcript goes through cleanup: filler words removed, sentence-ending
    punctuation added, capitalisation fixed. The cleanup is deterministic text
    processing, not a model call, so it cannot invent words.
-3. The text is typed into the focused window through the OS input API.
+3. The text is typed into the focused window through the OS input API. The
+   route reaches it the same way every other action does: the `dictation`
+   plugin's `type_text`, through the plugin host and the Guard (T2.30). There
+   is no second path to the keyboard, because a second path would be one the
+   Guard is not on (`02-architecture.md` §2).
 4. If the focused window runs as administrator, Windows refuses input from a
    normal-privilege process. Scout reports `error` /
    `admin_window_blocked`, `retryable: false`, and says so plainly. It does not
@@ -139,6 +143,14 @@ dictation. That tier rests on three limits, and the Guard enforces them:
 
 ## 12. Open questions
 
+- **`type_text`'s tier is not settled.** §5 and §6 of this spec say T1 and
+  explain why; `plugins/dictation/plugin.toml` declares T2, with no recorded
+  reason. At T2 every dictated passage needs a confirmation, which §6 says is
+  the thing dictation must not need. At T1 nothing in the Guard enforces §6's
+  second bullet — "a turn containing untrusted content may not use `type_text`
+  at all" — because the untrusted-content rule only ever *adds* confirmation,
+  and only from T2 up. Lowering the tier without that rule would drop a check
+  the Guard currently applies, so the two have to move together (T2.31).
 - The filler list is not specified, and it differs between English and Hinglish.
   A first list needs real dictation samples from the team.
 - Whether dictation should insert text at the caret or replace a selection is

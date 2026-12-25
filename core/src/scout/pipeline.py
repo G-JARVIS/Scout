@@ -37,7 +37,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
@@ -96,6 +96,13 @@ CONFIRMATION_SECONDS = 60.0
 #: What a turn is called in the `commands` row when nothing ran.
 NOTHING_HEARD = "nothing was heard"
 
+#: Where dictated text goes when nothing else was injected (F5, T2.30). The
+#: plugin and the Guard rather than the keyboard capability directly: dictation
+#: is a tool call like any other, and a second path to the keyboard would be a
+#: path around the Guard.
+DICTATION_PLUGIN: Final = "dictation"
+DICTATION_TOOL: Final = "type_text"
+
 
 class Sender(Protocol):
     """Sends one frame to the shell. The IPC server, or a list in a test."""
@@ -104,7 +111,12 @@ class Sender(Protocol):
 
 
 class Typist(Protocol):
-    """Types dictated text into the focused window (F5)."""
+    """Types dictated text into the focused window (F5).
+
+    An override, for the benchmark and for tests that want the text without a
+    keyboard. With none, the dictation route calls the `dictation` plugin, which
+    is the real path and the guarded one.
+    """
 
     async def __call__(self, text: str) -> Result: ...
 
@@ -157,7 +169,8 @@ class Pipeline:
             built per turn rather than held, because the tools it may call come
             from the mode, and a loop built once at start-up would keep the
             first turn's tool list forever.
-        typist: Where dictated text goes.
+        typist: Where dictated text goes, instead of the `dictation` plugin.
+            None is the normal case and the guarded one.
         session_id: The session row these commands belong to.
     """
 
@@ -413,7 +426,7 @@ class Pipeline:
 
         try:
             if decision.route == "dictation":
-                await self._dictate(text, outcomes)
+                await self._dictate(text, outcomes, command_id)
             elif decision.route == "rule":
                 await self._rule(decision, outcomes, command_id)
             else:
@@ -430,17 +443,56 @@ class Pipeline:
 
         return outcomes
 
-    async def _dictate(self, text: str, outcomes: Outcomes) -> None:
+    async def _dictate(self, text: str, outcomes: Outcomes, command_id: UUID) -> None:
         """F5: clean the text up and type it. Still a tool call, still guarded."""
-        if self._typist is None:
-            outcomes.status = "failed"
-            outcomes.reply = "Dictation needs a keyboard capability, which is not configured."
-            return
+        if self._typist is not None:
+            result = await self._typist(text)
+        else:
+            typed = await self._type_text(text, outcomes, command_id)
+            if typed is None:
+                # The turn is already settled: refused, denied, or there is no
+                # dictation plugin to type with. `outcomes` says which.
+                return
+            result = typed
 
-        result = await self._typist(text)
         outcomes.results.append(result)
         outcomes.status = "ok" if result.succeeded else "failed"
         outcomes.reply = result.message
+
+    async def _type_text(self, text: str, outcomes: Outcomes, command_id: UUID) -> Result | None:
+        """Type through the `dictation` plugin, asking if the Guard says to.
+
+        The same three outcomes as the rule route, for the same reason: the
+        Guard decides, and a confirmation it asks for is put to the user rather
+        than answered here. Nothing is spoken on the way out -- dictation
+        appears in the window the user was typing in, and a voice saying "typed
+        that in" after every passage is noise, not feedback.
+        """
+        if DICTATION_PLUGIN not in self._host.plugins:
+            outcomes.status = "failed"
+            outcomes.reply = "Dictation needs the dictation plugin, which is not installed."
+            return None
+
+        arguments = {"text": text}
+        verdict, result = await self._host.call(DICTATION_PLUGIN, DICTATION_TOOL, arguments)
+
+        if verdict.outcome is Outcome.REFUSED:
+            outcomes.status = "refused"
+            outcomes.refusals.append(verdict.reason)
+            outcomes.reply = verdict.reason
+            await self._say(outcomes.reply, command_id)
+            return None
+
+        if verdict.outcome is Outcome.NEEDS_CONFIRMATION:
+            answer = await self._ask(verdict, arguments, command_id)
+            if answer is None or not answer.granted:
+                outcomes.status = "refused"
+                outcomes.reply = "Not done."
+                self._record_call(command_id, verdict, arguments, None, "denied")
+                return None
+            result = await self._host.call_confirmed(verdict, arguments, kind=str(answer.kind))
+
+        return result
 
     async def _rule(self, decision: Decision, outcomes: Outcomes, command_id: UUID) -> None:
         """The rule route: one tool, no model, under 20 ms to decide."""

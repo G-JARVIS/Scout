@@ -27,6 +27,7 @@ __all__ = [
     "SecretStoreError",
     "delete_secret",
     "read_secret",
+    "secret_exists",
     "secret_ref_for",
     "write_secret",
 ]
@@ -77,6 +78,26 @@ def read_secret(ref: str) -> str:
 
     log.debug("secret.read", ref=ref)
     return value
+
+
+def secret_exists(ref: str) -> bool:
+    """Whether anything is stored under ``ref``, without returning it.
+
+    Start-up needs to know whether a provider has a key, and a caller that only
+    wants the answer should not be holding the value to get it: this returns a
+    boolean and lets the string go (T2.30).
+
+    Raises:
+        SecretStoreError: Credential Manager could not be reached. Not reported
+            as "no key": a store that cannot be read is a different problem
+            from a key that is not there, and only one of them is fixed by
+            pasting a key.
+    """
+    try:
+        read_secret(ref)
+    except SecretNotFoundError:
+        return False
+    return True
 
 
 def write_secret(ref: str, value: str) -> None:
