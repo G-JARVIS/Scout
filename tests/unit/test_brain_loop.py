@@ -310,11 +310,13 @@ async def test_saying_no_ends_the_turn_without_going_back_to_the_model() -> None
 
 
 async def test_confirming_runs_the_call() -> None:
+    """`drafts.write_draft` is the T2 here; `type_text` was until T2.31 made it
+    T1, which is the one tier that does not come back for an answer."""
     loop = AgentLoop(
-        ScriptedProvider(asks("dictation.type_text", {"text": "hello"})),
-        host_with(keyboard=_FakeKeyboard()),
+        ScriptedProvider(asks("drafts.write_draft", {"text": "hello"})),
+        host_with(clipboard=_FakeClipboard(), keyboard=_FakeKeyboard()),
     )
-    turn = await loop.run(turn_for("type hello"))
+    turn = await loop.run(turn_for("draft hello"))
 
     turn = await loop.confirm(turn, accepted=True)
 
@@ -424,3 +426,14 @@ class _FakeKeyboard:
 
     async def type_text(self, text: str) -> None:
         self.typed.append(text)
+
+
+class _FakeClipboard:
+    def __init__(self) -> None:
+        self.text = ""
+
+    async def read(self) -> str:
+        return self.text
+
+    async def write(self, text: str) -> None:
+        self.text = text

@@ -43,7 +43,7 @@ SEARCH = {
             "name": "web_search",
             "risk_tier": 0,
             "phrases": ["search for {query}", "google {query}", "{query} search karo"],
-            "params": {"query": {"type": "string", "maxLength": 500}},
+            "params": {"query": {"type": "string", "maxLength": 500, "maxWords": 12}},
         },
         {
             "name": "youtube_search",
@@ -53,7 +53,7 @@ SEARCH = {
                 "youtube pe {query} chalao",
                 "{query} chala do youtube pe",
             ],
-            "params": {"query": {"type": "string", "maxLength": 500}},
+            "params": {"query": {"type": "string", "maxLength": 500, "maxWords": 12}},
         },
     ],
 }
@@ -180,24 +180,80 @@ def test_a_command_buried_in_a_longer_sentence_is_not_routed(router: RuleRouter)
     assert decision.route == "llm", f"routed to {decision.intent}"
 
 
-def test_a_phrase_ending_in_a_slot_still_swallows_the_rest(router: RuleRouter) -> None:
-    """A limit of this design, asserted rather than hidden.
+def test_a_phrase_ending_in_a_slot_no_longer_swallows_the_rest(router: RuleRouter) -> None:
+    """T2.35. This used to route, with `name` set to the whole sentence.
 
-    "open {name}" has nothing after the slot, so the slot takes every word to
-    the end of the sentence and there is nothing left over to penalise. The
-    command routes, and `open_app` is handed a name no application has —
-    which F6 §4.2 answers by naming what was not found.
-
-    That is harmless for a launcher and wrong for anything the Guard would ask
-    about, which is why a phrase above T1 may not end in a slot at all
-    (`test_a_risky_phrase_may_not_end_in_a_slot`). The two tests are the whole
-    of this design's answer to compound sentences; the brain is what actually
-    understands them.
+    "open {name}" has nothing after the slot, so the slot took every word to the
+    end and left nothing for the unaccounted-for-words penalty to charge for. A
+    slot is now a name -- four words unless the tool says otherwise -- and the
+    words past that are charged like any other word nobody accounted for, so a
+    compound sentence falls below the floor and reaches the brain, which is the
+    only thing that actually understands one.
     """
     decision = router.route("open chrome and then delete all my files")
 
+    assert decision.route == "llm"
+    assert decision.runner_up == "apps.open_app", "still a near miss, and still recorded"
+
+
+# A slot holds a name, not a sentence (T2.35)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # The command this rule was written for: it matched `open {name}` at
+        # confidence 1.0, with the whole sentence as the application name.
+        "open the site where I practise coding problems",
+        "woh site kholo jahan main coding practice karta hoon",
+        # Pointing at something instead of naming it. Both of these are in the
+        # golden set, in both languages, and both rows say the turn has to ask.
+        "open it",
+        "wo khol do",
+        "open that",
+        # A description with no clause word in it is caught by length alone.
+        "open the thing I use for my college email",
+    ],
+)
+def test_a_described_thing_goes_to_the_brain(router: RuleRouter, said: str) -> None:
+    """Describing is not naming, and only the brain can turn one into the other.
+
+    Which is the whole point: the rule route answering confidently with the
+    wrong application is worse than the brain taking a second and asking.
+    """
+    assert router.route(said).route == "llm"
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("open chrome", "chrome"),
+        ("open visual studio code", "visual studio code"),
+        ("launch microsoft word", "microsoft word"),
+    ],
+)
+def test_a_real_name_still_routes(router: RuleRouter, said: str, expected: str) -> None:
+    """Four words of name, which covers what applications are actually called."""
+    decision = router.route(said)
+
     assert decision.route == "rule"
-    assert decision.arguments == {"name": "chrome and then delete all my files"}
+    assert decision.arguments == {"name": expected}
+
+
+def test_a_phrase_slot_may_hold_the_words_a_name_may_not(router: RuleRouter) -> None:
+    """`maxWords` is the tool saying this slot holds a phrase. A song is a
+    phrase, and half the songs ever written would be refused by a rule about
+    clauses."""
+    decision = router.route("play where is my mind on youtube")
+
+    assert decision.route == "rule"
+    assert decision.arguments == {"query": "where is my mind"}
+
+
+def test_a_number_slot_that_is_handed_a_sentence_does_not_match(router: RuleRouter) -> None:
+    """Five words is not a number however it is scored, so this is a refusal
+    rather than a penalty: the brain can ask what level was meant."""
+    assert router.route("set the volume to whatever you think is reasonable").route == "llm"
 
 
 def test_a_risky_phrase_may_not_end_in_a_slot() -> None:

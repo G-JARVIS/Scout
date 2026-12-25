@@ -16,7 +16,9 @@ phrases = ["open the website {url}", "go to {url}"]
 # format = "url" is what makes the Guard refuse file:, javascript: and
 # every other scheme, for any implementation of the browser capability
 # (`04-security-privacy.md` §4).
-url = { type = "string", format = "url", maxLength = 2000 }
+# A spoken URL is several words -- "github dot com slash anthropics" -- so it is
+# a phrase rather than a name, and says so (T2.35).
+url = { type = "string", format = "url", maxLength = 2000, maxWords = 8 }
 
 [[tools]]
 name = "web_search"
@@ -33,7 +35,9 @@ phrases = [
 ]
 
 [tools.params]
-query = { type = "string", maxLength = 500 }
+# A search query and a song title are phrases, not names: four words would
+# make both of these tools useless (T2.35).
+query = { type = "string", maxLength = 500, maxWords = 12 }
 
 [[tools]]
 name = "youtube_search"
@@ -49,4 +53,6 @@ phrases = [
 ]
 
 [tools.params]
-query = { type = "string", maxLength = 500 }
+# A search query and a song title are phrases, not names: four words would
+# make both of these tools useless (T2.35).
+query = { type = "string", maxLength = 500, maxWords = 12 }

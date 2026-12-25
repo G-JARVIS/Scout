@@ -99,6 +99,7 @@ PENDING_STAGES: dict[Stage, str] = {
     Stage.TRIGGER: "needs a microphone and a real key press; not measurable here",
     Stage.LLM_FIRST_TOKEN: "needs the network; a recorded response measures this harness",
     Stage.TOTAL_COMPLEX: "needs the network: a complex command is one the model answers",
+    Stage.CONFIRM: "measures how long the user took to answer, so there is nothing to bench",
 }
 
 #: Stages measured only when their model is on the machine. CI has none, and a

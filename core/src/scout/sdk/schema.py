@@ -31,6 +31,7 @@ from typing import Any, Final
 __all__ = [
     "FORMATS",
     "KINDS",
+    "MAX_WORDS",
     "SchemaError",
     "ValidationError",
     "validate_arguments",
@@ -64,6 +65,15 @@ something the Guard cannot show a user in a confirmation.
 """
 
 
+MAX_WORDS: Final = 12
+"""The most spoken words a parameter may claim from one slot.
+
+A phrase slot says `maxWords` when four -- the router's default for a slot that
+holds a *name* -- is too few for it: a search query or a song title. Past a
+dozen it is a sentence, and a sentence is the brain's (T2.35).
+"""
+
+
 class SchemaError(ValueError):
     """A declaration that is not a usable schema. The plugin's fault."""
 
@@ -88,6 +98,13 @@ class Parameter:
     kind: str
     required: bool = True
     max_length: int | None = None
+    max_words: int | None = None
+    """How many spoken words this parameter's slot may take (T2.35).
+
+    Only the router reads it; it is not a constraint on the value, which is
+    what `max_length` is for. A tool declares it to say "this slot holds a
+    phrase, not a name".
+    """
     shape: str = ""
     """A `format` from `FORMATS`, where the manifest declared one."""
     minimum: int | float | None = None
@@ -114,6 +131,15 @@ class Parameter:
         max_length = declaration.get("maxLength")
         if max_length is not None and (not isinstance(max_length, int) or max_length > MAX_STRING):
             raise SchemaError(f"{name} declares maxLength {max_length}, over the {MAX_STRING} cap")
+        max_words = declaration.get("maxWords")
+        if max_words is not None and (
+            isinstance(max_words, bool)
+            or not isinstance(max_words, int)
+            or not 1 <= max_words <= MAX_WORDS
+        ):
+            # Validated rather than ignored: an unread key here reads as a
+            # limit that was raised, and the slot would quietly stay at four.
+            raise SchemaError(f"{name} declares maxWords {max_words}, outside 1 to {MAX_WORDS}")
         choices = declaration.get("enum", ())
         if choices and kind != "string":
             raise SchemaError(f"{name} declares enum on a {kind}")
@@ -129,6 +155,7 @@ class Parameter:
             kind=str(kind),
             required=not declaration.get("optional", False),
             max_length=max_length,
+            max_words=max_words,
             shape=str(shape),
             minimum=declaration.get("minimum"),
             maximum=declaration.get("maximum"),

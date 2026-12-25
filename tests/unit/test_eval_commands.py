@@ -23,8 +23,8 @@ FEATURES = REPOSITORY_ROOT / "docs" / "specs" / "features"
 # `07-quality.md`: 60 English and 40 Hinglish, 100 in all. T0.18 wrote the first
 # 50 at that ratio and T2.0 added 30 for the v0.2 features; T2.23 writes the
 # last 20, ten of each, from the team's own use.
-EXPECTED_ENGLISH = 50
-EXPECTED_HINGLISH = 30
+EXPECTED_ENGLISH = 51
+EXPECTED_HINGLISH = 31
 # The release each feature belongs to, from the design spec's feature table.
 V01_FEATURES = frozenset(f"F{number}" for number in range(1, 10))
 V02_FEATURES = frozenset(f"F{number}" for number in range(10, 17))

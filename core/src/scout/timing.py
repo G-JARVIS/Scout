@@ -42,6 +42,13 @@ class Stage(StrEnum):
     FIRST_AUDIO = "first_audio"
     TOTAL_SIMPLE = "total_simple"
     TOTAL_COMPLEX = "total_complex"
+    CONFIRM = "confirm"
+    """How long the user took to answer a confirmation.
+
+    No budget, because it measures the person rather than Scout: a turn that
+    waited 40 seconds for a click is not a slow turn. It is recorded so that it
+    can be subtracted, which is only possible if somebody wrote it down (T2.36).
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +99,12 @@ class Timeline:
 
     corr_id: str | None = None
     stages: dict[str, float] = field(default_factory=dict)
+    started_ns: int = field(default_factory=time.perf_counter_ns, repr=False)
+    """When the turn began, as a monotonic count.
+
+    A timeline is created at the top of the turn, so this is the one honest
+    answer to "how long did that take?" -- see `elapsed_ms` (T2.36).
+    """
 
     @contextmanager
     def measure(self, stage: Stage | str) -> Iterator[None]:
@@ -115,12 +128,30 @@ class Timeline:
         self.stages[str(stage)] = round(duration_ms, 3)
 
     @property
-    def total_ms(self) -> float:
-        """Every stage added together.
+    def elapsed_ms(self) -> float:
+        """Wall clock since the timeline opened.
 
-        Stages that nest inside another would be counted twice, so the pipeline
-        records the end-to-end figure as its own stage rather than summing.
+        The whole turn, including the parts nobody wrapped in a stage: the
+        model's calls, the tools, the wait for a confirmation, the reply. This
+        is what `commands.total_ms` records, because the sum of the stages
+        answered a different question -- before T2.36 a two-and-a-half second
+        brain turn was written down as 1 ms, which is the routing and nothing
+        else, and every latency figure built on that was wrong.
         """
+        return round((time.perf_counter_ns() - self.started_ns) / 1_000_000, 3)
+
+    @property
+    def total_ms(self) -> float:
+        """The end-to-end figure, or every stage added together.
+
+        Stages nest -- the model's call happens inside the turn -- so summing
+        them double counts. Where the pipeline recorded the turn as its own
+        stage, that is the answer; the sum is the fallback for a timeline that
+        never got one.
+        """
+        for stage in (Stage.TOTAL_COMPLEX, Stage.TOTAL_SIMPLE):
+            if str(stage) in self.stages:
+                return self.stages[str(stage)]
         return round(sum(self.stages.values()), 3)
 
     def over_budget(self) -> dict[str, float]:
@@ -141,5 +172,6 @@ class Timeline:
             "corr_id": self.corr_id,
             "stages": dict(self.stages),
             "total_ms": self.total_ms,
+            "elapsed_ms": self.elapsed_ms,
             "over_budget": self.over_budget(),
         }

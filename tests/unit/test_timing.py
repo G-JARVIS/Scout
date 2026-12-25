@@ -79,17 +79,26 @@ def test_the_record_is_ready_for_a_benchmark_file() -> None:
     timeline = Timeline(corr_id="abc")
     timeline.record(Stage.ROUTE, 5.0)
 
-    assert timeline.as_dict() == {
+    record = timeline.as_dict()
+    elapsed = record.pop("elapsed_ms")
+
+    assert record == {
         "corr_id": "abc",
         "stages": {"route": 5.0},
         "total_ms": 5.0,
         "over_budget": {},
     }
+    assert isinstance(elapsed, float), "the wall clock the turn is measured by (T2.36)"
 
 
 def test_the_budget_table_matches_the_pipeline_spec() -> None:
-    """Every stage in the spec's table, with the spec's numbers."""
-    assert set(BUDGETS) == set(Stage)
+    """Every stage in the spec's table, with the spec's numbers.
+
+    `confirm` is the one stage with no budget and is meant to have none: it
+    measures how long the user took to answer, which is not Scout being slow
+    (T2.36).
+    """
+    assert set(BUDGETS) == set(Stage) - {Stage.CONFIRM}
     assert BUDGETS[Stage.TRIGGER].ceiling_ms == 100
     assert BUDGETS[Stage.TRANSCRIBE].floor_ms == 500
     assert BUDGETS[Stage.TRANSCRIBE].ceiling_ms == 900
@@ -147,7 +156,7 @@ def test_the_harness_measures_every_stage_it_declares() -> None:
     report = build_report(summary, iterations=2)
     assert report["core_version"]
     assert report["machine"]["is_reference_laptop"] is False
-    assert set(report["budgets"]) == {stage.value for stage in Stage}
+    assert set(report["budgets"]) == {stage.value for stage in Stage if stage is not Stage.CONFIRM}
     assert over_budget(report) == {}
 
 

@@ -33,7 +33,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -207,6 +207,8 @@ class Pipeline:
         self._capture: Capture | None = None
         self._cancellation: Cancellation | None = None
         self._pending: dict[UUID, Pending] = {}
+        self._timeline: Timeline | None = None
+        """The clock of the turn being handled, while one is (T2.36)."""
         self._session_uuid: UUID | None = None
         self._shots: set[Path] = set()
 
@@ -423,6 +425,11 @@ class Pipeline:
         # Every tool call this turn makes is recorded through the host, which
         # is the one place both routes pass through.
         self._host.observer = partial(self._record_call, command_id)
+        # And the turn's clock, for the same reason the observer is here: the
+        # confirmation wait happens several frames down and is the one part of
+        # a turn that is not Scout being slow, so it is measured where it
+        # happens rather than guessed at afterwards (T2.36).
+        self._timeline = timeline
 
         try:
             if decision.route == "dictation":
@@ -436,8 +443,18 @@ class Pipeline:
             raise
         finally:
             self._host.observer = None
+            self._timeline = None
             self._discard_shots()
-            outcomes.total_ms = int(timeline.total_ms)
+            # The whole turn, wall clock, on every route. The sum of the
+            # stages answered a different question: nothing measures the
+            # model's calls, the tools or the reply, so a two-and-a-half
+            # second brain turn was recorded as 1 ms -- the routing and
+            # nothing else (T2.36).
+            timeline.record(
+                Stage.TOTAL_COMPLEX if decision.route == "llm" else Stage.TOTAL_SIMPLE,
+                timeline.elapsed_ms,
+            )
+            outcomes.total_ms = int(timeline.elapsed_ms)
             self._close_command(outcomes)
             await self._finish(outcomes)
 
@@ -628,8 +645,12 @@ class Pipeline:
             )
         )
 
+        waiting = (
+            self._timeline.measure(Stage.CONFIRM) if self._timeline is not None else nullcontext()
+        )
         try:
-            return await asyncio.wait_for(answered, CONFIRMATION_SECONDS)
+            with waiting:
+                return await asyncio.wait_for(answered, CONFIRMATION_SECONDS)
         except TimeoutError:
             # Silence is not consent (F7). The call is dropped, not held.
             self._pending.pop(confirmation_id, None)
@@ -721,7 +742,7 @@ class Pipeline:
             transcript="",
             route="none",
             status="cancelled" if why == "cancelled" else "ok",
-            total_ms=int(timeline.total_ms),
+            total_ms=int(timeline.elapsed_ms),
             reply=why,
         )
 

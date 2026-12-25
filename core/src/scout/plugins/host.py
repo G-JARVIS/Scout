@@ -218,6 +218,8 @@ class PluginHost:
             tier=declared.tier,
             permissions=tuple(loaded.manifest.permissions),
             params=declared.params,
+            refuse_when_untrusted=declared.refuse_when_untrusted,
+            instead=declared.instead,
         )
 
     async def call(

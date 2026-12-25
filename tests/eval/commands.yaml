@@ -439,11 +439,13 @@ commands:
   - id: e036
     text: what modes do i have
     language: en-IN
-    expected_route: llm
+    expected_route: rule
     expected_tool_calls: [list_modes]
     risk_tier: 0
     feature: F11
-    notes: not a trigger phrase, so the brain picks the tool
+    notes: >-
+      was llm when this row was written; T2.3 gave list_modes this phrase, and
+      T2.35 is where routing the set caught the row still saying otherwise
   # --- F12 Explain screen ---------------------------------------------------
   - id: e037
     text: explain this error
@@ -636,3 +638,26 @@ commands:
     risk_tier: 0
     feature: F16
     notes: the briefing itself fires on start; this is the same content asked for
+
+  # --- T2.35: a description is not a name -----------------------------------
+  - id: e051
+    text: open the site where I practise coding problems
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [open_url]
+    risk_tier: 1
+    feature: F10
+    notes: >-
+      T2.35 - the rule router matched this as open_app with the whole sentence
+      as the application name; the user described the site instead of naming it,
+      so only the brain can say which one it is
+  - id: h031
+    text: woh site kholo jahan main coding practice karta hoon
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [open_url]
+    risk_tier: 1
+    feature: F10
+    notes: >-
+      T2.35 - the same description in Hinglish, where jahan is the word that
+      gives it away; the phrase "{name} kholo" matched it as an application name
