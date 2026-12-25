@@ -9,7 +9,6 @@ works is not.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,7 +33,7 @@ from scout.modes import (
 from scout.plugins import PluginHost
 from scout.router import RuleRouter
 from scout.sdk import Capabilities, Result
-from scout.store.models import Mode
+from scout.store.models import Mode, Task
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 NOW = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
@@ -178,11 +177,30 @@ def _ceiling(guard: Guard) -> tuple[str | None, frozenset[str] | None]:
     return guard.mode, guard.allowed_tools
 
 
+class FakeSchedule:
+    """The reminder scheduler, as a mode's timer uses it (T2.16).
+
+    A mode's timer is a row with a time on it, handed to the same scheduler the
+    user's own reminders go through; what this records is what was handed over.
+    """
+
+    def __init__(self) -> None:
+        self.scheduled: list[Task] = []
+        self.cancelled: list[str] = []
+
+    def schedule(self, task: Task) -> None:
+        self.scheduled.append(task)
+
+    def cancel(self, task_id: str) -> None:
+        self.cancelled.append(task_id)
+
+
 def a_runner(
     modes: list[Mode],
     *,
     tools: dict[str, Any] | None = None,
     tiers: dict[str, int] | None = None,
+    reminders: FakeSchedule | None = None,
 ) -> tuple[ModeRunner, Recorder, Guard, list[str]]:
     """A runner over fake plugins, so a step's success is this test's choice."""
     called: list[str] = []
@@ -203,7 +221,7 @@ def a_runner(
 
     host.call = fake  # type: ignore[method-assign]
     recorder = Recorder()
-    runner = ModeRunner(host, guard, send=recorder)
+    runner = ModeRunner(host, guard, send=recorder, reminders=reminders)
     runner.modes = lambda: sorted(modes, key=lambda mode: mode.name)  # type: ignore[method-assign]
     return runner, recorder, guard, called
 
@@ -340,36 +358,39 @@ async def test_a_mode_whose_steps_the_loaded_tools_cannot_satisfy_changes_nothin
 
 
 @pytest.mark.asyncio
-async def test_a_timer_step_fires_once_the_minutes_are_up(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_timer_step_becomes_a_reminder_fifty_minutes_out() -> None:
+    """T2.16: the timer is a `tasks` row handed to the scheduler, not a sleep.
+
+    A sleeping task was lost the moment the core restarted -- a forty-minute
+    study timer, gone, with nothing to say so. The row survives, so the
+    scheduler reads it back; what fires it is covered in `test_reminders.py`.
+    """
     mode = a_mode(steps=[{"kind": "timer", "minutes": 50, "label": "study timer"}])
-    runner, recorder, _, _ = a_runner([mode])
+    schedule = FakeSchedule()
+    runner, _, _, _ = a_runner([mode], reminders=schedule)
 
-    slept: list[float] = []
-
-    async def no_wait(seconds: float) -> None:
-        slept.append(seconds)
-
-    monkeypatch.setattr(asyncio, "sleep", no_wait)
     started, message = await runner.start("study")
-    await asyncio.gather(*list(runner._timers))
 
     assert started
     assert "all 1 steps" in message
-    assert slept == [50 * 60]
-    fired = recorder.of(m.ReminderFired)
-    assert fired[0].payload.title == "study timer"
+    assert len(schedule.scheduled) == 1
+    timer = schedule.scheduled[0]
+    assert timer.title == "study: study timer"
+    assert timer.remind_at is not None
+    minutes = (timer.remind_at - datetime.now(UTC)).total_seconds() / 60
+    assert 49 < minutes <= 50
 
 
 @pytest.mark.asyncio
 async def test_stopping_a_mode_cancels_a_timer_that_has_not_fired() -> None:
     mode = a_mode(steps=[{"kind": "timer", "minutes": 50, "label": "study timer"}])
-    runner, recorder, _, _ = a_runner([mode])
+    schedule = FakeSchedule()
+    runner, recorder, _, _ = a_runner([mode], reminders=schedule)
     await runner.start("study")
-    assert len(runner._timers) == 1
+
     await runner.stop()
-    await asyncio.sleep(0)
+
+    assert schedule.cancelled == [schedule.scheduled[0].id]
     assert recorder.of(m.ReminderFired) == []
 
 

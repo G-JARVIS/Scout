@@ -10,6 +10,8 @@ import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
   StateChangedPayload,
+  TaskRow,
+  TasksListedPayload,
 } from "../ipc/generated";
 import type { OrbView } from "../orb/state";
 
@@ -34,6 +36,17 @@ export interface SessionState {
   reply: string;
   /** The session a typed command continues, or null to start a new one. */
   sessionId: string | null;
+  /** The open tasks, as the core last listed them (F14 §5, T2.16). */
+  tasks: TaskRow[];
+  /**
+   * True while the task panel is open.
+   *
+   * F14 §4.4 opens it by clicking the notification. Windows does not give the
+   * notification plugin a click to listen for, so a reminder opens the panel
+   * itself: the user has just been interrupted by Scout either way, and the
+   * panel is what the interruption is about. Recorded in F14 §12.
+   */
+  tasksOpen: boolean;
 }
 
 export const INITIAL: SessionState = {
@@ -44,6 +57,8 @@ export const INITIAL: SessionState = {
   partial: "",
   boxOpen: false,
   reply: "",
+  tasks: [],
+  tasksOpen: false,
   sessionId: null,
 };
 
@@ -54,7 +69,9 @@ export type Action =
   | { kind: "answered" }
   | { kind: "box.open" }
   | { kind: "box.close" }
-  | { kind: "box.submitted" };
+  | { kind: "box.submitted" }
+  | { kind: "tasks.open" }
+  | { kind: "tasks.close" };
 
 /**
  * The next state after something happens.
@@ -87,6 +104,12 @@ export function reduce(state: SessionState, action: Action): SessionState {
 
     case "box.submitted":
       return { ...state, reply: "" };
+
+    case "tasks.open":
+      return { ...state, tasksOpen: true };
+
+    case "tasks.close":
+      return { ...state, tasksOpen: false };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -149,6 +172,16 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       }
       return state;
     }
+
+    case "tasks.listed": {
+      const payload = frame.payload as unknown as TasksListedPayload;
+      return { ...state, tasks: payload.tasks };
+    }
+
+    case "reminder.fired":
+      // The notification itself is a side effect and belongs to the app, not
+      // to a reducer: what happens here is that the panel comes up with it.
+      return { ...state, tasksOpen: true };
 
     case "shutdown":
       // The core said it is going away, which is different from noticing that

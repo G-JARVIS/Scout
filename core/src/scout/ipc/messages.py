@@ -535,12 +535,64 @@ class ReminderFiredPayload(Payload):
     task_id: UUID
     title: str
     remind_at: str
+    late: bool = False
+    """Whether its time passed while Scout was not running (F14 §4.5).
+
+    The shell says so in the notification. "Submit the form" at nine in the
+    morning, with nothing to say it was due last night, is a reminder the user
+    reads as now."""
 
 
 class ReminderFired(Frame):
     direction: ClassVar[Direction] = "to_shell"
     type: Literal["reminder.fired"] = "reminder.fired"
     payload: ReminderFiredPayload
+
+
+TaskStatus = Literal["open", "done", "cancelled"]
+"""The three states `06-data-model.md` gives a task. The same three the
+`tasks.status` column checks, so the panel and the table cannot drift."""
+
+
+class TaskRow(Payload):
+    """One task, as the panel shows it (F14 §5).
+
+    Four fields and no notes: the panel is a list to glance at, and the notes
+    are the long part the user wrote for themselves.
+    """
+
+    task_id: UUID
+    title: str
+    remind_at: str | None
+    status: TaskStatus
+
+
+class TasksListedPayload(Payload):
+    tasks: list[TaskRow] = Field(default_factory=list)
+
+
+class TasksListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["tasks.listed"] = "tasks.listed"
+    payload: TasksListedPayload
+
+
+class TasksUpdatedPayload(Payload):
+    """Completing or cancelling from the panel.
+
+    `status` is where it is going, not what it did: the panel has a Done button
+    and a Cancel button, and `06-data-model.md` already names the two states
+    they lead to. An open task cannot be "updated" to open.
+    """
+
+    task_id: UUID
+    status: Literal["done", "cancelled"]
+
+
+class TasksUpdated(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["tasks.updated"] = "tasks.updated"
+    payload: TasksUpdatedPayload
 
 
 class SuggestionOfferedPayload(Payload):
@@ -628,6 +680,7 @@ ToCoreMessage = Annotated[
     | Mutate
     | DataExport
     | DataErase
+    | TasksUpdated
     | SuggestionAnswered,
     Field(discriminator="type"),
 ]
@@ -655,6 +708,7 @@ ToShellMessage = Annotated[
     | MutateResult
     | DataExportReady
     | ReminderFired
+    | TasksListed
     | SuggestionOffered
     | MetricsUpdated
     | Error,
@@ -706,6 +760,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     DataExportReady,
     DataErase,
     ReminderFired,
+    TasksListed,
+    TasksUpdated,
     SuggestionOffered,
     SuggestionAnswered,
     MetricsUpdated,

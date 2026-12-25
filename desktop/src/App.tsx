@@ -13,8 +13,9 @@ import { useCallback, useEffect, useReducer, type JSX } from "react";
 
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
-import type { ConfirmationKind } from "./ipc/generated";
+import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
+import { TaskPanel } from "./tasks/TaskPanel";
 import type { CoreLink } from "./shell/link";
 import { INITIAL, mayAnswer, maySubmit, reduce } from "./shell/session";
 
@@ -28,9 +29,18 @@ export interface AppProps {
    * entry point supplies it, and a test supplies a function it can call.
    */
   onCommandBox?: (open: () => void) => () => void;
+  /**
+   * Raises a desktop notification (F14 §4.4).
+   *
+   * Injected for the same reason as `onCommandBox`: this file stays free of
+   * Tauri, so a test can watch what would have been shown. A notification
+   * carries the title and nothing else -- F14 §6, because anyone looking at
+   * the screen can read it.
+   */
+  notify?: (title: string, body: string) => void;
 }
 
-export default function App({ link, onCommandBox }: AppProps): JSX.Element {
+export default function App({ link, onCommandBox, notify }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
   useEffect(() => {
@@ -57,6 +67,24 @@ export default function App({ link, onCommandBox }: AppProps): JSX.Element {
       dispatch({ kind: "box.open" });
     });
   }, [onCommandBox]);
+
+  useEffect(() => {
+    if (link === undefined || notify === undefined) return;
+    return link.onFrame((frame) => {
+      if (frame.type !== "reminder.fired") return;
+      const payload = frame.payload as unknown as ReminderFiredPayload;
+      // "Submit the form" at nine in the morning, with nothing to say it was
+      // due last night, is a reminder the user reads as now (F14 §4.5).
+      notify(payload.late ? "Reminder (late)" : "Reminder", payload.title);
+    });
+  }, [link, notify]);
+
+  const updateTask = useCallback(
+    (taskId: string, status: "done" | "cancelled") => {
+      link?.send("tasks.updated", { task_id: taskId, status });
+    },
+    [link],
+  );
 
   const submit = useCallback(
     (text: string, sessionId: string | null) => {
@@ -96,6 +124,15 @@ export default function App({ link, onCommandBox }: AppProps): JSX.Element {
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
         <ConfirmationPanel request={state.confirmation} onAnswer={answer} />
+      )}
+      {!state.tasksOpen ? null : (
+        <TaskPanel
+          tasks={state.tasks}
+          onUpdate={updateTask}
+          onClose={() => {
+            dispatch({ kind: "tasks.close" });
+          }}
+        />
       )}
       {!state.boxOpen ? null : (
         <CommandBox

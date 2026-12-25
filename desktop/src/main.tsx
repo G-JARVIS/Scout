@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import App from "./App";
 import { onCommandBox, startShell } from "./shell/start";
+import { notifyReminder } from "./tasks/notify";
 import "./index.css";
 
 const container = document.getElementById("root");
@@ -16,6 +17,12 @@ const { link } = startShell();
 
 createRoot(container).render(
   <StrictMode>
-    <App link={link} onCommandBox={onCommandBox} />
+    <App
+      link={link}
+      onCommandBox={onCommandBox}
+      notify={(title, body) => {
+        void notifyReminder(title, body);
+      }}
+    />
   </StrictMode>,
 );
