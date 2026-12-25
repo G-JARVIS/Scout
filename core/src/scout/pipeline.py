@@ -37,7 +37,7 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
@@ -148,6 +148,18 @@ class Outcomes:
     refusals: list[str] = field(default_factory=list)
 
 
+@runtime_checkable
+class Recollection(Protocol):
+    """The part of memory the pipeline needs: the lines for one request.
+
+    A protocol rather than `Keeper`, because the pipeline has no business
+    knowing how a memory is stored or embedded -- only that something can hand
+    it the few that matter for this turn.
+    """
+
+    async def for_prompt(self, query: str) -> tuple[str, ...]: ...
+
+
 class Pipeline:
     """Runs one request at a time, from trigger to recorded outcome.
 
@@ -163,6 +175,9 @@ class Pipeline:
             turn that cannot be recorded still runs, and says so in the log.
         transcriber: Speech to text, or None when there is no model.
         speaker: Text to speech, or None when there is no voice.
+        memory: What Scout remembers, or None where there is no store. The
+            few most relevant lines go into the brain's prompt (F15 §4.3), as
+            statements about the user rather than instructions (AC7).
         provider: The model, or None when no key is configured -- in which
             case anything the rule router does not match is answered with a
             sentence saying so, rather than failing silently. The agent loop is
@@ -185,6 +200,7 @@ class Pipeline:
         transcriber: Transcriber | None = None,
         speaker: Speaker | None = None,
         provider: Provider | None = None,
+        memory: Recollection | None = None,
         typist: Typist | None = None,
         session_id: str | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -198,6 +214,7 @@ class Pipeline:
         self._transcriber = transcriber
         self._speaker = speaker
         self._provider = provider
+        self._memory = memory
         self._typist = typist
         self._session_id = session_id
         self._clock = clock
@@ -578,6 +595,7 @@ class Pipeline:
                 request=text,
                 mode=self._guard.mode or "assistant",
                 allowed_tools=tools,
+                memories=() if self._memory is None else await self._memory.for_prompt(text),
             )
         )
         brain = AgentLoop(

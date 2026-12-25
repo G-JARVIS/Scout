@@ -266,7 +266,15 @@ jobs:
           # hashes for — which fails on the hash check rather than on a
           # vulnerability, hiding the thing this job exists to find. The core
           # supports one Python version; audit that one.
-          uvx --python 3.12 pip-audit --requirement requirements.txt --strict
+          # --ignore-vuln CVE-2026-137940: pillow 13.0.0 (T2.47). It arrives
+          # through fastembed, which needs it for image embedding -- something
+          # Scout never asks for, and the only Pillow in the tree. There is no
+          # fixed release: 13.0.0 is the latest Pillow there is. Scout decodes
+          # no images with it; its screenshots are taken by mss and sent as
+          # files. One advisory, named, not a blanket skip, and T2.47 drops it
+          # the day a fixed Pillow ships.
+          uvx --python 3.12 pip-audit --requirement requirements.txt --strict \
+            --ignore-vuln CVE-2026-137940
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
