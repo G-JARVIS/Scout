@@ -115,7 +115,7 @@ means infrastructure with no feature ID of its own.
 | T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
 | T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
 | T2.28 | Three shipped modes (study, coding, focus) seeded by a migration, with the step schema, the optional-step rule and the Guard ceiling | F11 | IP | Done |
-| T2.29 | Images to the provider adapter, so a screenshot can be explained | F12 | VC | Not started |
+| T2.29 | Images to the provider adapter, so a screenshot can be explained | F12 | VC | Done |
 | T2.30 | Build the provider from the settings and the `providers` table, type dictation through the guarded plugin path, and add `scout keys set` / `scout keys remove` | F5, F8 | VC | Done |
 | T2.31 | Settle `type_text`'s tier (F5 §5 and §6 say T1, the manifest says T2) and enforce F5 §6's rule that a turn holding untrusted content may not dictate at all | F5 | BD | Done |
 | T2.32 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence | F8 | VC | Not started |
@@ -123,8 +123,8 @@ means infrastructure with no feature ID of its own.
 | T2.34 | Make a started core work on a real machine: load the shipped plugin folder as well as the user's, initialise COM on the worker thread the capability runs on, ask the audio library for the interface it now returns, and pin a model the API still serves | F7, F8, F10 | VC | Done |
 | T2.35 | The rule router answers "open the site where I practise coding problems" with `open_app`: a phrase with a free slot swallows a sentence meant for the brain | F6 | VC | Done |
 | T2.36 | `commands.total_ms` records 1 ms for a brain turn that took 2.4 s; the timeline does not cover the brain route | INF | VC | Done |
-| T2.37 | Mask the confirmation panel's copy of a sensitive argument, which ADR 0009 requires and the pipeline does not do: a dictated passage is shown in full today | F5, F13 | BD | Not started |
-| T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Not started |
+| T2.37 | Mask the confirmation panel's copy of a sensitive argument, which ADR 0009 requires and the pipeline does not do: a dictated passage is shown in full today | F5, F13 | BD | Done |
+| T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Done |
 | T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
@@ -134,6 +134,8 @@ means infrastructure with no feature ID of its own.
 | T2.45 | Pin the fastembed model in `models.toml` with a digest, or write the exception into `04-security-privacy.md`; today it is fetched and verified by fastembed | F15 | SC | Not started |
 | T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
 | T2.47 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses | F15 | SC | Not started |
+| T2.48 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left | F12 | VC | Not started |
+| T2.49 | Look at a real screenshot in the confirmation panel on a running build: T2.29's asset-protocol scope (`$LOCALDATA/Scout/cache/*.png`) and the `protocol-asset` feature are checked by `cargo clippy`, which passes, but nothing has drawn an actual picture through it yet | F12 | IP | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

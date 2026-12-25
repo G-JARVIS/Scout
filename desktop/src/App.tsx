@@ -171,7 +171,7 @@ export default function App({
       <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
-        <ConfirmationPanel request={state.confirmation} onAnswer={answer} />
+        <ConfirmationPanel request={state.confirmation} draft={state.draft} onAnswer={answer} />
       )}
       {!state.pluginsOpen ? null : (
         <PluginsPanel

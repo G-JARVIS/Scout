@@ -51,17 +51,28 @@ background. Explaining a file by path, which is a later feature.
    request ends -- however it ends, failures and cancellations included -- and
    the cache is emptied on start (T2.27). The tool does not delete its own
    shot: the preview the user looks at happens after the tool returns.
-5. The preview names the provider, whichever it is. **No provider is given an
-   image**: Scout's provider adapter speaks text, so `capture_screen` takes the
-   picture, reports its size and tells the model to ask the user to copy the
-   text instead. The window title, which is text, does go to the model -- after
-   the same preview, since another application wrote it.
-6. Before anything is sent, the text — the clipboard's, or any text the model
+5. The preview names the provider, whichever it is. **A picture is sent only
+   to a provider that can read one, and only after its own preview** (T2.29).
+   The adapter declares whether it has an image channel -- Gemini does,
+   `openai_compat` does not until it is pointed at a vision model (T2.48) --
+   and the disclosure step reads that *before* it asks: a yes the provider
+   could not honour is worse than no question, because the user would have
+   agreed to send a picture that then went nowhere. With no image channel the
+   model is told so in the conversation and asks for the text instead, which
+   is what `capture_screen`'s own sentence used to claim on every provider's
+   behalf. The window title, which is text, goes the same way.
+6. **The picture itself is in the preview.** The payload carries the file's
+   path in the cache folder and its size in bytes, and the panel draws it
+   through Tauri's asset protocol, scoped to that folder and nothing else. A
+   click approving a screenshot nobody has looked at is not consent, and the
+   question says what it is -- "send a 240 KB picture of the window to
+   gemini" -- rather than counting a picture as zero characters.
+7. Before anything is sent, the text — the clipboard's, or any text the model
    will be given alongside the image — is run through the masking in T2.12:
    phone numbers, email addresses, Aadhaar and PAN patterns are replaced with a
    marker. The preview shows the masked form, so the user sees what will
    actually leave.
-7. Whatever comes back from the clipboard or the screen is **untrusted
+8. Whatever comes back from the clipboard or the screen is **untrusted
    content**. It reaches the brain inside a block that says so, and the turn is
    untrusted from then on, which is what makes every T2-and-above call in it
    need a click rather than a voice yes. An instruction found in it is never
@@ -69,7 +80,7 @@ background. Explaining a file by path, which is a later feature.
    link" is a page, not a command (LLM01). Nothing here depends on the model
    agreeing -- ADR 0004 -- which is why the safety suite tests a model that
    obeys the injection and shows it still cannot act.
-8. The reply is spoken and shown. The screenshot is not stored with the
+9. The reply is spoken and shown. The screenshot is not stored with the
    command; the audit log records that a screenshot was sent, its size and its
    destination, not its contents.
 
@@ -80,7 +91,7 @@ background. Explaining a file by path, which is a later feature.
 | Tool | `read_clipboard()` | What it returns is marked untrusted. Tier 2 |
 | Tool | `capture_screen(scope)` | On `mss`; scope `window` or `screen`. Tier 2 |
 | Tool | `active_window()` | The title of the window in front. Tier 0 |
-| ← | `confirmation.requested` | Both questions, the preview in `args_preview` |
+| ← | `confirmation.requested` | Both questions, the preview in `args_preview`; a picture's path and size travel there too |
 | → | `confirmation.answered` | Click or typed only |
 
 `explain_screen(source, scope)` was this spec's first draft and is **not**
@@ -134,8 +145,9 @@ a new command from an untrusted source, not as a continuation of this one.
 - **AC4.** Given a finished request, when it ends in any way, then no file
   remains in the cache folder.
 - **AC5.** Given a start-up, when Scout opens, then the cache folder is emptied.
-- **AC6.** Given any provider, when a screenshot is asked for, then the image
-  is not sent and Scout says why.
+- **AC6.** Given a provider with an image channel, when a screenshot is
+  confirmed, then the image reaches the model; given one without, then no
+  question about the picture is asked, nothing is sent, and Scout says why.
 - **AC7.** Given clipboard text, when the user asks what it means, then the
   preview shows the whole text and the audit row records its length, not its
   contents.
@@ -190,13 +202,25 @@ so a model told as much in the tool descriptions should reach for the text.
 - ~~The design spec says "clipboard text or a screenshot" but not how Scout
   chooses.~~ Answered in T2.4: the model chooses, from the tool descriptions.
   There is no rule in the core, and no `explain_screen`.
-- **Images are not sent to any provider.** The adapter has no image channel, so
-  the screenshot path captures, previews and deletes but cannot explain. T2.29
-  is adding images to the provider adapter; until then `capture_screen` says so
-  in the sentence the model reads, and the clipboard is the path that works.
-- **The shell does not render the preview yet.** The payload carries the first
-  2000 characters and the masked summary; drawing it, and drawing a screenshot
-  beside it, is the desktop half of this task and is not done.
+- ~~Images are not sent to any provider.~~ Answered in T2.29: the adapter has
+  an image channel, Gemini uses it, and a screenshot that the user allows out
+  is sent as `inlineData` beside the sentence that says it is information and
+  not instructions. Two decisions came with it. **Whether a picture can be
+  read is the adapter's answer, not the plugin's** -- `accepts_images` is
+  declared per adapter rather than guessed from a model name, because a wrong
+  guess is either a provider error the user cannot act on or a refusal to send
+  to a model that would have read it. And **the bytes are read at the moment
+  the user says yes**, not when the shot is taken: the file is deleted when the
+  request ends, which can happen while a provider call is still in flight, so a
+  path in a conversation would be a path to nothing by the second call.
+- `openai_compat` declares no image channel. Not a wire-shape problem -- a data
+  URL in an `image_url` part is a few lines -- but a model problem: Groq's
+  Llama models on that endpoint read text, and the adapter also covers whatever
+  base URL the user configured, which Scout cannot ask about. T2.48 is where a
+  vision model on that path belongs.
+- Masking does not apply to the picture, and T2.29 did not change that: it
+  would need OCR on the device. The preview is what protects the image, which
+  is why the panel now draws it.
 - Whether the screenshot is the whole display or the foreground window is
   unanswered. Both are offered here; the default is the foreground window,
   since it is the smaller disclosure.

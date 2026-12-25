@@ -11,6 +11,7 @@ model, and what these tests are about is the rules, not the arithmetic.
 
 from __future__ import annotations
 
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -27,9 +28,15 @@ NOW = datetime(2026, 3, 14, 18, 0, tzinfo=UTC)
 class FakeEmbedder:
     """A vector per line, close for lines that share words.
 
-    Not a real embedding: the first slot counts the words, the rest are a
-    cheap hash. What it gives the tests is a stable vector of the right width,
-    which is all `sqlite-vec` needs to answer.
+    Not a real embedding: each word lands in a slot and the slots are counted.
+    What it gives the tests is a stable vector of the right width, which is all
+    `sqlite-vec` needs to answer.
+
+    `crc32` rather than `hash`, and that is the whole reason this docstring
+    mentions it: Python randomises string hashing per process, so a fake built
+    on `hash` puts the same word in a different slot every run -- the ranking
+    changes, and a test that asserts how many lines come back fails for one
+    run in several with nothing in the code having moved.
     """
 
     def __init__(self) -> None:
@@ -40,7 +47,7 @@ class FakeEmbedder:
         words = text.casefold().split()
         vector = [0.0] * DIMENSIONS
         for word in words:
-            vector[hash(word) % DIMENSIONS] += 1.0
+            vector[zlib.crc32(word.encode("utf-8")) % DIMENSIONS] += 1.0
         return vector
 
 

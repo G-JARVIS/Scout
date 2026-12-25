@@ -54,7 +54,7 @@ picking recipients, attachments, and threading or replying in context.
 | --- | --- | --- |
 | Tool | `write_draft(text, destination)` | destination `clipboard` or `window`. Tier 1 for clipboard, Tier 2 for window |
 | Tool | `type_text(text)` | The existing F5 tool; drafts reuse it rather than adding a typist |
-| ← | `draft.ready` | The full text and the destination, for the confirmation panel |
+| ← | `draft.ready` | The full text and the destination, for the confirmation panel. Built in T2.38 |
 | ← | `confirmation.requested` | The Guard's, with the draft attached |
 
 There is no `send_*` tool in any plugin, and §6 makes that a rule rather than
@@ -166,10 +166,26 @@ Settled in T2.14, and recorded here because the spec reads otherwise:
   brain's prompt. Reading that title in the plugin instead would mean granting
   it `screen.capture` -- screenshots, to read a title -- and the model gets the
   title for free. Left out, the destination is the clipboard (§3).
-- **`draft.ready` is not implemented, and §7 is the reason it will have to be.**
-  The panel is handed the call's own arguments, so it already shows the whole
-  draft; a second message carrying the same text would be a second copy to keep
-  out of the logs. But the `sensitive` flag that keeps a draft out of the audit
-  row (§7) is the same flag ADR 0009 says should mask the panel's copy, and the
-  pipeline does not mask it today. The day it does, §6 needs `draft.ready` to
-  stay true. T2.37 is the masking, T2.38 is the message.
+- ~~`draft.ready` is not implemented, and §7 is the reason it will have to
+  be.~~ That day came in the same change as the masking: T2.37 put the panel's
+  copy of a sensitive argument through the same function as the audit row's, so
+  `args_preview.text` is now `***`, and T2.38 sends the draft itself in
+  `draft.ready`. Three decisions came with it.
+
+  **One message per question, dropped on the answer.** The payload names the
+  confirmation it belongs to and holds nothing else -- no command id, no
+  session -- so the shell has nowhere to file it and the reducer clears it the
+  moment the question is answered, the core moves on, or the connection drops.
+  §7's "no copy of the text" is kept by there being nowhere to keep one.
+
+  **Only `drafts.write_draft`.** The pipeline holds a table of which tool's
+  argument has to be shown whole, and it has one row. `dictation.type_text` is
+  not in it, though its `text` is marked sensitive too and T2.37's task row
+  names it: the tool has been T1 since T2.31, so no confirmation is ever asked
+  for it and there is no panel to show anything in. If its tier moves back up,
+  that table is the one place that has to grow a row, and a safety test asserts
+  its contents.
+
+  **Shown as text, in a `pre`.** The line breaks belong to the mail, and React
+  escapes what it renders -- a draft containing markup is displayed, not
+  obeyed, which matters because the brain wrote it.

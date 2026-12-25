@@ -99,6 +99,20 @@ class OpenAiCompatProvider:
     def name(self) -> str:
         return f"{self._kind}/{self._model}"
 
+    @property
+    def accepts_images(self) -> bool:
+        """No, until an adapter here is written against a vision model (T2.29).
+
+        The wire shape is not the problem -- a data URL in a `image_url` part
+        is a few lines. What is missing is a model this adapter is pointed at
+        that reads one: Groq's Llama models on this endpoint are text, and
+        `openai_compat` covers whatever base URL the user configured, which
+        Scout cannot ask about. Declaring False means a screenshot is never
+        offered for sending to one of these, and the user is told why rather
+        than getting the provider's own error back (T2.48).
+        """
+        return False
+
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
     ) -> AsyncIterator[Chunk]:

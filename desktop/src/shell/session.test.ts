@@ -152,3 +152,63 @@ describe("the microphone state", () => {
     expect(state.muted).toBe(false);
   });
 });
+
+describe("a draft beside the question (T2.38)", () => {
+  const asking = {
+    confirmation_id: "c9",
+    command_id: "d9",
+    plugin_id: "drafts",
+    tool: "write_draft",
+    summary: "Put a draft on the clipboard",
+    risk_tier: 2,
+    accepts: ["click"],
+    args_preview: { text: "***" },
+    untrusted: false,
+  };
+  const ready = { confirmation_id: "c9", text: "Dear Professor,", destination: "clipboard" };
+
+  it("is held while its question is open", () => {
+    const asked = after(connected(), "confirmation.requested", asking);
+
+    const state = after(asked, "draft.ready", ready);
+
+    expect(state.draft?.text).toBe("Dear Professor,");
+  });
+
+  it("is dropped the moment the question is answered", () => {
+    // A draft kept after the answer is a copy of the user's mail that nobody
+    // asked the shell to keep (F13 §7).
+    const asked = after(connected(), "confirmation.requested", asking);
+    const held = after(asked, "draft.ready", ready);
+
+    const state = reduce(held, { kind: "answered" });
+
+    expect(state.draft).toBeNull();
+    expect(state.confirmation).toBeNull();
+  });
+
+  it("is ignored when it names a question that is not open", () => {
+    // Late, or for a confirmation that has already been answered. Showing it
+    // would put one draft under another draft's question.
+    const asked = after(connected(), "confirmation.requested", asking);
+
+    const state = after(asked, "draft.ready", { ...ready, confirmation_id: "c-other" });
+
+    expect(state.draft).toBeNull();
+  });
+
+  it("does not survive the next question", () => {
+    const held = after(after(connected(), "confirmation.requested", asking), "draft.ready", ready);
+
+    const state = after(held, "confirmation.requested", { ...asking, confirmation_id: "c10" });
+
+    expect(state.draft).toBeNull();
+  });
+
+  it("goes when the core moves on or goes away", () => {
+    const held = after(after(connected(), "confirmation.requested", asking), "draft.ready", ready);
+
+    expect(after(held, "state.changed", { state: "idle", level: null }).draft).toBeNull();
+    expect(reduce(held, { kind: "disconnected" }).draft).toBeNull();
+  });
+});

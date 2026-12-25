@@ -330,6 +330,12 @@ export interface BriefingLine {
 
 export type Payload = Record<string, never>;
 
+export interface DraftReadyPayload {
+  confirmation_id: string;
+  text: string;
+  destination: "clipboard" | "window";
+}
+
 export interface TasksListedPayload {
   tasks: TaskRow[];
 }
@@ -598,6 +604,11 @@ export interface BriefingDismissedMessage extends EnvelopeBase {
   payload: Payload;
 }
 
+export interface DraftReadyMessage extends EnvelopeBase {
+  type: "draft.ready";
+  payload: DraftReadyPayload;
+}
+
 export interface TasksListedMessage extends EnvelopeBase {
   type: "tasks.listed";
   payload: TasksListedPayload;
@@ -678,6 +689,7 @@ export type ToShellMessage =
   | DataExportReadyMessage
   | ReminderFiredMessage
   | BriefingReadyMessage
+  | DraftReadyMessage
   | TasksListedMessage
   | SuggestionOfferedMessage
   | MetricsUpdatedMessage

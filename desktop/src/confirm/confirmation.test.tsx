@@ -6,7 +6,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ConfirmationRequestedPayload } from "../ipc/generated";
+import type { ConfirmationRequestedPayload, DraftReadyPayload } from "../ipc/generated";
 import { ConfirmationPanel } from "./ConfirmationPanel";
 
 function request(
@@ -114,5 +114,108 @@ describe("safety: injected text in a summary", () => {
     render(<ConfirmationPanel request={request({ args_preview: masked })} onAnswer={vi.fn()} />);
 
     expect(screen.getByTestId("args-preview").textContent).toContain("***");
+  });
+});
+
+describe("a draft (T2.38, F13 §6)", () => {
+  function draft(overrides: Partial<DraftReadyPayload> = {}): DraftReadyPayload {
+    return {
+      confirmation_id: crypto.randomUUID(),
+      text: "Dear Professor Rao,\n\nMay I have a week's extension?",
+      destination: "clipboard",
+      ...overrides,
+    };
+  }
+
+  it("is shown whole, beside the masked argument", () => {
+    // Both at once is the point: `***` is what gets written down, and the
+    // draft is what the user has to read before agreeing to deliver it.
+    render(
+      <ConfirmationPanel
+        request={request({ plugin_id: "drafts", tool: "write_draft", args_preview: { text: "***" } })}
+        draft={draft()}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("draft").textContent).toContain("week's extension");
+    expect(screen.getByTestId("args-preview").textContent).toContain("***");
+  });
+
+  it("says where it is going", () => {
+    render(
+      <ConfirmationPanel
+        request={request()}
+        draft={draft({ destination: "window" })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("destination").textContent).toContain("typed into the window");
+  });
+
+  it("is absent when the confirmation is not about one", () => {
+    render(<ConfirmationPanel request={request()} onAnswer={vi.fn()} />);
+
+    expect(screen.queryByTestId("draft")).toBeNull();
+  });
+
+  it("is displayed, not interpreted", () => {
+    const injected = '<img src=x onerror="alert(1)">';
+
+    const { container } = render(
+      <ConfirmationPanel request={request()} draft={draft({ text: injected })} onAnswer={vi.fn()} />,
+    );
+
+    expect(screen.getByTestId("draft").textContent).toBe(injected);
+    expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("a picture waiting to be sent (T2.29)", () => {
+  const shot = "C:\\Users\\a\\AppData\\Local\\Scout\\cache\\shot-1.png";
+
+  it("is shown, so the user is not approving something unseen", () => {
+    (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
+      convertFileSrc: (path: string) => `http://asset.localhost/${encodeURIComponent(path)}`,
+    };
+
+    const { container } = render(
+      <ConfirmationPanel
+        request={request({
+          plugin_id: "disclosure",
+          tool: "screen",
+          summary: "Send a 240 KB picture of the window to gemini/gemini-2.0-flash?",
+          args_preview: { to: "gemini", image: shot, image_bytes: 245760 },
+        })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    const image = container.querySelector("img");
+    expect(image?.getAttribute("src")).toContain("asset.localhost");
+    expect(screen.getByTestId("picture").textContent).toContain("what would be sent");
+    delete (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"];
+  });
+
+  it("still says what is being asked when the picture cannot be loaded", () => {
+    // A browser dev shell has no asset protocol. The question is still
+    // answerable, and the summary still names the size and the destination.
+    const { container } = render(
+      <ConfirmationPanel
+        request={request({ args_preview: { to: "gemini", image: shot, image_bytes: 245760 } })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByTestId("picture")).toBeDefined();
+    expect(screen.getByTestId("args-preview").textContent).toContain("245760");
+  });
+
+  it("is absent when nothing is being sent", () => {
+    render(<ConfirmationPanel request={request()} onAnswer={vi.fn()} />);
+
+    expect(screen.queryByTestId("picture")).toBeNull();
   });
 });

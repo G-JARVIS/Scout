@@ -41,9 +41,9 @@ from typing import Any, Final, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
-from scout.brain import AgentLoop, Ending, PromptInputs, Provider, Turn, build, tools_for
+from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn, build, tools_for
 from scout.brain.loop import Disclosure
-from scout.brain.messages import ToolSchema
+from scout.brain.messages import Image, ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
 from scout.guard import MODES_PLUGIN, Confirmation, Guard, Outcome, Provenance, Tier, Verdict
 from scout.ipc import messages as m
@@ -58,6 +58,7 @@ from scout.sdk.result import SHOT
 from scout.store import Connection
 from scout.store.records import (
     finish_command,
+    mask_arguments,
     record_action,
     record_command,
     record_message,
@@ -82,6 +83,14 @@ content in a prompt is the core's. It is spelled like one so that
 column -- and so that a row recording what left the device is easy to find.
 """
 
+MEDIA_TYPES: Final = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+"""What a picture's file name says it is.
+
+Scout only ever writes PNGs (`capabilities/screen.py`), so this is one entry
+and two spare: a provider is told the type because it has to decode the bytes,
+and guessing wrong there is a provider error rather than a wrong picture.
+"""
+
 PREVIEW_CHARACTERS = 2000
 """How much of the content the preview shows.
 
@@ -102,6 +111,30 @@ NOTHING_HEARD = "nothing was heard"
 #: path around the Guard.
 DICTATION_PLUGIN: Final = "dictation"
 DICTATION_TOOL: Final = "type_text"
+
+DRAFTS_PLUGIN: Final = "drafts"
+DRAFTS_TOOL: Final = "write_draft"
+
+SHOWN_IN_FULL: Final = {(DRAFTS_PLUGIN, DRAFTS_TOOL): "text"}
+"""Which argument a confirmation has to show whole, and for which tool (T2.38).
+
+`F13-drafts.md` §6: "The confirmation shows the whole draft, not a summary of
+it." Since T2.37 the panel's copy of a sensitive argument is masked, and a
+draft's text is marked sensitive -- so masking alone would leave the user
+agreeing to deliver something they cannot read. `draft.ready` carries the text
+instead: once, to the panel, for as long as the question is open, and into
+neither the audit log nor the database, which is what `F13-drafts.md` §7 asks
+for.
+
+`dictation.type_text` is deliberately **not** here, though its text is marked
+sensitive too and T2.37's own task row names it. It is T1 since T2.31, so no
+confirmation is ever asked for it and there is no panel to show anything in; a
+turn that read a page cannot reach it at all. If its tier ever moves back up,
+this table is the place that has to grow a second row, and a test says so.
+
+A table rather than an `if`, because the next tool that puts the user's own
+words into the world will need the same thing and should not need new code.
+"""
 
 
 class Sender(Protocol):
@@ -661,6 +694,12 @@ class Pipeline:
         )
 
         await self._state("confirming")
+        # ADR 0009, by way of T2.37: the panel's copy is masked exactly as the
+        # audit row's is, from the same manifest flag and the same function.
+        # Before this the panel was handed the call's own arguments, so a
+        # dictated passage -- a password, a one-time code -- was shown in full
+        # to whoever was in front of the screen.
+        declared = self._declaration(verdict.plugin, verdict.tool)
         await self._send(
             m.ConfirmationRequested(
                 payload=m.ConfirmationRequestedPayload(
@@ -671,11 +710,12 @@ class Pipeline:
                     summary=verdict.reason or f"{verdict.tool} in {verdict.plugin}",
                     risk_tier=int(verdict.tier),
                     accepts=_accepts_for(verdict.confirmation),
-                    args_preview=dict(arguments),
+                    args_preview=mask_arguments(arguments, declared),
                     untrusted=verdict.untrusted_turn,
                 )
             )
         )
+        await self._draft(confirmation_id, verdict, arguments)
 
         waiting = (
             self._timeline.measure(Stage.CONFIRM) if self._timeline is not None else nullcontext()
@@ -689,7 +729,37 @@ class Pipeline:
             log.info("confirmation.timeout", confirmation_id=str(confirmation_id))
             return None
 
-    async def _disclose(self, command_id: UUID, disclosure: Disclosure) -> str | None:
+    async def _draft(
+        self, confirmation_id: UUID, verdict: Verdict, arguments: Mapping[str, Any]
+    ) -> None:
+        """Send the panel the whole draft, beside the masked preview (T2.38).
+
+        Only for the two tools in `SHOWN_IN_FULL`, only while their question is
+        open, and only to the shell: nothing here is logged or recorded. The
+        audit row for the same call carries `***` in that argument's place and
+        that stays true -- this message is read and dropped, which is why the
+        payload names the confirmation it belongs to.
+        """
+        which = SHOWN_IN_FULL.get((verdict.plugin, verdict.tool))
+        if which is None:
+            return
+        text = arguments.get(which)
+        if not isinstance(text, str) or not text:
+            return
+        # `clipboard` is the default in the manifest as well: a draft with
+        # nowhere named goes where it can be edited rather than into a window.
+        where = arguments.get("destination")
+        await self._send(
+            m.DraftReady(
+                payload=m.DraftReadyPayload(
+                    confirmation_id=confirmation_id,
+                    text=text,
+                    destination="window" if where == "window" else "clipboard",
+                )
+            )
+        )
+
+    async def _disclose(self, command_id: UUID, disclosure: Disclosure) -> Allowed | None:
         """Ask before content read off this machine is sent to the provider.
 
         `F12-explain-screen.md` §4.2: "before anything leaves the device, show
@@ -713,12 +783,13 @@ class Pipeline:
         masked = mask(disclosure.text) if self._mask else None
         shared = masked.text if masked is not None else disclosure.text
         where = self._provider.name if self._provider is not None else "nowhere"
+        picture = await _picture(disclosure.image)
 
         verdict = Verdict(
             outcome=Outcome.NEEDS_CONFIRMATION,
             tier=Tier.SENSITIVE,
             confirmation=Confirmation.CLICK_OR_TYPED,
-            reason=f"Send {len(shared)} characters from {disclosure.label} to {where}?",
+            reason=_disclosure_question(disclosure, shared, picture, where),
             plugin=DISCLOSURE_PLUGIN,
             tool=str(disclosure.source),
             untrusted_turn=True,
@@ -728,8 +799,18 @@ class Pipeline:
             "source": str(disclosure.source),
             "characters": len(shared),
             "masked": "off" if masked is None else masked.summary,
+            # The size, never the pixels (`F12-explain-screen.md` §4.8). A row
+            # that carried the image would put a copy of the screen in the
+            # database, which is the one thing the cache folder's deletion is
+            # there to prevent.
+            "image_bytes": 0 if picture is None else picture.size,
         }
         shown = {**recorded, "preview": shared[:PREVIEW_CHARACTERS]}
+        if disclosure.image is not None:
+            # The path, so the panel can show the user the picture they are
+            # being asked about. Approving a picture nobody has seen is not
+            # consent, and the file is still on disk until the request ends.
+            shown["image"] = str(disclosure.image)
 
         answer = await self._ask(verdict, shown, command_id)
         granted = answer is not None and answer.granted
@@ -746,8 +827,9 @@ class Pipeline:
             granted=granted,
             characters=len(shared),
             masked=0 if masked is None else masked.found,
+            image_bytes=0 if picture is None else picture.size,
         )
-        return shared if granted else None
+        return Allowed(text=shared, image=picture) if granted else None
 
     async def _say(self, text: str, command_id: UUID) -> None:
         """Speak a reply and send its text, whether or not it was spoken."""
@@ -908,6 +990,50 @@ class Pipeline:
         if self._session_uuid is None:
             self._session_uuid = uuid4()
         return self._session_uuid
+
+
+async def _picture(path: Path | None) -> Image | None:
+    """Read a screenshot into memory, before the user is asked about it (T2.29).
+
+    Before, for two reasons. The question names the size, and a size is read
+    off the file. And the file is deleted when the request ends, which can
+    happen while a provider call is still in flight -- a path in a conversation
+    would be a path to nothing by the second call.
+
+    A file that is not there is not an error here: the shot may have been
+    cleaned up by a request that ended early, and the honest answer is a
+    disclosure with no picture in it rather than a crash in the middle of a
+    confirmation.
+    """
+    if path is None:
+        return None
+    try:
+        data = await asyncio.to_thread(path.read_bytes)
+    except OSError as error:
+        log.warning("disclosure.image_unreadable", error=str(error))
+        return None
+    return Image(media_type=MEDIA_TYPES.get(path.suffix.lower(), "image/png"), data=data)
+
+
+def _disclosure_question(
+    disclosure: Disclosure, shared: str, picture: Image | None, where: str
+) -> str:
+    """The one line the user answers, which has to name what is going.
+
+    `F12-explain-screen.md` §4.2 wants the destination and the size in the
+    question itself. With a picture there are two things to name, and the
+    wording says both rather than counting the picture as characters -- "send
+    0 characters" is what a screenshot looked like before T2.29.
+    """
+    kilobytes = 0 if picture is None else max(1, round(picture.size / 1024))
+    if picture is not None and shared:
+        return (
+            f"Send a {kilobytes} KB picture of {disclosure.label} "
+            f"and {len(shared)} characters to {where}?"
+        )
+    if picture is not None:
+        return f"Send a {kilobytes} KB picture of {disclosure.label} to {where}?"
+    return f"Send {len(shared)} characters from {disclosure.label} to {where}?"
 
 
 def _within(

@@ -17,6 +17,7 @@ from scout.guard.untrusted import SOURCES, Source
 
 __all__ = [
     "Conversation",
+    "Image",
     "Message",
     "Role",
     "ToolRequest",
@@ -29,6 +30,28 @@ class Role(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     TOOL = "tool"
+
+
+@dataclass(frozen=True, slots=True)
+class Image:
+    """A picture going to the model, in memory rather than on disk (T2.29).
+
+    Read into bytes at the moment the user allows it, because the file it came
+    from is deleted when the request ends (`F12-explain-screen.md` §4.4) and a
+    path in a conversation would be a path to nothing by the time the second
+    provider call happens.
+
+    `media_type` is an IANA type, which is what both Gemini's `inline_data` and
+    OpenAI's data URLs want. Scout only ever makes PNGs; the field exists so
+    that a provider that refuses one can say which type it refused.
+    """
+
+    media_type: str
+    data: bytes
+
+    @property
+    def size(self) -> int:
+        return len(self.data)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +106,9 @@ class Message:
         source: Where the content came from, so that a tool result carrying
             web or file content can be marked untrusted the moment it enters
             the conversation rather than later (T1.15).
+        images: Pictures sent with this message (T2.29). Only ever on a user
+            message, and only after the user has allowed it: the disclosure
+            step is the single place one can be attached.
     """
 
     role: Role
@@ -90,6 +116,7 @@ class Message:
     tool_requests: tuple[ToolRequest, ...] = ()
     tool_call_id: str = ""
     source: Source = Source.USER
+    images: tuple[Image, ...] = ()
 
     @property
     def is_untrusted(self) -> bool:
@@ -99,6 +126,10 @@ class Message:
     @property
     def wants_tools(self) -> bool:
         return bool(self.tool_requests)
+
+    @property
+    def has_images(self) -> bool:
+        return bool(self.images)
 
 
 @dataclass(slots=True)

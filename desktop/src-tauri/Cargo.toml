@@ -17,7 +17,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = ["tray-icon"] }
+# `protocol-asset` is what lets the confirmation panel draw the screenshot it
+# is asking about (T2.29). The feature and `assetProtocol` in tauri.conf.json
+# have to be turned on together -- the build script compares the two and fails
+# the build if they disagree -- and the scope there is the cache folder alone.
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 # Registers the push-to-talk key through RegisterHotKey, not a keyboard hook.
 tauri-plugin-global-shortcut = "2"
 # Reminders (F14 §4.4). Windows toasts, raised by the webview when the core

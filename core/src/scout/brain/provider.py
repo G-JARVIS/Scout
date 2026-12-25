@@ -150,6 +150,20 @@ class Provider(Protocol):
         """For the UI and the log: "the active provider is visible"."""
         ...
 
+    @property
+    def accepts_images(self) -> bool:
+        """Whether this provider can be given a picture (T2.29).
+
+        Declared by the adapter rather than guessed from the model name: a
+        wrong guess here means either a screenshot that is sent and rejected
+        with a provider error the user cannot act on, or a screenshot Scout
+        refuses to send to a model that would have read it. The disclosure
+        step reads this before it offers to send an image at all, so a
+        provider with no image channel never asks the user a question whose
+        yes it could not honour.
+        """
+        ...
+
     def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
     ) -> AsyncIterator[Chunk]:
@@ -197,6 +211,16 @@ class FallbackProvider:
     @property
     def name(self) -> str:
         return self._primary.name
+
+    @property
+    def accepts_images(self) -> bool:
+        """Only if both can read one.
+
+        The standby answers a call the primary could not, so a picture this
+        pair accepts has to be one either of them can be given -- otherwise a
+        failover turns a confirmed disclosure into a provider error.
+        """
+        return self._primary.accepts_images and self._standby.accepts_images
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
