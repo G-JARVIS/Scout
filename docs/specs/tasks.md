@@ -135,7 +135,7 @@ means infrastructure with no feature ID of its own.
 | T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
 | T2.47 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses | F15 | SC | Not started |
 | T2.48 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left | F12 | VC | Not started |
-| T2.49 | Verify the asset-protocol scope T2.29 added (`$LOCALDATA/Scout/cache/*.png`) against a real Tauri build; the picture in the confirmation panel is drawn through it and no machine here has the Rust toolchain | F12 | IP | Not started |
+| T2.49 | Look at a real screenshot in the confirmation panel on a running build: T2.29's asset-protocol scope (`$LOCALDATA/Scout/cache/*.png`) and the `protocol-asset` feature are checked by `cargo clippy`, which passes, but nothing has drawn an actual picture through it yet | F12 | IP | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
