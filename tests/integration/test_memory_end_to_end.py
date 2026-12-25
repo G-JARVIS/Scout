@@ -12,6 +12,7 @@ T2.17 to T2.19.
 
 from __future__ import annotations
 
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -31,12 +32,17 @@ KEY = "e" * 64
 
 
 class Embedder:
-    """A vector that puts lines sharing words near each other."""
+    """A vector that puts lines sharing words near each other.
+
+    `crc32`, not `hash`: Python randomises string hashing per process, so the
+    same word would land in a different slot on every run and the ranking
+    would change with it.
+    """
 
     async def embed(self, text: str) -> list[float]:
         vector = [0.0] * 384
         for word in text.casefold().split():
-            vector[hash(word) % 384] += 1.0
+            vector[zlib.crc32(word.encode("utf-8")) % 384] += 1.0
         return vector
 
 
