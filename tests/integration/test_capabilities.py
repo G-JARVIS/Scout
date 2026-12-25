@@ -16,10 +16,14 @@ from __future__ import annotations
 
 import os
 import sys
+from _ctypes import COMError
 from pathlib import Path
 
+import comtypes
 import pytest
+from pycaw.pycaw import AudioUtilities
 
+from scout.capabilities import system
 from scout.capabilities.apps import (
     ALIASES,
     AppEntry,
@@ -217,3 +221,74 @@ def test_the_start_menu_folders_exist_on_this_machine() -> None:
     ]
 
     assert any(folder.is_dir() for folder in folders)
+
+
+# COM on the thread the work runs on (T2.34)
+
+
+def test_com_is_initialised_and_released_around_the_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """COM is per-thread, and `asyncio.to_thread` uses a fresh worker.
+
+    Without this the audio API and WMI fail with "CoInitialize has not been
+    called" on a real machine, which no fake device can show.
+    """
+    calls: list[str] = []
+    monkeypatch.setattr(comtypes, "CoInitialize", lambda: calls.append("in"))
+    monkeypatch.setattr(comtypes, "CoUninitialize", lambda: calls.append("out"))
+
+    with system._com():
+        calls.append("work")
+
+    assert calls == ["in", "work", "out"]
+
+
+def test_com_is_released_even_when_the_work_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A thread left in an apartment it never leaves is a leak per command."""
+    calls: list[str] = []
+    monkeypatch.setattr(comtypes, "CoInitialize", lambda: calls.append("in"))
+    monkeypatch.setattr(comtypes, "CoUninitialize", lambda: calls.append("out"))
+
+    with pytest.raises(CapabilityError), system._com():
+        raise CapabilityError("no audio device")
+
+    assert calls == ["in", "out"]
+
+
+async def test_the_volume_can_be_read_where_there_is_an_output_device() -> None:
+    """The one assertion a fake audio device cannot make.
+
+    `AudioUtilities.GetSpeakers()` returns the library's device wrapper rather
+    than the raw COM device, so the interface has to be asked for by name; the
+    previous call raised `AttributeError` here and the volume command reported
+    "set_volume did not work".
+
+    Skipped where the machine has no output device, which is every build
+    runner -- and which the test below covers instead.
+    """
+    try:
+        level = await WindowsAudio().volume()
+    except CapabilityError as error:
+        pytest.skip(f"this machine has no audio output device: {error}")
+
+    assert 0 <= level <= 100
+
+
+async def test_a_machine_with_no_output_device_hears_a_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A build runner found this, and it is not the None the old guard expected.
+
+    Asking for the default output endpoint on a machine that has none raises
+    "element not found" rather than answering with None, and the raw COM status
+    code reached the user as "set_volume did not work: COMError".
+    """
+
+    def no_device() -> object:
+        raise COMError(-2147023728, "Element not found.", (None,) * 5)
+
+    monkeypatch.setattr(AudioUtilities, "GetSpeakers", staticmethod(no_device))
+
+    with pytest.raises(CapabilityError, match="no audio output device"):
+        await WindowsAudio().volume()

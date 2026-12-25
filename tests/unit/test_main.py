@@ -8,7 +8,7 @@ import pytest
 import structlog
 
 from scout import __version__
-from scout.main import main, run
+from scout.main import _plugin_folders, main, run
 from scout.store import open_store
 from scout.store.records import record_action, record_command, start_session
 
@@ -91,3 +91,47 @@ async def test_verify_audit_reports_an_altered_log(
     output = capsys.readouterr().out
     assert "ALTERED" in output
     assert "row_hash does not match" in output
+
+
+# Which plugins a started core loads (T2.34)
+
+
+def test_both_plugin_folders_are_loaded(tmp_path: Path) -> None:
+    """The shipped plugins and the user's, in that order.
+
+    `paths.create()` makes the user's plugin folder on every start, so a loader
+    that stopped at the first folder that existed loaded nothing at all on a
+    real installation: an empty directory shadowed every built-in plugin and
+    the rule route had no rules.
+    """
+    user_dir = tmp_path / "plugins"
+    user_dir.mkdir()
+
+    folders = _plugin_folders(user_dir)
+
+    assert len(folders) == 2
+    assert folders[0].name == "plugins"
+    assert folders[0] != user_dir, "the shipped folder comes first"
+    assert folders[1] == user_dir
+
+
+def test_the_shipped_folder_holds_the_built_in_plugins(tmp_path: Path) -> None:
+    """The path is computed from the package's location, so a move breaks it
+    silently unless something checks what is actually there."""
+    shipped = _plugin_folders(tmp_path / "absent")[0]
+
+    assert (shipped / "system" / "plugin.toml").is_file()
+    assert {folder.name for folder in shipped.iterdir() if folder.is_dir()} >= {
+        "apps",
+        "dictation",
+        "system",
+        "web",
+    }
+
+
+def test_a_missing_user_folder_is_not_an_error(tmp_path: Path) -> None:
+    """A first run has no user plugins, which is not a reason to load none."""
+    folders = _plugin_folders(tmp_path / "never-created")
+
+    assert len(folders) == 1
+    assert (folders[0] / "system" / "plugin.toml").is_file()
