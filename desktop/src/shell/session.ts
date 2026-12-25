@@ -9,6 +9,9 @@ import type { UnknownFrame } from "../ipc";
 import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
+  PluginPermissionRequestedPayload,
+  PluginRow,
+  PluginsListedPayload,
   StateChangedPayload,
   TaskRow,
   TasksListedPayload,
@@ -36,6 +39,18 @@ export interface SessionState {
   reply: string;
   /** The session a typed command continues, or null to start a new one. */
   sessionId: string | null;
+  /** Every plugin the core found, as it last listed them (F10 §5). */
+  plugins: PluginRow[];
+  /** True while the plugins screen is open. */
+  pluginsOpen: boolean;
+  /**
+   * The approval request the core is waiting on, by plugin id (F10 §4.3).
+   *
+   * The answer has to carry the `request_id` the core sent, so that an answer
+   * to a screen the user saw ten minutes ago cannot approve a manifest that
+   * has changed since.
+   */
+  pluginRequests: Record<string, string>;
   /** The open tasks, as the core last listed them (F14 §5, T2.16). */
   tasks: TaskRow[];
   /**
@@ -57,6 +72,9 @@ export const INITIAL: SessionState = {
   partial: "",
   boxOpen: false,
   reply: "",
+  plugins: [],
+  pluginsOpen: false,
+  pluginRequests: {},
   tasks: [],
   tasksOpen: false,
   sessionId: null,
@@ -70,6 +88,9 @@ export type Action =
   | { kind: "box.open" }
   | { kind: "box.close" }
   | { kind: "box.submitted" }
+  | { kind: "plugins.open" }
+  | { kind: "plugins.close" }
+  | { kind: "plugins.answered"; pluginId: string }
   | { kind: "tasks.open" }
   | { kind: "tasks.close" };
 
@@ -105,6 +126,20 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "box.submitted":
       return { ...state, reply: "" };
 
+    case "plugins.open":
+      return { ...state, pluginsOpen: true };
+
+    case "plugins.close":
+      return { ...state, pluginsOpen: false };
+
+    case "plugins.answered": {
+      // The request is spent either way: approved or declined, the core is no
+      // longer waiting on it, and a second click must not answer it twice.
+      const rest = Object.fromEntries(
+        Object.entries(state.pluginRequests).filter(([pluginId]) => pluginId !== action.pluginId),
+      );
+      return { ...state, pluginRequests: rest };
+    }
     case "tasks.open":
       return { ...state, tasksOpen: true };
 
@@ -173,6 +208,21 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       return state;
     }
 
+    case "plugins.listed": {
+      const payload = frame.payload as unknown as PluginsListedPayload;
+      return { ...state, plugins: payload.plugins };
+    }
+
+    case "plugin.permission.requested": {
+      // §4.3: a plugin nobody has approved is not loaded, so the screen that
+      // asks is the only thing that can change that. It opens itself.
+      const payload = frame.payload as unknown as PluginPermissionRequestedPayload;
+      return {
+        ...state,
+        pluginsOpen: true,
+        pluginRequests: { ...state.pluginRequests, [payload.plugin_id]: payload.request_id },
+      };
+    }
     case "tasks.listed": {
       const payload = frame.payload as unknown as TasksListedPayload;
       return { ...state, tasks: payload.tasks };

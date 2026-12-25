@@ -196,6 +196,8 @@ export interface PluginPermissionRequestedPayload {
   version: string;
   source: "builtin" | "local" | "registry";
   permissions: string[];
+  /** `permissions`, one sentence each, as the screen shows them (T2.3) */
+  permission_words: string[];
   tools: PluginTool[];
 }
 
@@ -216,6 +218,33 @@ export interface PluginStateChangedPayload {
   plugin_id: string;
   enabled: boolean;
   reason: "user" | "kill_switch" | "load_failed" | "version_mismatch" | null;
+}
+
+export interface PluginsListedPayload {
+  plugins: PluginRow[];
+}
+
+export interface PluginRow {
+  plugin_id: string;
+  name: string;
+  version: string;
+  source: "builtin" | "local" | "registry";
+  state: "loaded" | "pending" | "disabled" | "error";
+  permissions: string[];
+  /** The same scopes in plain words; the shell shows these (T2.3) */
+  permission_words: string[];
+  tools: number;
+  /** Why it is not loaded, for the user */
+  problem: string | null;
+}
+
+export interface PluginsSetEnabledPayload {
+  plugin_id: string;
+  enabled: boolean;
+}
+
+export interface PluginsRemovePayload {
+  plugin_id: string;
 }
 
 export interface ModeActivatePayload {
@@ -467,6 +496,26 @@ export interface PluginStateChangedMessage extends EnvelopeBase {
   payload: PluginStateChangedPayload;
 }
 
+export interface PluginsListedMessage extends EnvelopeBase {
+  type: "plugins.listed";
+  payload: PluginsListedPayload;
+}
+
+export interface PluginsRescanMessage extends EnvelopeBase {
+  type: "plugins.rescan";
+  payload: EmptyPayload;
+}
+
+export interface PluginsSetEnabledMessage extends EnvelopeBase {
+  type: "plugins.set_enabled";
+  payload: PluginsSetEnabledPayload;
+}
+
+export interface PluginsRemoveMessage extends EnvelopeBase {
+  type: "plugins.remove";
+  payload: PluginsRemovePayload;
+}
+
 export interface ModeActivateMessage extends EnvelopeBase {
   type: "mode.activate";
   payload: ModeActivatePayload;
@@ -569,6 +618,9 @@ export type ToCoreMessage =
   | ConfirmationAnsweredMessage
   | ActionUndoMessage
   | PluginPermissionAnsweredMessage
+  | PluginsRescanMessage
+  | PluginsSetEnabledMessage
+  | PluginsRemoveMessage
   | ModeActivateMessage
   | SettingsSetMessage
   | QueryMessage
@@ -595,6 +647,7 @@ export type ToShellMessage =
   | ActionFinishedMessage
   | PluginPermissionRequestedMessage
   | PluginStateChangedMessage
+  | PluginsListedMessage
   | ModeChangedMessage
   | SettingsChangedMessage
   | QueryResultMessage

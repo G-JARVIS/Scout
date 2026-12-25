@@ -31,7 +31,7 @@ from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict
 from scout.log import get_logger
 from scout.plugins.manifest import Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
-from scout.sdk import Capabilities, Context, Result, context_for
+from scout.sdk import Capabilities, Context, PermissionDeniedError, Result, context_for
 
 __all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError"]
 
@@ -137,7 +137,9 @@ class PluginHost:
             rules.extend(plugin.rules)
         return rules
 
-    def load(self, folder: Path, *, approved: bool = True) -> LoadedPlugin:
+    def load(
+        self, folder: Path, *, approved: bool = True, granted: frozenset[str] | None = None
+    ) -> LoadedPlugin:
         """Load one plugin folder.
 
         Args:
@@ -146,6 +148,10 @@ class PluginHost:
                 (step 4 of the lifecycle in `02-architecture.md` §4). A plugin
                 loaded without approval is loaded with **no** permissions
                 granted, so its tools are refused rather than silently working.
+            granted: What the user actually approved, when that is not the
+                whole manifest -- a plugin whose manifest grew a permission
+                since approval keeps the old grant, and the Guard refuses the
+                tool that needs the new one (F10 AC7).
 
         Raises:
             PluginLoadError: The manifest is wrong, the code is missing, or the
@@ -175,7 +181,10 @@ class PluginHost:
             functions[declared.name] = function
 
         if approved:
-            self._guard.grant(manifest.id, frozenset(manifest.permissions))
+            self._guard.grant(
+                manifest.id,
+                frozenset(manifest.permissions) if granted is None else granted,
+            )
         loaded = LoadedPlugin(manifest=manifest, functions=functions)
         self._plugins[manifest.id] = loaded
         log.info(
@@ -187,6 +196,21 @@ class PluginHost:
             approved=approved,
         )
         return loaded
+
+    def unload(self, plugin_id: str) -> bool:
+        """Stop offering a plugin's tools, and take its grants away (T2.6).
+
+        Not the reverse of `load`: the module stays imported, because Python
+        has no way to unimport it that is worth the bugs. What goes is the
+        host's record of its tools and the Guard's grant, so a call is refused
+        rather than running against a plugin the user turned off.
+        """
+        if plugin_id not in self._plugins:
+            return False
+        del self._plugins[plugin_id]
+        self._guard.grant(plugin_id, frozenset())
+        log.info("plugins.unloaded", plugin=plugin_id)
+        return True
 
     def load_all(self, root: Path) -> list[LoadedPlugin]:
         """Load every plugin folder under `root`, skipping what will not load.
@@ -284,6 +308,12 @@ class PluginHost:
         ctx = self._context_for(loaded, provenance)
         try:
             result = await function(ctx, **call.arguments)
+        except PermissionDeniedError as error:
+            # The plugin reached for an API it was not granted. Said plainly,
+            # with the scope named: it is the author's mistake to fix, and the
+            # message holds nothing but the plugin id and a scope (F10 AC7).
+            log.warning("plugins.tool_denied", plugin=call.plugin, tool=call.tool)
+            return Result.failed(str(error), code="permission_denied")
         except Exception as error:  # noqa: BLE001 - a plugin's bug is not the core's crash
             log.warning(
                 "plugins.tool_failed",

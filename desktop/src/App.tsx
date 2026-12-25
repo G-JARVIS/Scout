@@ -15,6 +15,7 @@ import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
+import { PluginsPanel } from "./plugins/PluginsPanel";
 import { TaskPanel } from "./tasks/TaskPanel";
 import type { CoreLink } from "./shell/link";
 import { INITIAL, mayAnswer, maySubmit, reduce } from "./shell/session";
@@ -30,6 +31,13 @@ export interface AppProps {
    */
   onCommandBox?: (open: () => void) => () => void;
   /**
+   * Subscribes to the tray's Plugins item and returns the unsubscribe (T2.3).
+   *
+   * F10 §6: approving a plugin is a click in this screen and nothing else, so
+   * there has to be a way to open it that no model can reach.
+   */
+  onPluginsRequested?: (open: () => void) => () => void;
+  /**
    * Raises a desktop notification (F14 §4.4).
    *
    * Injected for the same reason as `onCommandBox`: this file stays free of
@@ -40,7 +48,12 @@ export interface AppProps {
   notify?: (title: string, body: string) => void;
 }
 
-export default function App({ link, onCommandBox, notify }: AppProps): JSX.Element {
+export default function App({
+  link,
+  onCommandBox,
+  onPluginsRequested,
+  notify,
+}: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
   useEffect(() => {
@@ -69,6 +82,13 @@ export default function App({ link, onCommandBox, notify }: AppProps): JSX.Eleme
   }, [onCommandBox]);
 
   useEffect(() => {
+    if (onPluginsRequested === undefined) return;
+    return onPluginsRequested(() => {
+      dispatch({ kind: "plugins.open" });
+    });
+  }, [onPluginsRequested]);
+
+  useEffect(() => {
     if (link === undefined || notify === undefined) return;
     return link.onFrame((frame) => {
       if (frame.type !== "reminder.fired") return;
@@ -84,6 +104,24 @@ export default function App({ link, onCommandBox, notify }: AppProps): JSX.Eleme
       link?.send("tasks.updated", { task_id: taskId, status });
     },
     [link],
+  );
+
+  const answerPlugin = useCallback(
+    (pluginId: string, granted: boolean) => {
+      // The permissions sent back are the ones that were on screen, from the
+      // row the core listed -- the whole set or none of it (F10 §4.3).
+      const requestId = state.pluginRequests[pluginId];
+      const row = state.plugins.find((plugin) => plugin.plugin_id === pluginId);
+      if (requestId === undefined || row === undefined) return;
+
+      link?.send("plugin.permission.answered", {
+        request_id: requestId,
+        granted,
+        permissions: granted ? row.permissions : [],
+      });
+      dispatch({ kind: "plugins.answered", pluginId });
+    },
+    [link, state.pluginRequests, state.plugins],
   );
 
   const submit = useCallback(
@@ -124,6 +162,24 @@ export default function App({ link, onCommandBox, notify }: AppProps): JSX.Eleme
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
         <ConfirmationPanel request={state.confirmation} onAnswer={answer} />
+      )}
+      {!state.pluginsOpen ? null : (
+        <PluginsPanel
+          plugins={state.plugins}
+          onAnswer={answerPlugin}
+          onSetEnabled={(pluginId, enabled) => {
+            link?.send("plugins.set_enabled", { plugin_id: pluginId, enabled });
+          }}
+          onRemove={(pluginId) => {
+            link?.send("plugins.remove", { plugin_id: pluginId });
+          }}
+          onRescan={() => {
+            link?.send("plugins.rescan", {});
+          }}
+          onClose={() => {
+            dispatch({ kind: "plugins.close" });
+          }}
+        />
       )}
       {!state.tasksOpen ? null : (
         <TaskPanel

@@ -13,6 +13,7 @@ from scout.plugins.manifest import (
     ToolDeclaration,
     read_manifest,
 )
+from scout.plugins.registry import PluginRegistry, PluginState
 
 __all__ = [
     "MANIFEST_NAME",
@@ -21,6 +22,8 @@ __all__ = [
     "ManifestError",
     "PluginHost",
     "PluginLoadError",
+    "PluginRegistry",
+    "PluginState",
     "ToolDeclaration",
     "read_manifest",
 ]

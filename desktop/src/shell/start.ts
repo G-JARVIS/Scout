@@ -33,6 +33,24 @@ export function onCommandBox(open: () => void): () => void {
   };
 }
 
+/**
+ * Subscribes to the tray's Plugins item and returns the unsubscribe (T2.3).
+ *
+ * The same shape as `onCommandBox`, and for the same reason: the plugins
+ * screen is not part of the connection. A user whose core is down still needs
+ * to be able to see what they have installed and turn one off.
+ */
+export function onPluginsRequested(open: () => void): () => void {
+  const pending = listen("scout://show-plugins", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
   const link = new SupervisorLink();

@@ -29,7 +29,7 @@ import sys
 from collections.abc import Coroutine, Sequence
 from dataclasses import replace
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from scout import __version__
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
@@ -64,6 +64,18 @@ from scout.ipc.messages import (
     MicMute,
     ModeActivate,
     Ping,
+    PluginPermissionAnswered,
+    PluginPermissionRequested,
+    PluginPermissionRequestedPayload,
+    PluginRow,
+    PluginsListed,
+    PluginsListedPayload,
+    PluginsRemove,
+    PluginsRescan,
+    PluginsSetEnabled,
+    PluginStateChanged,
+    PluginStateChangedPayload,
+    PluginTool,
     Pong,
     TaskRow,
     TasksListed,
@@ -74,7 +86,7 @@ from scout.ipc.messages import (
 from scout.log import configure_logging, get_logger
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
-from scout.plugins import PluginHost
+from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
@@ -194,6 +206,9 @@ class _Session:
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
+        self.plugins: PluginRegistry | None = None
+        #: Which plugin each outstanding approval request is about (F10 §4.3).
+        self._asked: dict[UUID, str] = {}
         self.host: PluginHost | None = None
         self.tasks: StoredTasks | None = None
         self.reminders: Reminders | None = None
@@ -216,8 +231,15 @@ class _Session:
 
         guard = Guard()
         host = PluginHost(guard, _capabilities(paths.cache_dir))
-        for folder in _plugin_folders(paths.plugins_dir):
-            host.load_all(folder)
+        # Nothing is loaded by constructing this: `start()` discovers, and a
+        # plugin the user has not approved stays pending (F10 §4.2, T2.6).
+        self.plugins = PluginRegistry(
+            host,
+            connection,
+            shipped=_shipped_plugins(),
+            user=paths.plugins_dir,
+            changed=self._rules_changed,
+        )
 
         # A mode's timer is a reminder like any other, so both go through one
         # scheduler (T2.16).
@@ -261,13 +283,77 @@ class _Session:
     async def start(self) -> None:
         """What has to happen before the first frame, not at build time.
 
-        Reminders are read back from the table here: §4.5 wants the ones whose
-        time passed while Scout was off to fire once, and firing means sending
-        a frame, which needs the server up (T2.16).
+        Three things, and all of them need the server up. Reminders are read
+        back from the table (F14 §4.5: the ones whose time passed while Scout
+        was off fire once, and firing means sending a frame), the open tasks
+        are announced so the panel never has to ask, and the plugin folders
+        are looked at -- a pending plugin is something the user is asked
+        about, and asking needs somewhere to ask (F10 §4.3).
         """
         if self.reminders is not None:
             await self.reminders.start()
         await self._announce_tasks()
+        await self._rescan()
+
+    async def _panel_frame(self, frame: Frame) -> bool:
+        """What a panel click asks for. True if this frame was one of those.
+
+        Together rather than as a branch of `handle` each, because they are one
+        thing: a click the user made in a screen, not a request Scout routed.
+        The plugin ones are the only way into the registry (F10 §5), and no
+        tool reaches any of them (F10 §6).
+        """
+        if isinstance(frame, PluginPermissionAnswered):
+            await self._answer_permissions(
+                frame.payload.request_id,
+                granted=frame.payload.granted,
+                scopes=frame.payload.permissions,
+            )
+        elif isinstance(frame, PluginsRescan):
+            await self._rescan()
+        elif isinstance(frame, PluginsSetEnabled):
+            await self._set_plugin_enabled(frame.payload.plugin_id, enabled=frame.payload.enabled)
+        elif isinstance(frame, PluginsRemove):
+            await self._remove_plugin(frame.payload.plugin_id)
+        elif isinstance(frame, TasksUpdated):
+            # F14 §5: the panel's tick and cross, which go through the `tasks`
+            # tool and therefore through the Guard like anything else.
+            self._start(self._update_task(frame.payload))
+        else:
+            return False
+        return True
+
+    async def _rescan(self) -> None:
+        """Look at the folders again and tell the shell what is there."""
+        if self.plugins is None:
+            return
+        listed = self.plugins.discover()
+        await self._send_plugins(listed)
+        for row in listed:
+            if row.state == "pending" and row.permissions:
+                await self._ask_about(row)
+
+    async def _send_plugins(self, listed: list[PluginState]) -> None:
+        await self._send(
+            PluginsListed(
+                payload=PluginsListedPayload(
+                    plugins=[
+                        PluginRow(
+                            plugin_id=row.id,
+                            name=row.name,
+                            version=row.version,
+                            source=row.source,
+                            state=row.state,
+                            permissions=row.permissions,
+                            permission_words=row.words,
+                            tools=row.tools,
+                            problem=row.problem,
+                        )
+                        for row in listed
+                    ]
+                )
+            )
+        )
 
     async def _task_changed(self, task: Task) -> None:
         """A task was added, completed or cancelled."""
@@ -298,6 +384,86 @@ class _Session:
                 )
             )
         )
+
+    async def _ask_about(self, row: PluginState) -> None:
+        """Ask the user to approve one plugin's permissions (F10 §4.3)."""
+        if self.plugins is None:
+            return
+        request_id = uuid4()
+        self._asked[request_id] = row.id
+        await self._send(
+            PluginPermissionRequested(
+                payload=PluginPermissionRequestedPayload(
+                    request_id=request_id,
+                    plugin_id=row.id,
+                    name=row.name,
+                    version=row.version,
+                    source=row.source,
+                    permissions=row.permissions,
+                    permission_words=row.words,
+                    tools=[
+                        PluginTool(
+                            name=tool.name,
+                            description=tool.description,
+                            risk_tier=int(tool.tier),
+                        )
+                        for tool in row.declared
+                    ],
+                )
+            )
+        )
+
+    async def _answer_permissions(
+        self, request_id: UUID, *, granted: bool, scopes: list[str]
+    ) -> None:
+        """The user's answer to one approval screen."""
+        plugin_id = self._asked.pop(request_id, None)
+        if plugin_id is None or self.plugins is None:
+            log.warning("plugins.answer_unknown")
+            return
+        if not granted:
+            log.info("plugins.declined", plugin=plugin_id)
+            await self._send_plugins(self.plugins.listed)
+            return
+        try:
+            self.plugins.approve(plugin_id, scopes)
+        except ValueError as error:
+            # The manifest changed between the screen and the click, so the
+            # user would be approving something they never read (F10 §4.3).
+            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=str(error))
+        await self._send_plugins(self.plugins.listed)
+
+    async def _set_plugin_enabled(self, plugin_id: str, *, enabled: bool) -> None:
+        if self.plugins is None:
+            return
+        state = self.plugins.set_enabled(plugin_id, enabled=enabled)
+        await self._send(
+            PluginStateChanged(
+                payload=PluginStateChangedPayload(
+                    plugin_id=plugin_id,
+                    enabled=enabled and state is not None and state.state == "loaded",
+                    reason="user" if state is not None else "load_failed",
+                )
+            )
+        )
+        await self._send_plugins(self.plugins.listed)
+
+    async def _remove_plugin(self, plugin_id: str) -> None:
+        if self.plugins is None:
+            return
+        self.plugins.remove(plugin_id)
+        await self._send_plugins(self.plugins.listed)
+
+    def _rules_changed(self) -> None:
+        """Rebuild the rule router after the loaded set changed (T2.6).
+
+        A plugin the user just approved whose phrases never reach the router is
+        a plugin that looks broken; one they just turned off whose phrases
+        still match is worse.
+        """
+        if self.pipeline is None or self.modes is None:
+            return
+        self.pipeline.rules_changed(RuleRouter([*self.pipeline.host.rules, *self.modes.rules()]))
 
     async def _update_task(self, payload: TasksUpdatedPayload) -> None:
         """The panel's Done and Cancel buttons.
@@ -334,8 +500,8 @@ class _Session:
             self.pipeline.cancel(CancelledBy.SHELL)
         elif isinstance(frame, ModeActivate):
             self._start(self.pipeline.activate_mode(frame.payload.mode))
-        elif isinstance(frame, TasksUpdated):
-            self._start(self._update_task(frame.payload))
+        elif await self._panel_frame(frame):
+            pass
         elif isinstance(frame, MicMute):
             self._muted = frame.payload.muted
             if self.speaker is not None:
@@ -376,10 +542,10 @@ class _Session:
             await self.server.send(frame)
 
 
-def _plugin_folders(user_dir: Path) -> list[Path]:
-    """Every folder to load plugins from: the shipped ones, then the user's.
+def _shipped_plugins() -> Path:
+    """Where the plugins Scout ships with live.
 
-    Both, in that order, and not one or the other. The first version stopped at
+    Both roots are loaded, not one or the other. The first version stopped at
     the first folder that existed, and `paths.create()` makes the user's plugin
     folder on every start -- so on a real installation the shipped plugins were
     shadowed by an empty directory and the rule route had no rules at all. The
@@ -388,12 +554,10 @@ def _plugin_folders(user_dir: Path) -> list[Path]:
     did not.
 
     Shipped first, so that `02-architecture.md`'s built-ins are in place before
-    anything the user installed. What should happen when a user plugin declares
-    a shipped plugin's id is T2.6's question -- third-party plugins are disabled
-    by default, with an explicit enable step -- and is not decided here.
+    anything the user installed, and so that a user folder claiming a built-in's
+    id is the one refused (F10 §12, answered in `plugins/registry.py`).
     """
-    shipped = Path(__file__).resolve().parents[3] / "plugins"
-    return [folder for folder in (shipped, user_dir) if folder.is_dir()]
+    return Path(__file__).resolve().parents[3] / "plugins"
 
 
 def _capabilities(cache_dir: Path) -> Capabilities:

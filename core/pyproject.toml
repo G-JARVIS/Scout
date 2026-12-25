@@ -1,6 +1,6 @@
 [project]
 name = "scout-core"
-version = "0.0.1"
+version = "0.2.0"
 description = "Scout core service: audio, speech, router, brain, Guard, plugins, memory, store"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

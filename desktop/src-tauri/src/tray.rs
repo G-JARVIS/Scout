@@ -26,6 +26,13 @@ pub const EVENT_WAKE_WORD: &str = "scout://set-wake-word";
 /// The user asked to quit. The webview tells the core before the app exits.
 pub const EVENT_QUIT: &str = "scout://quit";
 
+/// Emitted when "Plugins" is chosen: the webview opens the plugins screen.
+///
+/// A menu item rather than a button in the window, because the window is an
+/// orb: F10 §6 says every path into approving a plugin is a click here, so
+/// there has to be a click to make (T2.3).
+pub const EVENT_PLUGINS: &str = "scout://show-plugins";
+
 /// Exit the shell, once the webview has stopped the core.
 ///
 /// Quitting is two steps in a fixed order -- stop the child, then exit -- and
@@ -46,8 +53,9 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open Scout", true, None::<&str>)?;
     let mute = MenuItem::with_id(app, "mute", "Mute the microphone", true, None::<&str>)?;
     let wake = MenuItem::with_id(app, "wake", "Turn off the wake word", true, None::<&str>)?;
+    let plugins = MenuItem::with_id(app, "plugins", "Plugins", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &mute, &wake, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &quit])?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
         tauri::Error::InvalidIcon(std::io::Error::other("no default window icon"))
@@ -90,6 +98,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     "Turn on the wake word"
                 });
                 let _ = app.emit(EVENT_WAKE_WORD, next);
+            }
+            "plugins" => {
+                let _ = app.emit(EVENT_PLUGINS, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             }
             "quit" => {
                 // F9 AC9: the core is asked to shut down, and both processes
