@@ -40,6 +40,7 @@ from scout.capabilities.clipboard import WindowsClipboard
 from scout.capabilities.keyboard import WindowsKeyboard
 from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
+from scout.capabilities.tasks import StoredTasks
 from scout.capabilities.web import WindowsBrowser
 from scout.config import (
     SecretStoreError,
@@ -209,7 +210,11 @@ class _Session:
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
         self.modes = ModeRunner(host, guard, connection=connection, send=self._send)
-        host.capabilities = replace(host.capabilities, modes=self.modes)
+        # The other one that needs the store: a task is a row, and a plugin
+        # reaches it through the `tasks` scope rather than opening the database
+        # (T2.15).
+        self.tasks = StoredTasks(connection, zone=settings.timezone)
+        host.capabilities = replace(host.capabilities, modes=self.modes, tasks=self.tasks)
 
         self.speaker = _speaker()
         provider = _provider(settings, connection)

@@ -36,6 +36,10 @@ dependencies = [
     # framework: the core serves one path, to one client, on the loopback
     # interface, and has no use for routing, templates or an ASGI server.
     "websockets>=17.0,<18",
+    # The time-zone database. Windows ships none, so `zoneinfo` cannot find
+    # "Asia/Kolkata" without this and every named zone in `settings.timezone`
+    # would fail on the machines Scout runs on (F14 §4.2).
+    "tzdata>=2024.1",
 ]
 
 [project.scripts]

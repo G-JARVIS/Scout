@@ -19,7 +19,9 @@ few lines that call them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final, NoReturn, Protocol, runtime_checkable
 
@@ -31,6 +33,8 @@ __all__ = [
     "PermissionDeniedError",
     "Screen",
     "Shot",
+    "TaskLine",
+    "Tasks",
     "context_for",
 ]
 
@@ -78,6 +82,10 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     "screen.capture": ("screen",),
     "keyboard.type": ("keyboard",),
     "modes": ("modes",),
+    # F14. The scope is in the design spec's list; the API behind it is T2.15's,
+    # and it is the store rather than the operating system -- which is why a
+    # plugin gets one here instead of opening the database itself.
+    "tasks": ("tasks",),
 }
 
 
@@ -160,6 +168,46 @@ class Screen(Protocol):
 
 
 @runtime_checkable
+class TaskLine(Protocol):
+    """One row of `tasks`, as a plugin reads it. `scout.store.models.Task` is
+    the real one; a plugin only ever sees these four fields."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def remind_at(self) -> datetime | None: ...
+    @property
+    def status(self) -> str: ...
+
+
+@runtime_checkable
+class Tasks(Protocol):
+    """Tasks and reminders (F14). `add` resolves the time it is given and
+    answers with the row: a `remind_at` of None after a time was asked for is
+    a time Scout could not read, which §4.3 says to report rather than guess."""
+
+    @property
+    def zone(self) -> str: ...
+    def now(self) -> datetime: ...
+    async def add(
+        self,
+        title: str,
+        *,
+        notes: str | None = None,
+        due_at: str | None = None,
+        remind_at: str | None = None,
+    ) -> TaskLine: ...
+    # A sequence rather than a list: a plugin only reads it, and `list` is
+    # invariant, so a capability returning the store's own rows would not fit a
+    # protocol written in terms of this one.
+    async def listed(self, status: str = "open") -> Sequence[TaskLine]: ...
+    async def complete(self, task_id: str) -> TaskLine | None: ...
+    async def cancel(self, task_id: str) -> TaskLine | None: ...
+
+
+@runtime_checkable
 class Modes(Protocol):
     """Workspace modes (F11). `start` returns a line for the user to hear."""
 
@@ -188,6 +236,7 @@ class Capabilities:
     clipboard: Clipboard | None = None
     screen: Screen | None = None
     modes: Modes | None = None
+    tasks: Tasks | None = None
 
 
 class Context:
@@ -218,6 +267,7 @@ class Context:
     clipboard: Clipboard
     screen: Screen
     modes: Modes
+    tasks: Tasks
 
     def __init__(
         self,
