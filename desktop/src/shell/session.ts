@@ -11,6 +11,7 @@ import type {
   BriefingReadyPayload,
   ConfirmationKind,
   ConfirmationRequestedPayload,
+  DraftReadyPayload,
   PluginPermissionRequestedPayload,
   PluginRow,
   PluginsListedPayload,
@@ -25,6 +26,15 @@ export interface SessionState {
   level: number;
   /** The confirmation the user is being asked about, if any. */
   confirmation: ConfirmationRequestedPayload | null;
+  /**
+   * The whole draft behind the open confirmation, if it has one (T2.38).
+   *
+   * `args_preview` carries `***` for the same text, because ADR 0009 masks
+   * what the manifest marks sensitive. F13 §6 wants the draft shown whole, so
+   * it arrives here instead -- and is dropped the moment the question is
+   * answered, because a draft kept after that is a copy nobody asked for.
+   */
+  draft: DraftReadyPayload | null;
   /** True when the microphone is muted (F4, T1.11). */
   muted: boolean;
   /** The last partial transcript, for the caption under the orb. */
@@ -78,6 +88,7 @@ export const INITIAL: SessionState = {
   view: "disconnected",
   level: 0,
   confirmation: null,
+  draft: null,
   muted: false,
   partial: "",
   boxOpen: false,
@@ -122,10 +133,17 @@ export function reduce(state: SessionState, action: Action): SessionState {
       // F9 §4.5: a dead core must not look like a resting one. The pending
       // confirmation goes with it -- answering a core that is gone is not
       // possible, and leaving the panel up invites exactly that.
-      return { ...state, view: "disconnected", level: 0, confirmation: null, partial: "" };
+      return {
+        ...state,
+        view: "disconnected",
+        level: 0,
+        confirmation: null,
+        draft: null,
+        partial: "",
+      };
 
     case "answered":
-      return { ...state, confirmation: null };
+      return { ...state, confirmation: null, draft: null };
 
     case "box.open":
       // The previous reply goes when the box is reopened: a stale answer under
@@ -181,12 +199,27 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         sessionId: payload.session_id,
         // A state change away from confirming means the core stopped waiting.
         confirmation: payload.state === "confirming" ? state.confirmation : null,
+        draft: payload.state === "confirming" ? state.draft : null,
       };
     }
 
     case "confirmation.requested": {
       const payload = frame.payload as unknown as ConfirmationRequestedPayload;
-      return { ...state, confirmation: payload, view: "confirming" };
+      // The draft, if any, arrives in its own frame right after this one. A
+      // draft left over from the previous question is cleared here rather than
+      // on arrival, so a confirmation that has none shows none.
+      return { ...state, confirmation: payload, draft: null, view: "confirming" };
+    }
+
+    case "draft.ready": {
+      const payload = frame.payload as unknown as DraftReadyPayload;
+      // Only for the question that is actually open: a frame that names
+      // another confirmation is late, and showing it would put one draft under
+      // another draft's question.
+      if (state.confirmation?.confirmation_id !== payload.confirmation_id) {
+        return state;
+      }
+      return { ...state, draft: payload };
     }
 
     case "transcript.partial": {
@@ -258,7 +291,7 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "shutdown":
       // The core said it is going away, which is different from noticing that
       // it went: either way the orb must not say idle.
-      return { ...state, view: "disconnected", confirmation: null };
+      return { ...state, view: "disconnected", confirmation: null, draft: null };
 
     default:
       return state;

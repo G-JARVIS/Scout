@@ -606,6 +606,37 @@ class ReminderFired(Frame):
     payload: ReminderFiredPayload
 
 
+class DraftReadyPayload(Payload):
+    """The whole of what Scout is about to deliver or type (F13 §5, T2.38).
+
+    `args_preview` on the confirmation beside this one carries `***` for the
+    same argument, because ADR 0009 masks what the manifest marks sensitive and
+    `write_draft`'s text is marked. Masking the panel too would leave the user
+    agreeing to deliver something they cannot read, and F13 §6 says the
+    opposite: "The confirmation shows the whole draft, not a summary of it."
+
+    So the draft travels here instead, with three things true of it: it belongs
+    to one confirmation and the panel drops it when that question is answered;
+    it is never written to the audit log or the database (F13 §7); and it is
+    never logged, at any level.
+    """
+
+    confirmation_id: UUID
+    """Which question this is the text for."""
+
+    text: str
+    """The draft, whole. Not truncated: the point is that the user reads it."""
+
+    destination: Literal["clipboard", "window"]
+    """Where it goes if they say yes. `window` means it will be typed."""
+
+
+class DraftReady(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["draft.ready"] = "draft.ready"
+    payload: DraftReadyPayload
+
+
 class BriefingLine(Payload):
     """One line of the start-up briefing, and what it is about (F16 §5)."""
 
@@ -800,6 +831,7 @@ ToShellMessage = Annotated[
     | SuggestionOffered
     | MetricsUpdated
     | BriefingReady
+    | DraftReady
     | Error,
     Field(discriminator="type"),
 ]
@@ -855,6 +887,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     ReminderFired,
     BriefingReady,
     BriefingDismissed,
+    DraftReady,
     TasksListed,
     TasksUpdated,
     SuggestionOffered,

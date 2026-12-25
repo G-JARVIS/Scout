@@ -268,7 +268,7 @@ One question only; the session stays open.
 | `summary` | string | One line the user reads: "Move 3 files to Archive". |
 | `risk_tier` | integer | 2 or 3. |
 | `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
-| `args_preview` | object | Masked arguments, for the panel. |
+| `args_preview` | object | The arguments, with every parameter the manifest marks `sensitive` replaced by `***` (ADR 0009, T2.37). A disclosure's preview carries `to`, `source`, `characters`, `masked`, `preview`, and for a picture `image` (its path in the cache folder) and `image_bytes`. |
 | `untrusted` | boolean | True when this turn involved untrusted content. |
 
 ```json
@@ -513,6 +513,24 @@ The user cut it off: a click, a key, or a command typed instead. Carries no
 fields — there is only ever one briefing, and it is the current one. The core
 stops the speech; the shell takes the banner away without waiting.
 
+### `draft.ready` ←
+
+The whole of what Scout is about to deliver, sent right after the
+`confirmation.requested` it belongs to (`F13-drafts.md` §5, T2.38). It exists
+because two surfaces want opposite things of the same argument: ADR 0009 masks
+a sensitive argument wherever it is written down, which since T2.37 includes
+`args_preview`, while F13 §6 wants the draft shown whole before it is
+delivered. So `args_preview.text` is `***` and the draft travels here.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `confirmation_id` | UUID | The question this is the text for. The shell drops the draft when that question is answered. |
+| `text` | string | The draft, whole and untruncated. |
+| `destination` | `clipboard` or `window` | Where it goes on a yes. `window` means it will be typed. |
+
+Sent only for `drafts.write_draft`. Never written to the audit log or the
+database, and never logged at any level: it is read once and dropped.
+
 ### `suggestion.offered` ←
 
 | Field | Type | Notes |
@@ -574,7 +592,7 @@ stops the speech; the shell takes the banner away without waiting.
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
-| `briefing.ready` | ← |
+| `briefing.ready`, `draft.ready` | ← |
 | `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
 
 ## Open questions

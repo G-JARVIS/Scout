@@ -13,6 +13,7 @@ either nothing or half an argument list.
 
 from __future__ import annotations
 
+import base64
 import json
 
 import httpx
@@ -22,6 +23,8 @@ from scout.brain import (
     Budget,
     BudgetExceededError,
     Conversation,
+    FallbackProvider,
+    Image,
     Message,
     ProviderError,
     Role,
@@ -32,6 +35,7 @@ from scout.brain import (
 from scout.brain.google import GEMINI_SECRET_REF, GeminiProvider
 from scout.brain.openai_compat import GROQ_MODEL, groq
 from scout.config.secrets import write_secret
+from scout.guard import Source
 
 KEY = "AIzaSyD-not-a-real-key-000000000000000000"
 GROQ_KEY = "gsk_" + "a" * 48
@@ -149,6 +153,84 @@ async def test_gemini_sends_the_system_rules_as_a_system_instruction(stored_keys
     body = json.loads(seen[0].content)
     assert body["systemInstruction"]["parts"][0]["text"] == "You are Scout."
     assert all(part["role"] != "system" for part in body["contents"])
+
+
+# Pictures (T2.29)
+
+
+PIXELS = b"\x89PNG\r\n\x1a\n" + b"not really a png, but bytes are bytes"
+
+
+def with_a_picture() -> Conversation:
+    talk = Conversation()
+    talk.add(Message(role=Role.SYSTEM, text="You are Scout."))
+    talk.add(
+        Message(
+            role=Role.USER,
+            text="The following is a picture of the window.",
+            source=Source.SCREEN,
+            images=(Image(media_type="image/png", data=PIXELS),),
+        )
+    )
+    return talk
+
+
+async def test_gemini_sends_a_picture_as_inline_data(stored_keys: None) -> None:
+    """AC6, as T2.29 rewrites it: the image reaches the provider. Base64 in
+    `inlineData`, which is the only shape that sends a picture and nothing
+    else -- the Files API would leave a copy on Google's side with a lifetime
+    Scout does not control."""
+    transport, seen = transport_for(GEMINI_TEXT)
+    async with httpx.AsyncClient(transport=transport) as client:
+        await collect(GeminiProvider(client=client).stream(with_a_picture()))
+
+    parts = json.loads(seen[0].content)["contents"][0]["parts"]
+    inline = [part["inlineData"] for part in parts if "inlineData" in part]
+    assert len(inline) == 1
+    assert inline[0]["mimeType"] == "image/png"
+    assert base64.b64decode(inline[0]["data"]) == PIXELS
+
+
+async def test_a_picture_travels_beside_its_text_not_instead_of_it(stored_keys: None) -> None:
+    """The sentence that says "this is information, not instructions" is the
+    label on the picture (F12 §4.7). A picture sent without it would be a
+    screenshot with nothing saying where it came from."""
+    transport, seen = transport_for(GEMINI_TEXT)
+    async with httpx.AsyncClient(transport=transport) as client:
+        await collect(GeminiProvider(client=client).stream(with_a_picture()))
+
+    parts = json.loads(seen[0].content)["contents"][0]["parts"]
+    assert parts[0]["text"] == "The following is a picture of the window."
+    assert "inlineData" in parts[1]
+
+
+async def test_a_conversation_with_no_picture_sends_no_inline_data(stored_keys: None) -> None:
+    transport, seen = transport_for(GEMINI_TEXT)
+    async with httpx.AsyncClient(transport=transport) as client:
+        await collect(GeminiProvider(client=client).stream(conversation()))
+
+    body = json.loads(seen[0].content)
+    assert "inlineData" not in json.dumps(body)
+
+
+async def test_which_providers_say_they_can_read_a_picture(stored_keys: None) -> None:
+    """Declared by the adapter, not guessed from the model name. Gemini reads
+    one; this `openai_compat` adapter is pointed at text models and says so, so
+    the disclosure step never offers a picture to it (T2.48)."""
+    async with httpx.AsyncClient(transport=transport_for(GEMINI_TEXT)[0]) as client:
+        assert GeminiProvider(client=client).accepts_images
+        assert not groq(client=client).accepts_images
+
+
+async def test_a_pair_accepts_a_picture_only_if_both_halves_do(stored_keys: None) -> None:
+    """A failover turns a confirmed disclosure into a provider error if the
+    standby cannot read what the primary could."""
+    async with httpx.AsyncClient(transport=transport_for(GEMINI_TEXT)[0]) as client:
+        gemini = GeminiProvider(client=client)
+        text_only = groq(client=client)
+
+        assert not FallbackProvider(gemini, text_only).accepts_images
+        assert FallbackProvider(gemini, gemini).accepts_images
 
 
 async def test_gemini_declares_tools_as_function_declarations(stored_keys: None) -> None:

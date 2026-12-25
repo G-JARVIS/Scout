@@ -12,9 +12,10 @@ whole question is what a real start does.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -69,6 +70,19 @@ def a_task(title: str, *, remind_at: datetime | None = None) -> Task:
     return Task(id=str(uuid4()), title=title, remind_at=remind_at, created_at=datetime.now(UTC))
 
 
+def midday() -> datetime:
+    """Noon today, in the zone the briefing reads (§4.3).
+
+    Not "two hours from now", which is what this said first: a briefing lists
+    *today's* reminders in the user's own zone, so a test run at ten at night
+    put the reminder on tomorrow and found one line short. Noon is today at
+    every hour of the day.
+    """
+    zone = ZoneInfo(Settings().timezone)
+    local = datetime.now(zone).replace(hour=12, minute=0, second=0, microsecond=0)
+    return local.astimezone(UTC)
+
+
 async def _settle(session: _Session) -> None:
     """Wait for the turn the session started off the frame reader."""
     for _ in range(50):
@@ -83,9 +97,7 @@ async def test_the_shell_connecting_gets_the_briefing(
 ) -> None:
     """AC1, over the real session: tasks in, lines out, spoken."""
     store = Store(connection)
-    store.tasks.add(
-        a_task("submit the fee receipt", remind_at=datetime.now(UTC) + timedelta(hours=2))
-    )
+    store.tasks.add(a_task("submit the fee receipt", remind_at=midday()))
     store.tasks.add(a_task("email the professor"))
 
     _, sent, speaker = await _collect(connection, Settings(), monkeypatch)

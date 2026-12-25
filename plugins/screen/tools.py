@@ -3,12 +3,16 @@
 `F12-explain-screen.md` §4.3 and §4.4. What is *not* here is the point of the
 file:
 
-- **The picture does not go to the model.** Scout's providers are text models;
-  there is nothing honest to do with pixels yet. The shot is written to the
-  cache folder and its path is returned so the shell can show it, and the core
-  deletes it when the request ends -- the tool does not delete it, because the
-  preview the user is meant to see happens after the tool returns. F12 §12
-  records the gap and T2.29 is where sending an image belongs.
+- **The tool does not send the picture; it hands it over.** `Result.gathered`
+  puts the shot in front of the core's disclosure step, which shows the user
+  the picture, names the provider and waits for a click (§4.2). Only then is
+  it read and attached to a prompt, and only if that provider can be given one
+  -- the plugin does not know which provider is configured and must not have to
+  (T2.29).
+- **The shot is still deleted when the request ends.** The path travels in
+  `shot` as well, which is the key the core cleans up; the tool does not delete
+  its own file, because the preview the user is meant to see happens after the
+  tool returns.
 - **The window title does go to the model**, through `Result.gathered`, which
   means the user is asked first. Another application chose those words, so they
   are untrusted content like anything else read off this machine.
@@ -32,13 +36,20 @@ async def capture_screen(ctx: Context, scope: str = "window") -> Result:
         return Result.failed(f"I could not take a screenshot: {error}", code="screen_error")
 
     what = "the window" if shot.scope == "window" else "the screen"
-    return Result.ok(
+    return Result.gathered(
         (
             f"I took a {shot.width} by {shot.height} picture of {what}. "
-            "I cannot read a picture, so ask them to copy the text if they want it explained."
+            "The user will be asked before it is sent anywhere."
         ),
-        # The path is for the shell's preview and for the core's clean-up. It
-        # is not the content: nothing here puts pixels in front of the model.
+        source="screen",
+        label=f"a picture of {what}",
+        # Handed over, not sent: the core asks first, and attaches it only to a
+        # provider that can read one.
+        image=str(shot.path),
+        # The same path again, under the key the core deletes when the request
+        # ends. Two keys because they answer different questions -- "ask about
+        # this" and "delete this" -- and a shot that was refused still has to
+        # go.
         shot=str(shot.path),
         width=shot.width,
         height=shot.height,

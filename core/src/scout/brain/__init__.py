@@ -21,10 +21,12 @@ from scout.brain.loop import (
     REQUEST_SECONDS,
     TOOL_SECONDS,
     AgentLoop,
+    Allowed,
+    Disclosure,
     Ending,
     Turn,
 )
-from scout.brain.messages import Conversation, Message, Role, ToolRequest, ToolSchema
+from scout.brain.messages import Conversation, Image, Message, Role, ToolRequest, ToolSchema
 from scout.brain.prompt import (
     MAX_MEMORIES,
     MAX_TURNS,
@@ -60,13 +62,16 @@ __all__ = [
     "SYSTEM_RULES",
     "TOOL_SECONDS",
     "AgentLoop",
+    "Allowed",
     "Budget",
     "BudgetExceededError",
     "Chunk",
     "ChunkKind",
     "Conversation",
+    "Disclosure",
     "Ending",
     "FallbackProvider",
+    "Image",
     "Message",
     "PromptInputs",
     "Provider",

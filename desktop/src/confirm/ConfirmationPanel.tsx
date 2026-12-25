@@ -6,7 +6,11 @@
 //    typed only, and the shell may not add a voice option. The core refuses a
 //    `kind` outside `accepts` as well -- both sides, as the protocol requires.
 // 2. **The preview is shown as received.** `args_preview` arrives masked and
-//    the shell never asks for more.
+//    the shell never asks for more. Since T2.37 that includes every argument
+//    a plugin marked sensitive, which is why a draft arrives in its own frame
+//    (T2.38): F13 §6 wants the whole draft read before it is delivered, and
+//    `***` cannot be read. The draft is shown below the preview, not instead
+//    of it -- what the panel is asking about is still the call.
 // 3. **Untrusted turns are marked**, because that is the case where the user
 //    most needs to know why they are being asked at all.
 //
@@ -14,11 +18,24 @@
 // the safety case -- a summary containing markup or an instruction is shown,
 // not obeyed.
 
-import type { ConfirmationKind, ConfirmationRequestedPayload } from "../ipc/generated";
+import type {
+  ConfirmationKind,
+  ConfirmationRequestedPayload,
+  DraftReadyPayload,
+} from "../ipc/generated";
+import { assetUrl } from "./asset";
 
 export interface ConfirmationPanelProps {
   request: ConfirmationRequestedPayload;
+  /** The whole draft behind this question, when it has one (T2.38). */
+  draft?: DraftReadyPayload | null;
   onAnswer: (granted: boolean, kind: ConfirmationKind, typedText?: string) => void;
+}
+
+/** Where a picture waiting to be sent lives, if this question is about one. */
+function pictureIn(preview: Record<string, unknown>): string | null {
+  const path = preview["image"];
+  return typeof path === "string" && path !== "" ? path : null;
 }
 
 const TIER_LABELS: Record<number, string> = {
@@ -31,12 +48,15 @@ const TIER_LABELS: Record<number, string> = {
 
 export function ConfirmationPanel({
   request,
+  draft = null,
   onAnswer,
 }: ConfirmationPanelProps): React.JSX.Element {
   // Exactly `accepts`, in the protocol's order, and nothing added.
   const kinds = request.accepts;
   const clickable = kinds.includes("click");
   const typed = kinds.includes("typed");
+  const picture = pictureIn(request.args_preview);
+  const pictureSrc = picture === null ? null : assetUrl(picture);
 
   return (
     <section className="scout-confirmation" aria-label="Scout needs your answer">
@@ -62,6 +82,29 @@ export function ConfirmationPanel({
           </div>
         ))}
       </dl>
+
+      {picture !== null ? (
+        <figure data-testid="picture">
+          {pictureSrc !== null ? (
+            <img src={pictureSrc} alt="The picture Scout is asking to send" />
+          ) : null}
+          <figcaption>This picture is what would be sent.</figcaption>
+        </figure>
+      ) : null}
+
+      {draft !== null ? (
+        <section aria-label="The draft in full">
+          {/* Whole and unformatted: F13 §6 asks for the draft, not a summary
+              of it, and a draft the user cannot read is one they cannot
+              judge. `pre` because the line breaks are the mail's. */}
+          <pre data-testid="draft">{draft.text}</pre>
+          <p data-testid="destination">
+            {draft.destination === "window"
+              ? "It will be typed into the window in front."
+              : "It will be put on your clipboard."}
+          </p>
+        </section>
+      ) : null}
 
       {clickable ? (
         <div>

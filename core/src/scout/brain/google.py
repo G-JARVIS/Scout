@@ -19,6 +19,7 @@ the docs still say Gemini, which is what the spec calls it.
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import AsyncIterator
 from typing import Any, Final
@@ -79,6 +80,17 @@ class GeminiProvider:
     @property
     def name(self) -> str:
         return f"gemini/{self._model}"
+
+    @property
+    def accepts_images(self) -> bool:
+        """Gemini reads pictures (T2.29).
+
+        Every Gemini model Scout can be pointed at -- 1.5 and later, flash and
+        pro alike -- takes `inline_data`. A model that did not would answer
+        with an API error naming the part it could not read, which is a
+        failure the user sees rather than a screenshot sent nowhere.
+        """
+        return True
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
@@ -236,6 +248,18 @@ def _content_for(message: Message) -> dict[str, Any]:
     parts: list[dict[str, Any]] = []
     if message.text:
         parts.append({"text": message.text})
+    for image in message.images:
+        # `inline_data` rather than the Files API: a screenshot is used once,
+        # in the next call, and uploading it would leave a copy on Google's
+        # side with a lifetime Scout does not control (T2.29).
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": image.media_type,
+                    "data": base64.b64encode(image.data).decode("ascii"),
+                }
+            }
+        )
     for request in message.tool_requests:
         parts.append({"functionCall": {"name": request.tool, "args": request.arguments}})
     return {"role": "model" if message.role is Role.ASSISTANT else "user", "parts": parts}

@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from scout.brain import AgentLoop, Chunk, ChunkKind, Conversation, ToolRequest, Turn, Usage
-from scout.brain.loop import Disclosure
+from scout.brain.loop import Allowed, Disclosure
 from scout.brain.messages import ToolSchema
 from scout.guard import Confirmation, Guard, Outcome, Provenance, Source, Tier, ToolCall
 from scout.plugins import PluginHost
@@ -76,6 +76,10 @@ class Obedient:
     @property
     def name(self) -> str:
         return "obedient"
+
+    @property
+    def accepts_images(self) -> bool:
+        return False
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...]
@@ -223,7 +227,7 @@ async def test_the_clipboard_never_reaches_the_model_when_the_user_says_no() -> 
     host = a_host(INJECTIONS[4])
     model = Obedient()
 
-    async def refuse(disclosure: Disclosure) -> str | None:
+    async def refuse(disclosure: Disclosure) -> Allowed | None:
         return None
 
     brain = a_brain(host, model, refuse)
@@ -270,9 +274,9 @@ async def test_the_tool_result_itself_carries_none_of_the_text() -> None:
     assert any("characters from the clipboard" in message.text for message in first_two)
 
 
-async def _allow(disclosure: Disclosure) -> str | None:
+async def _allow(disclosure: Disclosure) -> Allowed | None:
     """A user who read the preview and said yes."""
-    return disclosure.text
+    return Allowed(text=disclosure.text)
 
 
 def _anywhere(prompts: list[Conversation], text: str) -> bool:

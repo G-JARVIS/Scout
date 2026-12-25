@@ -22,7 +22,7 @@ from scout.brain.loop import Disclosure, _gathered
 from scout.guard import Guard, Outcome, Provenance, Source, Tier
 from scout.plugins import PluginHost
 from scout.sdk import Capabilities
-from scout.sdk.result import CONTENT, SHOT
+from scout.sdk.result import CONTENT, CONTENT_IMAGE, SHOT
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 
@@ -170,8 +170,9 @@ async def test_what_was_read_becomes_a_disclosure_the_core_must_ask_about() -> N
 
 @pytest.mark.asyncio
 async def test_a_screenshot_is_written_and_its_path_comes_back(tmp_path: Path) -> None:
-    """The path is for the shell's preview and the core's clean-up. The pixels
-    are not content the model is given: Scout's providers read text."""
+    """The path travels twice over, under two keys that mean two things: `shot`
+    is what the core deletes when the request ends, `content_image` is what it
+    asks the user about (T2.29)."""
     screen = FakeScreen(tmp_path)
     host = a_host(screen=screen)
     verdict, _ = await host.call("screen", "capture_screen", {"scope": "window"})
@@ -182,7 +183,44 @@ async def test_a_screenshot_is_written_and_its_path_comes_back(tmp_path: Path) -
     assert str(tmp_path) in result.data[SHOT]
     assert _exists(result.data[SHOT])
     assert "800 by 600" in result.message
-    assert _gathered(result) is None
+    assert result.data[CONTENT_IMAGE] == result.data[SHOT]
+
+
+@pytest.mark.asyncio
+async def test_a_screenshot_becomes_a_disclosure_with_a_picture_in_it(tmp_path: Path) -> None:
+    """AC1, and T2.29's whole point. The tool does not send the picture; it
+    hands it to the step that asks. A disclosure carrying a picture and no text
+    is still a disclosure -- before T2.29 it was nothing at all, which is how a
+    screenshot came to be captured, previewed and then dropped."""
+    host = a_host(screen=FakeScreen(tmp_path))
+    verdict, _ = await host.call("screen", "capture_screen", {})
+    result = await host.call_confirmed(verdict, {}, kind="click")
+
+    disclosure = _gathered(result)
+
+    assert disclosure is not None
+    assert disclosure.source is Source.SCREEN
+    assert disclosure.has_image
+    assert disclosure.image is not None
+    assert str(disclosure.image) == result.data[SHOT]
+    assert disclosure.text == ""
+    assert "the window" in disclosure.label
+
+
+@pytest.mark.asyncio
+async def test_the_tool_no_longer_tells_the_model_it_cannot_read_a_picture(
+    tmp_path: Path,
+) -> None:
+    """Whether a picture can be read is the provider's answer, not the
+    plugin's: a Gemini key makes it yes and a Groq key makes it no, and the
+    manifest is written once. So the sentence the model hears says what the
+    plugin actually knows -- that the user will be asked."""
+    host = a_host(screen=FakeScreen(tmp_path))
+    verdict, _ = await host.call("screen", "capture_screen", {})
+    result = await host.call_confirmed(verdict, {}, kind="click")
+
+    assert "cannot read" not in result.message
+    assert "asked before it is sent" in result.message
 
 
 @pytest.mark.asyncio

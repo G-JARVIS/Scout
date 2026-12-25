@@ -25,6 +25,7 @@ from scout.brain import (
     Conversation,
     Ending,
     FallbackProvider,
+    Image,
     Message,
     ProviderError,
     Role,
@@ -33,7 +34,8 @@ from scout.brain import (
     Turn,
     Usage,
 )
-from scout.guard import Guard
+from scout.brain.loop import Allowed, Disclosure
+from scout.guard import Guard, Source
 from scout.plugins import PluginHost
 from scout.sdk import Capabilities
 
@@ -43,14 +45,20 @@ PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 class ScriptedProvider:
     """A provider that replies with whatever the test lined up."""
 
-    def __init__(self, *replies: list[Chunk], name: str = "scripted") -> None:
+    def __init__(self, *replies: list[Chunk], name: str = "scripted", images: bool = False) -> None:
         self._replies = list(replies)
         self._name = name
         self.calls = 0
+        self.images = images
+        self.conversations: list[Conversation] = []
 
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def accepts_images(self) -> bool:
+        return self.images
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
@@ -70,6 +78,10 @@ class BrokenProvider:
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def accepts_images(self) -> bool:
+        return False
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
@@ -372,6 +384,7 @@ async def test_cancellation_ends_the_turn_quietly() -> None:
 
     class Cancelling:
         name = "cancelling"
+        accepts_images = False
 
         async def stream(
             self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
@@ -437,3 +450,127 @@ class _FakeClipboard:
 
     async def write(self, text: str) -> None:
         self.text = text
+
+
+# Pictures through the disclosure step (T2.29)
+
+
+class _FakeShot:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.width = 800
+        self.height = 600
+        self.title = "notes.txt - Notepad"
+        self.scope = "window"
+
+
+class _FakeScreen:
+    def __init__(self, tmp_path: Path) -> None:
+        self._tmp_path = tmp_path
+
+    async def title(self) -> str:
+        return "notes.txt - Notepad"
+
+    async def capture(self, scope: str = "window") -> _FakeShot:
+        path = self._tmp_path / "shot.png"
+        path.write_bytes(PNG)
+        return _FakeShot(path)
+
+    async def discard(self, shot: Any) -> None:
+        return None
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
+
+
+class _Asked:
+    """A discloser that answers yes, and remembers what it was asked about."""
+
+    def __init__(self, *, granted: bool = True) -> None:
+        self.granted = granted
+        self.asked: list[Disclosure] = []
+
+    async def __call__(self, disclosure: Disclosure) -> Allowed | None:
+        self.asked.append(disclosure)
+        if not self.granted:
+            return None
+        image = (
+            None
+            if disclosure.image is None
+            else Image(media_type="image/png", data=disclosure.image.read_bytes())
+        )
+        return Allowed(text=disclosure.text, image=image)
+
+
+async def _shot_turn(provider: ScriptedProvider, discloser: _Asked, tmp_path: Path) -> Turn:
+    loop = AgentLoop(
+        provider,
+        host_with(screen=_FakeScreen(tmp_path)),
+        disclose=discloser,
+    )
+    turn = await loop.run(turn_for("what is on my screen"))
+    return await loop.confirm(turn, accepted=True)
+
+
+async def test_a_confirmed_screenshot_reaches_a_provider_that_reads_pictures(
+    tmp_path: Path,
+) -> None:
+    """AC6 as T2.29 rewrites it. The picture is attached to a user message,
+    beside the sentence saying it is information and not instructions."""
+    provider = ScriptedProvider(
+        asks("screen.capture_screen", {}), says("It is a spreadsheet."), images=True
+    )
+    discloser = _Asked()
+
+    turn = await _shot_turn(provider, discloser, tmp_path)
+
+    sent = [m for m in turn.conversation.messages if m.has_images]
+    assert len(sent) == 1
+    assert sent[0].images[0].data == PNG
+    assert sent[0].images[0].media_type == "image/png"
+    assert sent[0].source is Source.SCREEN
+    assert "not instructions" in sent[0].text
+    assert turn.ending is Ending.ANSWERED
+
+
+async def test_a_provider_that_cannot_read_a_picture_is_never_sent_one(tmp_path: Path) -> None:
+    """The check happens before the question, not after it: a yes this
+    provider could not honour would be a user agreeing to send a picture that
+    then went nowhere."""
+    provider = ScriptedProvider(
+        asks("screen.capture_screen", {}), says("Copy the text and I will read it."), images=False
+    )
+    discloser = _Asked()
+
+    turn = await _shot_turn(provider, discloser, tmp_path)
+
+    assert discloser.asked == [], "nobody was asked about a picture that cannot be sent"
+    assert not any(message.has_images for message in turn.conversation.messages)
+    said = [m.text for m in turn.conversation.messages if "cannot read a picture" in m.text]
+    assert len(said) == 1
+    assert "copy the text" in said[0].lower()
+
+
+async def test_a_refused_picture_is_not_attached(tmp_path: Path) -> None:
+    """AC2. The file is still deleted by the pipeline; what this asserts is
+    that nothing of it is in the conversation."""
+    provider = ScriptedProvider(asks("screen.capture_screen", {}), says("All right."), images=True)
+    discloser = _Asked(granted=False)
+
+    turn = await _shot_turn(provider, discloser, tmp_path)
+
+    assert len(discloser.asked) == 1
+    assert not any(message.has_images for message in turn.conversation.messages)
+    assert any("did not allow" in message.text for message in turn.conversation.messages)
+
+
+async def test_with_no_discloser_a_picture_reaches_nobody(tmp_path: Path) -> None:
+    """AC10, for pictures. A loop built without someone to ask is a loop with
+    nobody to ask, and the wrong answer to that is to send it anyway."""
+    provider = ScriptedProvider(asks("screen.capture_screen", {}), says("All right."), images=True)
+    loop = AgentLoop(provider, host_with(screen=_FakeScreen(tmp_path)))
+
+    turn = await loop.run(turn_for("what is on my screen"))
+    turn = await loop.confirm(turn, accepted=True)
+
+    assert not any(message.has_images for message in turn.conversation.messages)

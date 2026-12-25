@@ -23,13 +23,32 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Final, Self
 
-__all__ = ["CONTENT", "CONTENT_LABEL", "CONTENT_SOURCE", "SHOT", "Result", "ResultError"]
+__all__ = [
+    "CONTENT",
+    "CONTENT_IMAGE",
+    "CONTENT_LABEL",
+    "CONTENT_SOURCE",
+    "SHOT",
+    "Result",
+    "ResultError",
+]
 
 CONTENT: Final = "content"
 """`data` key holding content read off the machine. See `Result.gathered`."""
 
 CONTENT_SOURCE: Final = "content_source"
 CONTENT_LABEL: Final = "content_label"
+
+CONTENT_IMAGE: Final = "content_image"
+"""`data` key holding the path of a picture waiting to be allowed out (T2.29).
+
+The same disclosure step as `CONTENT`, with the same question asked about it:
+a picture is content read off this machine, and the user is shown it and asked
+before any of it leaves. It is kept separate from `SHOT` because the two keys
+answer different questions -- `SHOT` is "delete this when the request ends",
+`CONTENT_IMAGE` is "ask before sending this" -- and a tool may well want one
+without the other.
+"""
 
 SHOT: Final = "shot"
 """`data` key holding the path of a screenshot in the cache folder.
@@ -68,7 +87,16 @@ class Result:
     code: str = ""
 
     @classmethod
-    def gathered(cls, message: str, *, text: str, source: str, label: str) -> Self:
+    def gathered(
+        cls,
+        message: str,
+        *,
+        text: str = "",
+        source: str,
+        label: str,
+        image: str = "",
+        **data: object,
+    ) -> Self:
         """A result that carries content read off this machine (T2.4).
 
         The distinction this constructor exists to make: `message` is what the
@@ -91,11 +119,28 @@ class Result:
                 not depend on the Guard.
             label: How the preview names it: "the clipboard", "the active
                 window".
+            image: The path of a picture to hand over, if there is one (T2.29).
+                Read by the core only after the user has allowed it, and sent
+                only to a provider that can be given a picture.
+            data: Anything else the brain needs, as `Result.ok` takes it.
+
+        Raises:
+            ResultError: If neither text nor a picture was handed over. A
+                disclosure with nothing in it would ask the user a question
+                about nothing.
         """
+        if not text and not image:
+            raise ResultError("a gathered result carries text, a picture, or both")
         return cls(
             succeeded=True,
             message=message,
-            data={CONTENT: text, CONTENT_SOURCE: source, CONTENT_LABEL: label},
+            data={
+                **data,
+                CONTENT: text,
+                CONTENT_SOURCE: source,
+                CONTENT_LABEL: label,
+                CONTENT_IMAGE: image,
+            },
         )
 
     def __post_init__(self) -> None:

@@ -28,6 +28,7 @@ chain.
 from __future__ import annotations
 
 import asyncio
+import json
 import wave
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -446,15 +447,20 @@ async def test_a_typed_command_needs_no_microphone(built: dict[str, Any]) -> Non
 class ScriptedProvider:
     """A model that answers from a list. Nothing leaves the machine."""
 
-    def __init__(self, replies: list[list[Chunk]]) -> None:
+    def __init__(self, replies: list[list[Chunk]], *, images: bool = False) -> None:
         self._replies = replies
         self.calls = 0
         self.saw_tools: tuple[str, ...] = ()
         self.conversations: list[Conversation] = []
+        self.images = images
 
     @property
     def name(self) -> str:
         return "scripted"
+
+    @property
+    def accepts_images(self) -> bool:
+        return self.images
 
     async def stream(
         self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
@@ -975,6 +981,143 @@ async def test_a_screenshot_is_gone_when_the_request_ends(
     assert not any(path.exists() for path in screen.shots)
 
 
+async def test_a_screenshot_reaches_a_model_that_reads_pictures(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """T2.29, end to end: captured, previewed, confirmed, sent, deleted. Two
+    confirmations, because there are two questions -- may the tool run, and may
+    what it read leave the device (F12 §4.2)."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="It is a spreadsheet.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_each_confirmation(built, granted=True, times=2)
+    outcomes = await turn
+
+    assert outcomes.reply == "It is a spreadsheet."
+    sent = [m for m in provider.conversations[-1].messages if m.images]
+    assert len(sent) == 1
+    assert sent[0].images[0].data == b"\x89PNG"
+    assert sent[0].images[0].media_type == "image/png"
+    assert not any(path.exists() for path in screen.shots), "AC4: nothing is left in the cache"
+
+
+async def test_the_preview_of_a_picture_names_it_and_points_at_the_file(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """A click that approves a picture nobody has seen is not consent, so the
+    payload carries the path the panel draws from -- and the question says a
+    picture rather than "0 characters", which is what a screenshot looked like
+    before T2.29."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    assert "picture" in asked.summary
+    assert "to scripted" in asked.summary
+    assert asked.args_preview["image"] == str(screen.shots[0])
+    assert asked.args_preview["image_bytes"] == 4
+    assert asked.accepts == ["click", "typed"], "AC3: never a voice yes"
+
+
+async def test_the_audit_row_for_a_picture_records_its_size_not_its_pixels(
+    built: dict[str, Any],
+) -> None:
+    """F12 §4.8 again, for the half of it T2.29 added. A row that carried the
+    image would put a copy of the screen in the database, which is the one
+    thing deleting the cache folder is there to prevent."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_each_confirmation(built, granted=True, times=2)
+    await turn
+
+    rows = built["store"].execute("SELECT plugin_id, args_json FROM actions").fetchall()
+    recorded = [row["args_json"] for row in rows if row["plugin_id"] == "disclosure"]
+    assert recorded, "sending a picture out is an action and belongs in the log"
+    assert '"image_bytes":4' in recorded[0].replace(" ", "")
+    assert "PNG" not in recorded[0]
+    assert verify_chain(built["store"]) == []
+
+
+async def test_a_refused_picture_is_never_sent(built: dict[str, Any], screen: FakeScreen) -> None:
+    """AC2: nothing is sent and the file is deleted."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="All right.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=False, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    assert not any(m.images for m in provider.conversations[-1].messages)
+    assert not any(path.exists() for path in screen.shots)
+
+
+async def test_a_model_that_cannot_read_a_picture_is_not_asked_about_one(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """The default here, and the honest one: this scripted provider says it
+    reads no pictures, so only the tool's own confirmation is asked and the
+    model is told to ask for the text instead."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Copy the text and I will read it.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    assert len(built["sent"].of("confirmation.requested")) == 1
+    assert not any(m.images for m in provider.conversations[-1].messages)
+    assert any("cannot read a picture" in m.text for m in provider.conversations[-1].messages)
+    assert screen.shots
+    assert not any(path.exists() for path in screen.shots)
+
+
 async def _next_confirmation(built: dict[str, Any], *, after: int) -> Any:
     """Wait for the confirmation after the first `after` of them."""
     for _ in range(200):
@@ -1244,10 +1387,73 @@ async def test_a_draft_reaches_the_clipboard_and_the_panel_shows_all_of_it(
 
     assert outcomes.status == "ok"
     assert clipboard.text == DRAFT
+    # The panel's copy of a sensitive argument is masked since T2.37, so the
+    # whole draft travels in `draft.ready` instead -- §6 wants it shown whole,
+    # ADR 0009 wants it masked wherever it is written down, and those are two
+    # different places.
     payload = built["sent"].of("confirmation.requested")[-1].payload
-    assert payload.args_preview["text"] == DRAFT, "a summary is not a draft (§6)"
+    assert payload.args_preview["text"] == "***"
+    draft = built["sent"].of("draft.ready")[-1].payload
+    assert draft.text == DRAFT, "a summary is not a draft (§6)"
+    assert draft.confirmation_id == payload.confirmation_id
+    assert draft.destination == "clipboard"
     args_json = built["store"].execute("SELECT args_json FROM actions").fetchone()[0]
     assert "extension" not in args_json, "the audit log keeps a draft's length, not the draft"
+
+
+async def test_the_panel_never_sees_a_sensitive_argument(built: dict[str, Any]) -> None:
+    """T2.37, which is ADR 0009's rule applied where it was missing: "a masked
+    value is written as `***`". The panel is the other place the arguments go,
+    and before this it was handed the call's own -- so whoever was in front of
+    the screen read the draft whether or not they were the one who dictated
+    it."""
+    _writes_a_draft(built, {"text": DRAFT, "destination": "window"})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("type that email into this window"))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    payload = built["sent"].of("confirmation.requested")[-1].payload
+    assert payload.args_preview == {"text": "***", "destination": "window"}
+    assert DRAFT not in json.dumps(payload.model_dump(mode="json"))
+
+
+async def test_a_draft_is_offered_whole_and_only_to_the_open_question(
+    built: dict[str, Any],
+) -> None:
+    """F13 AC3 and §5. One `draft.ready` per draft, tied to the confirmation it
+    belongs to, so the panel can drop it the moment the question is answered."""
+    _writes_a_draft(built, {"text": DRAFT, "destination": "window"})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("type that email into this window"))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    drafts = built["sent"].of("draft.ready")
+    assert len(drafts) == 1
+    asked = built["sent"].of("confirmation.requested")[-1].payload
+    assert drafts[0].payload.confirmation_id == asked.confirmation_id
+    assert drafts[0].payload.text == DRAFT
+    assert drafts[0].payload.destination == "window"
+
+
+async def test_no_other_tool_sends_a_draft_to_the_panel(built: dict[str, Any]) -> None:
+    """The table is two tools short of everything: a confirmation for an app or
+    a file does not carry text the user has to read, and a message that arrived
+    for every confirmation would be a second copy of the arguments."""
+    with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="It is a reminder about a viva.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_each_confirmation(built, granted=True, times=2)
+    await turn
+
+    assert built["sent"].of("draft.ready") == []
 
 
 async def test_a_draft_the_user_refuses_is_not_delivered(

@@ -24,7 +24,10 @@ from pathlib import Path
 import pytest
 
 from scout.brain.prompt import tools_for
+from scout.ipc.messages import DraftReadyPayload
+from scout.pipeline import SHOWN_IN_FULL
 from scout.plugins.manifest import Manifest, read_manifest
+from scout.store.records import MASK, mask_arguments
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 
@@ -73,3 +76,55 @@ def test_the_drafts_plugin_cannot_reach_anything_that_sends() -> None:
     manifest = read_manifest(PLUGINS / "drafts")
 
     assert sorted(manifest.permissions) == ["clipboard.write", "keyboard.type"]
+
+
+# What the panel is shown, and what is written down (T2.37, T2.38)
+
+
+def test_every_sensitive_parameter_is_masked_wherever_it_is_written() -> None:
+    """ADR 0009's rule, in the one function both writers call.
+
+    The audit row and the confirmation panel are the two places a tool's
+    arguments go, and until T2.37 only the row was masked -- the panel was
+    handed the call's own arguments, so a dictated passage or a draft was read
+    by whoever was in front of the screen. Both now go through
+    `mask_arguments`, which is asserted here against the manifests as shipped
+    rather than against a sample.
+    """
+    sensitive = [
+        (manifest.id, tool.name, name)
+        for manifest in _manifests()
+        for tool in manifest.tools
+        for name, declared in tool.params.items()
+        if isinstance(declared, dict) and declared.get("sensitive")
+    ]
+
+    assert sensitive, "no parameter is marked sensitive, so this proves nothing"
+    for plugin, tool, name in sensitive:
+        masked = mask_arguments({name: "hunter2"}, _params(plugin, tool))
+        assert masked[name] == MASK, f"{plugin}.{tool}.{name} is marked sensitive and is not masked"
+        assert "hunter2" not in str(masked)
+
+
+def test_the_draft_the_panel_is_shown_is_not_a_second_copy_to_keep() -> None:
+    """F13 §7 and §6 at once. `draft.ready` is the one message that carries a
+    draft, it names the confirmation it belongs to so the panel can drop it,
+    and the payload has nowhere to put anything else -- no command id, no
+    session, nothing the shell could file it under."""
+    fields = set(DraftReadyPayload.model_fields)
+
+    assert fields == {"confirmation_id", "text", "destination"}
+
+
+def test_only_drafts_are_shown_in_full() -> None:
+    """The exception to T2.37 is one tool wide, and the table that says so is
+    the thing to check: anything else added to it would be a sensitive argument
+    shown to the room."""
+    assert set(SHOWN_IN_FULL) == {("drafts", "write_draft")}
+
+
+def _params(plugin: str, tool: str) -> dict[str, object]:
+    manifest = read_manifest(PLUGINS / plugin)
+    declared = manifest.tool(tool)
+    assert declared is not None
+    return dict(declared.params)
