@@ -253,3 +253,64 @@ describe("plugins (F10 §4.3, T2.3)", () => {
     expect(screen.getByTestId("plugins-panel")).toBeTruthy();
   });
 });
+
+describe("reminders (F14 §4.4, T2.16)", () => {
+  it("raises a notification carrying the title", () => {
+    const core = fakeLink();
+    const notify = vi.fn();
+    render(<App link={core.link} notify={notify} />);
+    core.report({ state: "running", port: 1 });
+
+    core.deliver("reminder.fired", {
+      task_id: crypto.randomUUID(),
+      title: "take the dal off the heat",
+      remind_at: new Date().toISOString(),
+      late: false,
+    });
+
+    expect(notify).toHaveBeenCalledWith("Reminder", "take the dal off the heat");
+  });
+
+  it("says when a reminder is late", () => {
+    // §4.5: "submit the form" at nine in the morning, with nothing to say it
+    // was due last night, is a reminder the user reads as now.
+    const core = fakeLink();
+    const notify = vi.fn();
+    render(<App link={core.link} notify={notify} />);
+    core.report({ state: "running", port: 1 });
+
+    core.deliver("reminder.fired", {
+      task_id: crypto.randomUUID(),
+      title: "submit the form",
+      remind_at: new Date().toISOString(),
+      late: true,
+    });
+
+    expect(notify).toHaveBeenCalledWith("Reminder (late)", "submit the form");
+  });
+
+  it("shows the panel, and its buttons ask the core", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    const taskId = crypto.randomUUID();
+    core.deliver("tasks.listed", {
+      tasks: [{ task_id: taskId, title: "submit the form", remind_at: null, status: "open" }],
+    });
+
+    core.deliver("reminder.fired", {
+      task_id: taskId,
+      title: "submit the form",
+      remind_at: new Date().toISOString(),
+      late: false,
+    });
+    act(() => {
+      screen.getByLabelText("Mark submit the form as done").click();
+    });
+
+    expect(core.sent.at(-1)).toEqual({
+      type: "tasks.updated",
+      payload: { task_id: taskId, status: "done" },
+    });
+  });
+});

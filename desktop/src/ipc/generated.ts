@@ -41,6 +41,8 @@ export type QueryResource = "actions" | "commands" | "memories" | "tasks" | "plu
 
 export type MutateResource = "memories" | "tasks" | "plugins" | "providers";
 
+export type TaskStatus = "open" | "done" | "cancelled";
+
 export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "internal";
 
 export interface HelloPayload {
@@ -313,6 +315,23 @@ export interface ReminderFiredPayload {
   task_id: string;
   title: string;
   remind_at: string;
+  late: boolean;
+}
+
+export interface TasksListedPayload {
+  tasks: TaskRow[];
+}
+
+export interface TaskRow {
+  task_id: string;
+  title: string;
+  remind_at: string | null;
+  status: TaskStatus;
+}
+
+export interface TasksUpdatedPayload {
+  task_id: string;
+  status: "done" | "cancelled";
 }
 
 export interface SuggestionOfferedPayload {
@@ -557,6 +576,16 @@ export interface ReminderFiredMessage extends EnvelopeBase {
   payload: ReminderFiredPayload;
 }
 
+export interface TasksListedMessage extends EnvelopeBase {
+  type: "tasks.listed";
+  payload: TasksListedPayload;
+}
+
+export interface TasksUpdatedMessage extends EnvelopeBase {
+  type: "tasks.updated";
+  payload: TasksUpdatedPayload;
+}
+
 export interface SuggestionOfferedMessage extends EnvelopeBase {
   type: "suggestion.offered";
   payload: SuggestionOfferedPayload;
@@ -598,6 +627,7 @@ export type ToCoreMessage =
   | MutateMessage
   | DataExportMessage
   | DataEraseMessage
+  | TasksUpdatedMessage
   | SuggestionAnsweredMessage;
 
 export type ToShellMessage =
@@ -624,6 +654,7 @@ export type ToShellMessage =
   | MutateResultMessage
   | DataExportReadyMessage
   | ReminderFiredMessage
+  | TasksListedMessage
   | SuggestionOfferedMessage
   | MetricsUpdatedMessage
   | ErrorMessage;

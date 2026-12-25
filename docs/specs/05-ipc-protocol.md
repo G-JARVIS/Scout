@@ -476,6 +476,21 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 | `task_id` | UUID | |
 | `title` | string | |
 | `remind_at` | ISO 8601 | |
+| `late` | boolean | Its time passed while Scout was not running (F14 §4.5). |
+
+### `tasks.listed` ←
+
+Sent when the list changes and once per connection, so the panel never has to
+ask. `tasks` is an array of `{ task_id, title, remind_at, status }`;
+`remind_at` is null where the task has no reminder, and `status` is `open`,
+`done` or `cancelled`.
+
+### `tasks.updated` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `task_id` | UUID | |
+| `status` | `done` or `cancelled` | The panel's two buttons. Answered with a fresh `tasks.listed`. |
 
 ### `suggestion.offered` ←
 
@@ -537,8 +552,8 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 | `mode.changed`, `settings.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready` | ← |
-| `reminder.fired`, `suggestion.offered`, `metrics.updated`, `error` | ← |
-| `suggestion.answered` | → |
+| `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
+| `suggestion.answered`, `tasks.updated` | → |
 
 ## Open questions
 

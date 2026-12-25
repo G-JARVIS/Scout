@@ -13,9 +13,10 @@ import { useCallback, useEffect, useReducer, type JSX } from "react";
 
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
-import type { ConfirmationKind } from "./ipc/generated";
+import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
 import { PluginsPanel } from "./plugins/PluginsPanel";
+import { TaskPanel } from "./tasks/TaskPanel";
 import type { CoreLink } from "./shell/link";
 import { INITIAL, mayAnswer, maySubmit, reduce } from "./shell/session";
 
@@ -36,12 +37,22 @@ export interface AppProps {
    * there has to be a way to open it that no model can reach.
    */
   onPluginsRequested?: (open: () => void) => () => void;
+  /**
+   * Raises a desktop notification (F14 §4.4).
+   *
+   * Injected for the same reason as `onCommandBox`: this file stays free of
+   * Tauri, so a test can watch what would have been shown. A notification
+   * carries the title and nothing else -- F14 §6, because anyone looking at
+   * the screen can read it.
+   */
+  notify?: (title: string, body: string) => void;
 }
 
 export default function App({
   link,
   onCommandBox,
   onPluginsRequested,
+  notify,
 }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
@@ -76,6 +87,24 @@ export default function App({
       dispatch({ kind: "plugins.open" });
     });
   }, [onPluginsRequested]);
+
+  useEffect(() => {
+    if (link === undefined || notify === undefined) return;
+    return link.onFrame((frame) => {
+      if (frame.type !== "reminder.fired") return;
+      const payload = frame.payload as unknown as ReminderFiredPayload;
+      // "Submit the form" at nine in the morning, with nothing to say it was
+      // due last night, is a reminder the user reads as now (F14 §4.5).
+      notify(payload.late ? "Reminder (late)" : "Reminder", payload.title);
+    });
+  }, [link, notify]);
+
+  const updateTask = useCallback(
+    (taskId: string, status: "done" | "cancelled") => {
+      link?.send("tasks.updated", { task_id: taskId, status });
+    },
+    [link],
+  );
 
   const answerPlugin = useCallback(
     (pluginId: string, granted: boolean) => {
@@ -149,6 +178,15 @@ export default function App({
           }}
           onClose={() => {
             dispatch({ kind: "plugins.close" });
+          }}
+        />
+      )}
+      {!state.tasksOpen ? null : (
+        <TaskPanel
+          tasks={state.tasks}
+          onUpdate={updateTask}
+          onClose={() => {
+            dispatch({ kind: "tasks.close" });
           }}
         />
       )}
