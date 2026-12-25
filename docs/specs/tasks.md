@@ -130,6 +130,7 @@ means infrastructure with no feature ID of its own.
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
 | T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Not started |
+| T2.44 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus | F14 | SC | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
