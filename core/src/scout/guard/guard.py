@@ -59,6 +59,9 @@ class ToolCall:
         tier: The tier the manifest declared.
         permissions: The scopes this call needs, from the manifest.
         params: The tool's declared parameters, for the schema check.
+        refuse_when_untrusted: Whether a turn holding untrusted content may
+            not use this tool at all (F5 §6).
+        instead: What to offer the user when that refusal fires.
     """
 
     plugin: str
@@ -67,6 +70,8 @@ class ToolCall:
     tier: Tier
     permissions: tuple[str, ...] = ()
     params: dict[str, Any] | None = None
+    refuse_when_untrusted: bool = False
+    instead: str | None = None
 
     @property
     def intent(self) -> str:
@@ -214,6 +219,22 @@ class Guard:
 
         if call.tier is Tier.FORBIDDEN:
             return self._refuse(call, turn, "this tool is T4 and is never allowed")
+
+        if call.refuse_when_untrusted and turn.untrusted:
+            # `F5-talk-to-type.md` §6, the rule `type_text`'s T1 rests on: a
+            # turn that has read a page, a file, the clipboard or a tool's
+            # result "may not use `type_text` at all".
+            #
+            # This one is a refusal rather than a confirmation on purpose. A
+            # panel asking "type this?" shows the user text, and the question
+            # they cannot answer from looking at it is who wrote it -- so the
+            # click would be consent without knowledge, which is worse than no
+            # click at all. The way out is the tool's own `instead` (T2.31).
+            why = (
+                f"this turn read {', '.join(turn.untrusted_sources)}, "
+                f"so I will not let {call.intent} run on it"
+            )
+            return self._refuse(call, turn, f"{why}. {call.instead}" if call.instead else why)
 
         return None
 

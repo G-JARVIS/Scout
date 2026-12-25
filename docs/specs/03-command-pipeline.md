@@ -42,6 +42,16 @@ Pattern and alias matching over the phrases declared in plugin manifests. A matc
 at confidence 0.85 or more calls the tool directly — no AI call, no tokens, under
 20 ms. Below 0.85 the request falls through to the brain route.
 
+A `{slot}` in a phrase holds a **name**, not a sentence: four words unless the
+parameter declares `maxWords` (a search query or a song title does), and never a
+word that points at a thing instead of naming it — *where, which, that, jo,
+jahan, wala, it, woh* and the rest of that list. Words past the limit are
+charged like any other word nobody accounted for, so a long sentence falls below
+the floor on its own; a pointing word is no match at all. Without this, "open
+{name}" took "open the site where I practise coding problems" at confidence 1.0,
+because the slot ate the sentence and left nothing for the penalty to charge
+for (T2.35).
+
 ### Brain route
 
 The LLM is given, and only:
@@ -116,6 +126,12 @@ Reference laptop: Core i5, 8 GB RAM, no GPU.
 
 Measured per stage and tracked per release — see `07-quality.md`.
 
+`commands.total_ms` is the **whole turn**, wall clock, on every route: the
+model's calls, the tools, the wait for a confirmation and the reply, not only
+the stages something happened to wrap. The wait for the user's answer is also
+recorded as its own stage, `confirm`, so a report can subtract it; it is the one
+part of a turn that is not Scout being slow, and it has no budget (T2.36).
+
 ## 8. What is recorded
 
 Per request: the command (`commands` row with route, intent, status, `stt_ms`,
@@ -129,7 +145,7 @@ confirmation kind, status and undo data. Schema in `06-data-model.md`.
 - ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead.
 - `F2-speech-to-text.md` §11 expects "what's the time" to take the **rule** route and call **no tool**. Nothing in F1 to F9 declares a tool that answers it, and a rule names a plugin and a tool, so there is currently nothing for that row to route to. Either a plugin declares a clock tool or the rule route needs a reply-only kind of rule. Not invented either way (T1.12).
 - Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
-- The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?
+- ~~The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?~~ **Answered in T2.36:** it does not pause. `commands.total_ms` is the whole turn including the wait, because a turn is what the user lived through; the wait is recorded separately as the `confirm` stage so that a latency report can take it out. The confirmation's own 60 s timeout already bounds it.
 - ~~"Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.~~ **Answered in T1.18:** two failures anywhere in the request. A model that cannot get one tool to work usually tries a different tool next, so counting per tool would let a turn fail five times before stopping, and three failures in a row costs the same latency either way.
 - Partial transcripts are shown in the UI (`transcript.partial`) but the spec does not say whether local speech-to-text streams or only returns a final result.
 - Nothing defines behaviour when the active window changes between transcription and typing in the dictation route.

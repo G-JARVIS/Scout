@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from scout.capabilities.system import CapabilityError
-from scout.guard import Guard, Outcome, Provenance, Source, Tier
+from scout.guard import Confirmation, Guard, Outcome, Provenance, Source, Tier
 from scout.plugins import PluginHost, PluginLoadError, read_manifest
 from scout.plugins.manifest import ManifestError
 from scout.router import RuleRouter
@@ -60,6 +60,17 @@ class FakeAudio:
 
     async def set_volume(self, percent: int) -> None:
         self.level = percent
+
+
+class FakeClipboard:
+    def __init__(self) -> None:
+        self.text = ""
+
+    async def read(self) -> str:
+        return self.text
+
+    async def write(self, text: str) -> None:
+        self.text = text
 
 
 class FakeKeyboard:
@@ -323,14 +334,21 @@ async def test_a_confirmation_cannot_be_invented() -> None:
 
 
 async def test_untrusted_content_reaches_the_guard_through_the_host() -> None:
-    host = host_with(keyboard=FakeKeyboard())
-    host.load(PLUGINS / "dictation")
+    """The provenance a caller passes is the provenance the Guard decides on.
+
+    `drafts.write_draft` is the T2 here. `type_text` was, until T2.31 made it
+    T1 and refused it outright in an untrusted turn -- a stricter answer to the
+    same question, and one this test could no longer ask.
+    """
+    host = host_with(clipboard=FakeClipboard(), keyboard=FakeKeyboard())
+    host.load(PLUGINS / "drafts")
     turn = Provenance()
     turn.saw(Source.CLIPBOARD)
 
-    verdict, result = await host.call("dictation", "type_text", {"text": "hello"}, provenance=turn)
+    verdict, result = await host.call("drafts", "write_draft", {"text": "hello"}, provenance=turn)
 
     assert verdict.needs_confirmation, "T2 in an untrusted turn always needs confirmation"
+    assert verdict.confirmation is Confirmation.CLICK_OR_TYPED
     assert result is None
 
 
@@ -492,10 +510,9 @@ async def test_dictation_reports_an_administrator_window() -> None:
     ask to be elevated."""
     host = host_with(keyboard=FakeKeyboard(elevated=True))
     host.load(PLUGINS / "dictation")
-    verdict, _ = await host.call("dictation", "type_text", {"text": "hello there"})
+    _, result = await host.call("dictation", "type_text", {"text": "hello there"})
 
-    result = await host.call_confirmed(verdict, {"text": "hello there"})
-
+    assert result is not None
     assert result.code == "admin_window_blocked"
 
 
@@ -503,10 +520,9 @@ async def test_dictation_types_the_cleaned_up_text() -> None:
     keyboard = FakeKeyboard()
     host = host_with(keyboard=keyboard)
     host.load(PLUGINS / "dictation")
-    verdict, _ = await host.call("dictation", "type_text", {"text": "um so this is a test"})
+    _, result = await host.call("dictation", "type_text", {"text": "um so this is a test"})
 
-    result = await host.call_confirmed(verdict, {"text": "um so this is a test"})
-
+    assert result is not None
     assert result.succeeded
     assert keyboard.typed == ["Um so this is a test."]
 
@@ -516,10 +532,9 @@ async def test_dictation_never_logs_what_was_typed() -> None:
     writing."""
     host = host_with(keyboard=FakeKeyboard())
     host.load(PLUGINS / "dictation")
-    verdict, _ = await host.call("dictation", "type_text", {"text": "my bank password is hunter2"})
+    _, result = await host.call("dictation", "type_text", {"text": "my bank password is hunter2"})
 
-    result = await host.call_confirmed(verdict, {"text": "my bank password is hunter2"})
-
+    assert result is not None
     assert "hunter2" not in str(result.as_log_fields())
     assert "hunter2" not in result.message
 
@@ -536,7 +551,9 @@ async def test_dictation_never_logs_what_was_typed() -> None:
         ("system", "lock_screen", Tier.REVERSIBLE),
         ("system", "shutdown", Tier.DESTRUCTIVE),
         ("system", "restart", Tier.DESTRUCTIVE),
-        ("dictation", "type_text", Tier.SENSITIVE),
+        # T1 since T2.31: F5 §5 and §6 say so, and the rule that tier rests on
+        # -- no typing in a turn that has read anything -- went in with it.
+        ("dictation", "type_text", Tier.REVERSIBLE),
     ],
 )
 def test_the_shipped_tiers_are_what_the_specs_say(plugin: str, tool: str, tier: Tier) -> None:

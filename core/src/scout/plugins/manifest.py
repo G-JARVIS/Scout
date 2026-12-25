@@ -38,6 +38,21 @@ class ToolDeclaration:
     undoable: bool
     phrases: tuple[str, ...]
     params: dict[str, Any] = field(default_factory=dict)
+    refuse_when_untrusted: bool = False
+    """Refuse this tool outright in a turn that has read untrusted content.
+
+    `F5-talk-to-type.md` §6 needs it for `type_text`: a turn holding somebody
+    else's words "may not use `type_text` at all", because a confirmation panel
+    showing text cannot show who wrote it. The flag only ever tightens -- a
+    plugin that omits it gets the ordinary rule, so this is not a way to opt
+    out of anything (T2.31).
+    """
+    instead: str | None = None
+    """What to offer when that refusal fires, in the user's words.
+
+    The Guard explains the rule; the plugin that got refused says where the
+    user can go instead, so the Guard needs to know nothing about `drafts`.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +136,8 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
             undoable=bool(entry.get("undoable", False)),
             phrases=tuple(str(phrase) for phrase in entry.get("phrases", [])),
             params=params,
+            refuse_when_untrusted=bool(entry.get("refuse_when_untrusted", False)),
+            instead=str(entry["instead"]).strip() if entry.get("instead") else None,
         ),
         problems,
     )

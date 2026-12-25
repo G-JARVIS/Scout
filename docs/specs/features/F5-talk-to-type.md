@@ -143,14 +143,21 @@ dictation. That tier rests on three limits, and the Guard enforces them:
 
 ## 12. Open questions
 
-- **`type_text`'s tier is not settled.** §5 and §6 of this spec say T1 and
-  explain why; `plugins/dictation/plugin.toml` declares T2, with no recorded
-  reason. At T2 every dictated passage needs a confirmation, which §6 says is
-  the thing dictation must not need. At T1 nothing in the Guard enforces §6's
-  second bullet — "a turn containing untrusted content may not use `type_text`
-  at all" — because the untrusted-content rule only ever *adds* confirmation,
-  and only from T2 up. Lowering the tier without that rule would drop a check
-  the Guard currently applies, so the two have to move together (T2.31).
+- ~~**`type_text`'s tier is not settled.**~~ **Settled in T2.31:** T1, as §5
+  and §6 say, with the rule that tier rests on enforced in the Guard — a tool
+  may declare `refuse_when_untrusted`, and `type_text` does, so a turn that has
+  read the screen, a file, the clipboard or a tool's result cannot type at all.
+  A refusal and not a confirmation: a panel asking "type this?" shows the user
+  text, and who wrote it is exactly what they cannot see in it, so the click
+  would be consent without knowledge. The tool also declares what to offer
+  instead — "I can put it on your clipboard as a draft instead" — which travels
+  with the refusal to whichever route asked, and reaches the model on the brain
+  route so the next thing it says is the offer rather than another attempt.
+  One consequence, deliberately accepted: on the brain route *every* tool
+  result marks the turn untrusted (T1.15), so a model that has called anything
+  cannot then type. Hotkey dictation is a fresh capture with no tool calls in
+  it, so §4.1's path — the one dictation is actually used through — is
+  untouched.
 - The filler list is not specified, and it differs between English and Hinglish.
   A first list needs real dictation samples from the team.
 - Whether dictation should insert text at the caret or replace a selection is

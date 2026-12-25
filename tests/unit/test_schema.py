@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from scout.sdk import MAX_STRING, SchemaError, ValidationError, validate_arguments
+from scout.sdk.schema import Parameter
 
 VOLUME = {"percent": {"type": "integer", "minimum": 0, "maximum": 100}}
 SEARCH = {"query": {"type": "string", "maxLength": 500}}
@@ -217,3 +218,24 @@ def test_an_unknown_format_is_a_schema_error() -> None:
 def test_a_format_on_a_number_is_a_schema_error() -> None:
     with pytest.raises(SchemaError, match="format on a integer"):
         validate_arguments({"x": {"type": "integer", "format": "url"}}, {"x": 1})
+
+
+# How many words a slot may take (T2.35)
+
+
+def test_a_phrase_slot_declares_how_many_words_it_holds() -> None:
+    declared = Parameter.declared("query", {"type": "string", "maxWords": 12})
+
+    assert declared.max_words == 12
+
+
+@pytest.mark.parametrize("asked", [0, -1, 13, 2000, "many", True, 4.5])
+def test_a_word_limit_outside_the_range_is_the_plugin_s_fault(asked: object) -> None:
+    """Validated rather than ignored: an unread key reads as a limit that was
+    raised, and the slot would quietly stay at the default four."""
+    with pytest.raises(SchemaError, match="maxWords"):
+        Parameter.declared("query", {"type": "string", "maxWords": asked})
+
+
+def test_a_parameter_that_says_nothing_holds_a_name() -> None:
+    assert Parameter.declared("name", {"type": "string"}).max_words is None
