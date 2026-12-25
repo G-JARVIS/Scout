@@ -119,6 +119,7 @@ means infrastructure with no feature ID of its own.
 | T2.30 | Build the provider from the settings and the `providers` table, type dictation through the guarded plugin path, and add `scout keys set` / `scout keys remove` | F5, F8 | VC | Done |
 | T2.31 | Settle `type_text`'s tier (F5 §5 and §6 say T1, the manifest says T2) and enforce F5 §6's rule that a turn holding untrusted content may not dictate at all | F5 | BD | Not started |
 | T2.32 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence | F8 | VC | Not started |
+| T2.33 | `keys status`: which providers have a key stored, in the one form that cannot leak one | F8 | VC | Done |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
