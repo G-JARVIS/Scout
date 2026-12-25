@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useReducer, type JSX } from "react";
 
+import { BriefingBanner } from "./briefing/BriefingBanner";
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
@@ -124,6 +125,14 @@ export default function App({
     [link, state.pluginRequests, state.plugins],
   );
 
+  const dismissBriefing = useCallback(() => {
+    // Told to the core as well as hidden here: the core is the one speaking,
+    // and a banner that disappears while Scout keeps talking is worse than no
+    // banner at all (F16 AC5).
+    link?.send("briefing.dismissed", {});
+    dispatch({ kind: "briefing.dismissed" });
+  }, [link]);
+
   const submit = useCallback(
     (text: string, sessionId: string | null) => {
       // F3 §6, and the reason this check is here rather than in the box:
@@ -159,6 +168,7 @@ export default function App({
   return (
     <main data-testid="scout-root" className="h-full w-full">
       <Orb view={state.view} level={state.level} />
+      <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
         <ConfirmationPanel request={state.confirmation} onAnswer={answer} />

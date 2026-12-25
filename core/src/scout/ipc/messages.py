@@ -606,6 +606,32 @@ class ReminderFired(Frame):
     payload: ReminderFiredPayload
 
 
+class BriefingLine(Payload):
+    """One line of the start-up briefing, and what it is about (F16 §5)."""
+
+    kind: Literal["greeting", "tasks", "reminders", "nothing"]
+    text: str
+
+
+class BriefingReadyPayload(Payload):
+    lines: tuple[BriefingLine, ...]
+    spoken: bool
+
+
+class BriefingReady(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["briefing.ready"] = "briefing.ready"
+    payload: BriefingReadyPayload
+
+
+class BriefingDismissed(Frame):
+    """The user cut the briefing off: a key, a click or a command (AC5)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["briefing.dismissed"] = "briefing.dismissed"
+    payload: Payload = Payload()
+
+
 TaskStatus = Literal["open", "done", "cancelled"]
 """The three states `06-data-model.md` gives a task. The same three the
 `tasks.status` column checks, so the panel and the table cannot drift."""
@@ -740,8 +766,9 @@ ToCoreMessage = Annotated[
     | Mutate
     | DataExport
     | DataErase
-    | TasksUpdated
-    | SuggestionAnswered,
+    | SuggestionAnswered
+    | BriefingDismissed
+    | TasksUpdated,
     Field(discriminator="type"),
 ]
 
@@ -772,6 +799,7 @@ ToShellMessage = Annotated[
     | TasksListed
     | SuggestionOffered
     | MetricsUpdated
+    | BriefingReady
     | Error,
     Field(discriminator="type"),
 ]
@@ -825,6 +853,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     DataExportReady,
     DataErase,
     ReminderFired,
+    BriefingReady,
+    BriefingDismissed,
     TasksListed,
     TasksUpdated,
     SuggestionOffered,

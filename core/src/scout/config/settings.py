@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
+import tomli_w
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from scout.log import SECRET_KEYS
+from scout.log import SECRET_KEYS, get_logger
 from scout.when import DEFAULT_ZONE
+
+log = get_logger(__name__)
 
 __all__ = [
     "ConfigError",
@@ -29,6 +32,8 @@ __all__ = [
     "WakeWordChoice",
     "WakeWordKind",
     "load_settings",
+    "save_settings",
+    "with_setting",
 ]
 
 
@@ -177,6 +182,16 @@ class Settings(BaseModel):
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True
+    # The start-up briefing (F16): spoken and shown, shown only, or nothing.
+    # The design spec gives no default; on, because a P1 feature that is off by
+    # default is not shipped, and `silent` exists for a shared room.
+    briefing: Literal["on", "silent", "off"] = "on"
+    # Whether Scout starts when the user signs in. Written as a per-user Task
+    # Scheduler entry rather than kept here alone (T2.40): the setting and the
+    # entry can disagree -- somebody may remove the task in Windows -- so the
+    # setting is what the user asked for and `scout.autostart` reports what
+    # Windows actually has.
+    start_at_login: bool = False
 
     # Limits from `02-architecture.md` §4. They are settings rather than
     # constants because the reference laptop is not everyone's laptop, but the
@@ -249,3 +264,51 @@ def load_settings(config_file: Path) -> Settings:
         raise ConfigError(
             f"{config_file} has {exc.error_count()} invalid setting(s): {exc}"
         ) from exc
+
+
+def save_settings(config_file: Path, settings: Settings) -> None:
+    """Write `config.toml` back out.
+
+    Only the settings that differ from the defaults are written, so the file
+    stays a record of what the user chose rather than a dump of every field --
+    and a default that changes in a later version then reaches a user who never
+    expressed an opinion about it.
+
+    Raises:
+        ConfigError: The file could not be written. The caller reports it; a
+            setting that silently failed to save is the worst outcome.
+    """
+    chosen = {
+        name: _toml_value(getattr(settings, name))
+        for name, field in type(settings).model_fields.items()
+        if getattr(settings, name) != field.default
+    }
+    try:
+        config_file.parent.mkdir(parents=True, exist_ok=True)
+        config_file.write_text(tomli_w.dumps(chosen), encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"{config_file} could not be written: {error}") from error
+    log.info("config.saved", settings=len(chosen))
+
+
+def with_setting(settings: Settings, **changes: object) -> Settings:
+    """`settings` with these fields changed, validated as a whole.
+
+    `model_copy(update=...)` skips validation, which is how an invalid setting
+    would reach the file. This goes back through the model.
+    """
+    raw = settings.model_dump()
+    raw.update(changes)
+    try:
+        return Settings.model_validate(raw)
+    except ValidationError as exc:
+        raise ConfigError(f"that is not a valid setting: {exc}") from exc
+
+
+def _toml_value(value: object) -> object:
+    """TOML has no enums and no paths; everything else here it has."""
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, Enum):
+        return value.value
+    return value

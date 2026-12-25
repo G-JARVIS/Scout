@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 
@@ -26,7 +27,9 @@ from scout.audio import (
     WakeWordPolicy,
 )
 from scout.audio.source import AudioSource
+from scout.audio.wake_word import FALLBACK_MODEL, SCOUT_MODEL, resolve_model
 from scout.config import Settings
+from scout.config.settings import WakeWordChoice
 
 WAKE = b"\x20\x4e" * FORMAT.frame_samples
 QUIET = FORMAT.silence()
@@ -443,3 +446,43 @@ async def test_a_device_that_stops_is_not_reopened_in_a_loop() -> None:
     await task
 
     assert len(sources) == 1, f"the device was opened {len(sources)} times in 100 ms"
+
+
+# --- "Hey Scout", beside the bundled models (T1.33) --------------------------
+
+
+def test_bundled_prefers_the_trained_scout_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the trainer has run, `wake_word = "bundled"` is "Hey Scout"."""
+    monkeypatch.setattr("scout.audio.wake_word.model_dir", lambda: tmp_path)
+    (tmp_path / SCOUT_MODEL).write_bytes(b"onnx")
+    (tmp_path / FALLBACK_MODEL).write_bytes(b"onnx")
+
+    path = resolve_model(WakeWordChoice.parse("bundled"))
+
+    assert path == tmp_path / SCOUT_MODEL
+
+
+def test_without_the_trained_model_it_falls_back_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Hey Jarvis" working beats "Hey Scout" silently not working."""
+    monkeypatch.setattr("scout.audio.wake_word.model_dir", lambda: tmp_path)
+    (tmp_path / FALLBACK_MODEL).write_bytes(b"onnx")
+
+    path = resolve_model(WakeWordChoice.parse("bundled"))
+
+    assert path == tmp_path / FALLBACK_MODEL
+
+
+def test_with_neither_the_error_names_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not None: switching the wake word off is a setting, not a missing file."""
+    monkeypatch.setattr("scout.audio.wake_word.model_dir", lambda: tmp_path)
+
+    path = resolve_model(WakeWordChoice.parse("bundled"))
+
+    assert path == tmp_path / FALLBACK_MODEL
+    assert not path.is_file()

@@ -492,6 +492,27 @@ ask. `tasks` is an array of `{ task_id, title, remind_at, status }`;
 | `task_id` | UUID | |
 | `status` | `done` or `cancelled` | The panel's two buttons. Answered with a fresh `tasks.listed`. |
 
+### `briefing.ready` ←
+
+The start-up briefing (`F16-startup-briefing.md`). Sent once per run, when the
+shell first connects, and never in answer to a request: a briefing that could
+be asked for is a way to make Scout talk at a chosen moment.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `lines` | array | In the order they are read. |
+| `lines[].kind` | string | `greeting`, `tasks`, `reminders` or `nothing`. |
+| `lines[].text` | string | Composed by the core; the shell shows it as it is. |
+| `spoken` | boolean | False when `settings.briefing` is `silent`, so the shell can say "shown, not spoken". |
+
+Nothing is sent at all when the setting is `off`.
+
+### `briefing.dismissed` →
+
+The user cut it off: a click, a key, or a command typed instead. Carries no
+fields — there is only ever one briefing, and it is the current one. The core
+stops the speech; the shell takes the banner away without waiting.
+
 ### `suggestion.offered` ←
 
 | Field | Type | Notes |
@@ -553,7 +574,8 @@ ask. `tasks` is an array of `{ task_id, title, remind_at, status }`;
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
-| `suggestion.answered`, `tasks.updated` | → |
+| `briefing.ready` | ← |
+| `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
 
 ## Open questions
 

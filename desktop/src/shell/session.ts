@@ -7,6 +7,8 @@
 
 import type { UnknownFrame } from "../ipc";
 import type {
+  BriefingLine,
+  BriefingReadyPayload,
   ConfirmationKind,
   ConfirmationRequestedPayload,
   PluginPermissionRequestedPayload,
@@ -39,6 +41,14 @@ export interface SessionState {
   reply: string;
   /** The session a typed command continues, or null to start a new one. */
   sessionId: string | null;
+  /**
+   * The start-up briefing, until the user dismisses it (F16, T2.21).
+   *
+   * Empty means there is nothing to show -- either it has been dismissed or the
+   * setting is off. The shell never decides what is in it: the core composes
+   * the lines, because they come from the user's own tasks.
+   */
+  briefing: BriefingLine[];
   /** Every plugin the core found, as it last listed them (F10 §5). */
   plugins: PluginRow[];
   /** True while the plugins screen is open. */
@@ -78,6 +88,7 @@ export const INITIAL: SessionState = {
   tasks: [],
   tasksOpen: false,
   sessionId: null,
+  briefing: [],
 };
 
 export type Action =
@@ -88,6 +99,7 @@ export type Action =
   | { kind: "box.open" }
   | { kind: "box.close" }
   | { kind: "box.submitted" }
+  | { kind: "briefing.dismissed" }
   | { kind: "plugins.open" }
   | { kind: "plugins.close" }
   | { kind: "plugins.answered"; pluginId: string }
@@ -124,7 +136,12 @@ export function reduce(state: SessionState, action: Action): SessionState {
       return { ...state, boxOpen: false };
 
     case "box.submitted":
-      return { ...state, reply: "" };
+      // AC5: speaking or typing a command dismisses the briefing. A banner
+      // that stays up while the user is working is an obstacle.
+      return { ...state, reply: "", briefing: [] };
+
+    case "briefing.dismissed":
+      return { ...state, briefing: [] };
 
     case "plugins.open":
       return { ...state, pluginsOpen: true };
@@ -206,6 +223,11 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         return { ...state, muted: typeof value === "boolean" ? value : state.muted };
       }
       return state;
+    }
+
+    case "briefing.ready": {
+      const payload = frame.payload as unknown as BriefingReadyPayload;
+      return { ...state, briefing: [...payload.lines] };
     }
 
     case "plugins.listed": {
