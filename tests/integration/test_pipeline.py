@@ -38,11 +38,12 @@ from uuid import uuid4
 
 import pytest
 
+import scout.pipeline as pipeline_module
 from scout.audio import FORMAT, Capture, MemorySource
 from scout.brain import Chunk, ChunkKind, Conversation, ToolRequest, ToolSchema, Usage
 from scout.guard import Guard
 from scout.ipc.messages import ConfirmationAnsweredPayload
-from scout.ipc.protocol import Frame
+from scout.ipc.protocol import ConfirmationKind, Frame
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost
@@ -630,17 +631,30 @@ def install_t2(host: PluginHost, tmp_path: Path) -> Path:
     return folder / "ran.txt"
 
 
-async def answer_the_confirmation(built: dict[str, Any], *, granted: bool) -> None:
-    """Act as the shell: wait for the request, then answer it."""
+async def answer_the_confirmation(
+    built: dict[str, Any],
+    *,
+    granted: bool,
+    kind: ConfirmationKind = "click",
+    after: int = 0,
+) -> None:
+    """Act as the shell: wait for the request, then answer it.
+
+    `after` is how many confirmations this session has already had. Without it
+    a second turn answers the first turn's request again -- the core drops the
+    repeat as a late answer, the turn that is actually waiting hears nothing,
+    and the test sits out the whole timeout before failing for the wrong
+    reason.
+    """
     for _ in range(100):
         asked = built["sent"].of("confirmation.requested")
-        if asked:
-            payload = asked[-1].payload
+        if len(asked) > after:
+            payload = asked[after].payload
             built["pipeline"].answer_confirmation(
                 ConfirmationAnsweredPayload(
                     confirmation_id=payload.confirmation_id,
                     granted=granted,
-                    kind="click",
+                    kind=kind,
                     typed_text=None,
                 )
             )
@@ -1136,3 +1150,99 @@ async def test_a_draft_for_the_window_is_typed_once_it_is_allowed(
     assert keyboard.typed == [DRAFT]
     action = built["store"].execute("SELECT plugin_id, tool, confirmation FROM actions").fetchone()
     assert tuple(action) == ("drafts", "write_draft", "click")
+
+
+# Every decision leaves exactly one row (T2.39)
+#
+# `04-security-privacy.md` §2: "Every tool call, from the rule route and the
+# brain route alike" is checked, and the outcome is recorded in
+# `actions.confirmation` as one of none, voice, click, typed or denied. A route
+# that decides without writing a row is a route whose refusals cannot be
+# audited, and the log is the only place a refusal survives the turn.
+
+
+def _actions(built: dict[str, Any]) -> list[tuple[str, ...]]:
+    rows = built["store"].execute("SELECT tool, confirmation, status FROM actions").fetchall()
+    return [tuple(row) for row in rows]
+
+
+async def test_a_rule_route_denial_is_one_denied_row(built: dict[str, Any], tmp_path: Path) -> None:
+    install_t2(built["host"], tmp_path)
+    built["pipeline"]._router = RuleRouter(built["host"].rules)
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("send it"))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    assert _actions(built) == [("send_it", "denied", "refused")]
+
+
+async def test_a_brain_route_denial_is_one_denied_row(built: dict[str, Any]) -> None:
+    """The gap this task closes: the loop ends the turn and the host never saw
+    the call, so nothing was written at all."""
+    _writes_a_draft(built, {"text": DRAFT})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("write an email to my professor"))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    assert _actions(built) == [("write_draft", "denied", "refused")]
+
+
+async def test_a_dictation_denial_is_one_denied_row(
+    built: dict[str, Any], tmp_path: Path, keyboard: FakeKeyboard
+) -> None:
+    capture = dictated(built, "i will send the notes tonight", tmp_path / "denied.wav")
+
+    turn = asyncio.ensure_future(built["pipeline"].spoken(capture, dictation=True))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    assert _actions(built) == [("type_text", "denied", "refused")]
+    assert keyboard.typed == []
+
+
+async def test_what_the_user_actually_did_is_what_is_recorded(built: dict[str, Any]) -> None:
+    """A spoken yes is recorded as `voice`, not as the `click` the host assumes
+    when nobody tells it. §2 lists five values because they are five different
+    events, and a log that writes one of them for all of them says nothing."""
+    _writes_a_draft(built, {"text": DRAFT})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("write an email to my professor"))
+    await answer_the_confirmation(built, granted=True, kind="voice")
+    await turn
+
+    assert _actions(built) == [("write_draft", "voice", "ok")]
+
+
+async def test_a_confirmation_nobody_answers_is_recorded_as_denied(
+    built: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F7: silence is not consent. It is also not nothing: the question was
+    asked, and the log says it went unanswered."""
+    monkeypatch.setattr(pipeline_module, "CONFIRMATION_SECONDS", 0.05)
+    _writes_a_draft(built, {"text": DRAFT})
+
+    await built["pipeline"].typed("write an email to my professor")
+
+    assert _actions(built) == [("write_draft", "denied", "refused")]
+
+
+async def test_every_route_leaves_a_chain_that_verifies(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """Rows written from three places in one session still hash into one chain."""
+    install_t2(built["host"], tmp_path)
+    built["pipeline"]._router = RuleRouter(built["host"].rules)
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("send it"))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    _writes_a_draft(built, {"text": DRAFT})
+    turn = asyncio.ensure_future(built["pipeline"].typed("write an email to my professor"))
+    await answer_the_confirmation(built, granted=True, kind="click", after=1)
+    await turn
+
+    assert [row[1] for row in _actions(built)] == ["denied", "click"]
+    assert verify_chain(built["store"]) == []
