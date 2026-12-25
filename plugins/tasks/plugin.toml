@@ -1,0 +1,67 @@
+id = "tasks"
+name = "Tasks and reminders"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Keep a task, read the open ones back, complete or cancel one"
+permissions = ["tasks"]
+
+# No phrases, which is not an oversight: `F14-tasks-and-reminders.md` §11 routes
+# all ten of its commands to the brain, and the golden row for "what are my
+# tasks" gives the reason -- "the brain reads the rows back as a sentence". A
+# phrase here would have the rule router answer with a list nobody asked to
+# hear in that shape, and "remind me to submit the form at six" has a title and
+# a time in it that only a model can pull apart.
+
+[[tools]]
+name = "add_task"
+description = """Keep something the user wants to do, with an optional \
+reminder. `remind_at` is when to remind them: send an absolute time as \
+`2026-03-14T18:00:00+05:30` when you can work it out, or pass their own words \
+("at six", "kal shaam 6 baje", "in twenty minutes") and Scout resolves them \
+against the clock. A time Scout cannot read is reported, not guessed, and the \
+task is kept without a reminder -- so never invent one. The reply reads the \
+resolved time back, which is how the user catches a wrong one."""
+risk_tier = 1
+undoable = false
+phrases = []
+
+[tools.params]
+title = { type = "string", maxLength = 200 }
+notes = { type = "string", maxLength = 1000, optional = true }
+due_at = { type = "string", maxLength = 100, optional = true }
+remind_at = { type = "string", maxLength = 100, optional = true }
+
+[[tools]]
+name = "list_tasks"
+description = """The user's tasks, open ones unless you ask for another \
+status. Call this before completing or cancelling anything: it is where the \
+ids come from, and a task the user names by its words ("the form task") has to \
+be matched against this list rather than guessed at."""
+risk_tier = 0
+undoable = false
+phrases = []
+
+[tools.params]
+status = { type = "string", enum = ["open", "done", "cancelled"], optional = true }
+
+[[tools]]
+name = "complete_task"
+description = """Mark a task done, by the id `list_tasks` gave you. The row is \
+kept with the time it was finished; nothing is deleted."""
+risk_tier = 1
+undoable = false
+phrases = []
+
+[tools.params]
+task_id = { type = "string", maxLength = 64 }
+
+[[tools]]
+name = "cancel_task"
+description = """Cancel a task the user no longer wants, by the id \
+`list_tasks` gave you. Cancelling is not completing: the row says which."""
+risk_tier = 1
+undoable = false
+phrases = []
+
+[tools.params]
+task_id = { type = "string", maxLength = 64 }

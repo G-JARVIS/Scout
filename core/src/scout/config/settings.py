@@ -21,6 +21,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from scout.log import SECRET_KEYS
+from scout.when import DEFAULT_ZONE
 
 __all__ = [
     "ConfigError",
@@ -145,6 +146,11 @@ class Settings(BaseModel):
     # the wake-word choice (bundled, custom, or off).
     wake_word_on_battery: bool = False
     language: Literal["en", "hi", "auto"] = "auto"
+    # Where the user is, for resolving "at six" and "kal shaam 6 baje" into an
+    # instant (F14 §4.2). A zone name rather than an offset, so that a reminder
+    # set before a daylight-saving change still fires at the hour it named --
+    # and one `zoneinfo` can find, which on Windows means the `tzdata` package.
+    timezone: str = DEFAULT_ZONE
     # Which Whisper weights to transcribe with. `base` is what `models.toml`
     # pins and what the 500-900 ms budget was measured against; a larger size
     # has to be pinned before it can be chosen, so asking for one Scout does

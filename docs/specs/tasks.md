@@ -101,7 +101,7 @@ means infrastructure with no feature ID of its own.
 | T2.12 | Masking of phone numbers, emails, Aadhaar and PAN patterns | F12 | BD | Done |
 | T2.13 | Explain-screen flow with the T2 confirmation and the untrusted-content rule | F12 | BD | Done |
 | T2.14 | `drafts` plugin: write to clipboard or a compose window; never send | F13 | IP | Done |
-| T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Not started |
+| T2.15 | `tasks` plugin and `tasks` table | F14 | IP | Done |
 | T2.16 | Scheduler on APScheduler, `reminder.fired`, Windows notifications | F14 | VC | Not started |
 | T2.17 | `memory` plugin and `memories` table with view, edit and delete | F15 | BD | Not started |
 | T2.18 | fastembed embeddings and sqlite-vec retrieval of the top 5 memories | F15 | BD | Not started |

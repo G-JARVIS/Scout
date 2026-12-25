@@ -151,3 +151,26 @@ Guard rules specific to this feature:
 - The design spec has a `suggestions` table but does not say whether a
   suggestion may create a task. Assumed: no — F15's rule that nothing is saved
   without the user's word applies here too.
+
+Settled in T2.15:
+
+- **A bare hour is the evening one.** "At six" is 6 pm to almost everybody who
+  says it, and "shaam 6 baje" says so outright; a morning word is what makes it
+  6 am, and a leading zero ("09:15") is someone using a 24-hour clock and
+  meaning it. An hour that has already gone, with no day named, moves to
+  tomorrow. §4.2's reading-back is what makes a wrong reading cheap, so these
+  are defaults rather than guesses — and anything outside the table resolves to
+  nothing at all, per §4.3.
+- **The times are a table, not a parser.** English and Hinglish, the phrases
+  §11 asks for, plus the absolute times a model sends. No date library and no
+  model call: a dependency that resolves "next tuesday" would also resolve
+  "the usual time" into something, and §4.3 would rather Scout said it could
+  not tell.
+- **Times live in `scout/when.py` and tasks in the `tasks` scope.** The scope
+  is in the design spec's list with no API behind it; T2.15 gives it one, over
+  the store rather than the operating system, so that a plugin never opens the
+  database itself. The clock is injected and read back through `ctx.tasks.now()`
+  so that the time a reply names is measured from the moment that resolved it.
+- **`tzdata` is pinned.** Windows ships no time-zone database, so `zoneinfo`
+  cannot find "Asia/Kolkata" without it and `settings.timezone` would fail on
+  every machine Scout runs on.
