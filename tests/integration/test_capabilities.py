@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import os
 import sys
+from _ctypes import COMError
 from pathlib import Path
 
 import comtypes
 import pytest
+from pycaw.pycaw import AudioUtilities
 
 from scout.capabilities import system
 from scout.capabilities.apps import (
@@ -254,14 +256,41 @@ def test_com_is_released_even_when_the_work_fails(monkeypatch: pytest.MonkeyPatc
     assert calls == ["in", "out"]
 
 
-async def test_the_volume_can_be_read_on_this_machine() -> None:
+async def test_the_volume_can_be_read_where_there_is_an_output_device() -> None:
     """The one assertion a fake audio device cannot make.
 
     `AudioUtilities.GetSpeakers()` returns the library's device wrapper rather
     than the raw COM device, so the interface has to be asked for by name; the
     previous call raised `AttributeError` here and the volume command reported
     "set_volume did not work".
+
+    Skipped where the machine has no output device, which is every build
+    runner -- and which the test below covers instead.
     """
-    level = await WindowsAudio().volume()
+    try:
+        level = await WindowsAudio().volume()
+    except CapabilityError as error:
+        pytest.skip(f"this machine has no audio output device: {error}")
 
     assert 0 <= level <= 100
+
+
+async def test_a_machine_with_no_output_device_hears_a_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A build runner found this: the device object is handed back either way.
+
+    `GetSpeakers()` does not answer with None when there is nothing to play
+    through; the volume interface raises instead, and the raw COM status code
+    reached the user as "set_volume did not work: COMError".
+    """
+
+    class Deaf:
+        @property
+        def EndpointVolume(self) -> object:  # noqa: N802 - the library's own name
+            raise COMError(-2147023728, "Element not found.", (None,) * 5)
+
+    monkeypatch.setattr(AudioUtilities, "GetSpeakers", staticmethod(Deaf))
+
+    with pytest.raises(CapabilityError, match="no audio output device"):
+        await WindowsAudio().volume()

@@ -116,6 +116,10 @@ class WindowsAudio:
         and the library's own supported way in.
         """
         try:
+            # COMError comes from the C module rather than from comtypes, which
+            # only re-exports it: the re-export is invisible to a type checker.
+            from _ctypes import COMError  # noqa: PLC0415 - COM, see _com
+
             from pycaw.pycaw import AudioUtilities  # noqa: PLC0415 - COM, see _com
         except ImportError as error:  # pragma: no cover - the dependency is pinned
             raise CapabilityError("the audio library is not installed") from error
@@ -123,10 +127,17 @@ class WindowsAudio:
         speakers = AudioUtilities.GetSpeakers()
         if speakers is None:
             raise CapabilityError("this machine has no audio output device")
-        # comtypes builds an interface's methods at run time from the COM type
-        # information, so neither the pointer type nor the methods on it can be
-        # described to a type checker.
-        endpoint: object = speakers.EndpointVolume
+        try:
+            # comtypes builds an interface's methods at run time from the COM type
+            # information, so neither the pointer type nor the methods on it can be
+            # described to a type checker.
+            endpoint: object = speakers.EndpointVolume
+        except COMError as error:
+            # A machine with no output device does not answer with None: it hands
+            # back a device whose volume interface cannot be built. A build runner
+            # and a desktop with every output disabled both land here, and the user
+            # should hear a sentence rather than a COM status code.
+            raise CapabilityError("this machine has no audio output device") from error
         return endpoint
 
     async def volume(self) -> int:
