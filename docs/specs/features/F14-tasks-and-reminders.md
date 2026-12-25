@@ -174,3 +174,34 @@ Settled in T2.15:
 - **`tzdata` is pinned.** Windows ships no time-zone database, so `zoneinfo`
   cannot find "Asia/Kolkata" without it and `settings.timezone` would fail on
   every machine Scout runs on.
+
+Settled in T2.16:
+
+- **A reminder is a row, not a sleeping task.** APScheduler holds the timers in
+  memory, and every open reminder is read back from `tasks` when the core
+  starts, because the row is the record and the process is not. A mode's timer
+  goes through the same scheduler for the same reason: it used to be an
+  `asyncio.sleep`, so a forty-minute study timer was lost the moment the core
+  restarted, with nothing to say so.
+- **"Fires once on the next start" means once per start, not once ever.** There
+  is no `reminded_at` column and this does not add one. A task that is still
+  open with a time in the past is still a thing the user said they would do, so
+  it is named again, labelled late; completing or cancelling it is what stops
+  it. A column would be the stronger reading of §4.5 and is a migration, not a
+  scheduler change.
+- **The panel is told, never asked.** `tasks.listed` goes out when the list
+  changes and once per connection, so there is no `tasks.list` request in the
+  protocol and no moment where the panel is showing a list the core has already
+  changed.
+- **A panel button is a tool call.** Done and Cancel go through the `tasks`
+  tools and the Guard, exactly as the spoken commands do, rather than writing
+  to the table directly: a second path to the rows is a second place for the
+  Guard not to be. One consequence is recorded rather than fixed here -- there
+  is no `commands` row for a click, so the action is not in the audit chain
+  (T2.43); `06-data-model.md` has no route value for "the user pressed a
+  button".
+- **The notification does not open the panel; the reminder does.** §4.4 opens
+  the panel by clicking the notification, and `tauri-plugin-notification` gives
+  a Windows toast no click to listen for. So the shell opens the panel when a
+  reminder arrives: the user has been interrupted by Scout either way, and the
+  panel is what the interruption is about.
