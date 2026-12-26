@@ -54,6 +54,7 @@ from scout.guard import (
     Tier,
     Verdict,
     accepts,
+    typed_yes,
 )
 from scout.ipc import messages as m
 from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
@@ -305,7 +306,7 @@ class Pipeline:
     def answer_confirmation(self, payload: m.ConfirmationAnsweredPayload) -> bool:
         """Deliver the shell's answer to whichever call is waiting for it.
 
-        Returns False when nothing was delivered, which happens two ways.
+        Returns False when nothing was delivered, which happens three ways.
 
         An id nothing is waiting on is a late answer to a confirmation that
         already timed out: not an error, and not allowed to run the action.
@@ -318,6 +319,9 @@ class Pipeline:
         else talking to the socket. The pending confirmation is **kept**: a
         rejected frame must not become a way to cancel a question the user is
         still being asked, which is what popping it first would have allowed.
+
+        A **typed yes** whose text is not the word the panel asks for is
+        refused the same way, and the question stays open too.
 
         A **no** is delivered whatever kind it names. A refusal is never the
         dangerous direction, and dropping it would leave the action waiting out
@@ -339,6 +343,17 @@ class Pipeline:
                 tier=waiting.verdict.tier.label,
                 kind=payload.kind,
                 accepts=" or ".join(allowed),
+            )
+            return False
+
+        if payload.granted and payload.kind == "typed" and not typed_yes(payload.typed_text):
+            # The text is not logged: it is something the user typed. Kept open
+            # for the same reason as above, and because a slip in a text box is
+            # not a decision.
+            log.warning(
+                "confirmation.wrong_text",
+                confirmation_id=str(payload.confirmation_id),
+                tool=f"{waiting.verdict.plugin}.{waiting.verdict.tool}",
             )
             return False
 

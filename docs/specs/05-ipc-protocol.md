@@ -293,7 +293,7 @@ One question only; the session stays open.
 | `confirmation_id` | UUID | |
 | `granted` | boolean | |
 | `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the core checks it **twice**: at this boundary, where a `granted` frame naming a kind the verdict does not accept is dropped and the confirmation stays open (T2.52), and again before the call runs, where it is refused and recorded as a denial (T2.22). A `granted: false` frame is honoured whatever kind it names -- a refusal is never the dangerous direction, and dropping it would leave the action waiting out its timeout. |
-| `typed_text` | string or null | Required when `kind` is `typed`. |
+| `typed_text` | string or null | Required when `kind` is `typed`. A granted answer must hold the word `yes`, ignoring case and surrounding spaces; for anything else the core drops the frame and the confirmation stays open. |
 
 ### `action.started` ←
 

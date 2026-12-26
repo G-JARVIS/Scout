@@ -3,7 +3,7 @@
 // These are Guard tests that happen to render: what they check is which
 // answers the user is offered and what the panel is willing to display.
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConfirmationRequestedPayload, DraftReadyPayload } from "../ipc/generated";
@@ -106,6 +106,34 @@ describe("AC6: a T3 confirmation", () => {
 
     expect(screen.queryByTestId("yes")).toBeNull();
     expect(screen.getByTestId("typed")).toBeDefined();
+  });
+});
+
+describe("typing the answer", () => {
+  function type(text: string): ReturnType<typeof vi.fn> {
+    const onAnswer = vi.fn();
+    render(
+      <ConfirmationPanel
+        request={request({ risk_tier: 3, accepts: ["click", "typed"] })}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Type yes to confirm"), { target: { value: text } });
+    fireEvent.submit(screen.getByTestId("typed"));
+    return onAnswer;
+  }
+
+  it.each(["yes", " Yes "])("%j confirms", (text) => {
+    expect(type(text)).toHaveBeenCalledWith(true, "typed", text);
+  });
+
+  it.each(["", "nope", "y e s", "yes but not now"])("%j is not an answer", (text) => {
+    expect(type(text)).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("yes");
+  });
+
+  it("takes no for a no", () => {
+    expect(type("no")).toHaveBeenCalledWith(false, "typed", "no");
   });
 });
 

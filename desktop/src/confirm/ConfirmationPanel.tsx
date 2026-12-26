@@ -18,6 +18,8 @@
 // the safety case -- a summary containing markup or an instruction is shown,
 // not obeyed.
 
+import { useState } from "react";
+
 import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
@@ -51,6 +53,8 @@ export function ConfirmationPanel({
   draft = null,
   onAnswer,
 }: ConfirmationPanelProps): React.JSX.Element {
+  const [mistyped, setMistyped] = useState(false);
+
   // Exactly `accepts`, in the protocol's order, and nothing added.
   const kinds = request.accepts;
   const clickable = kinds.includes("click");
@@ -143,12 +147,22 @@ export function ConfirmationPanel({
             event.preventDefault();
             const field = event.currentTarget.elements.namedItem("confirmation");
             const text = field instanceof HTMLInputElement ? field.value : "";
-            onAnswer(true, "typed", text);
+            const word = text.trim().toLowerCase();
+            if (word === "yes" || word === "no") {
+              onAnswer(word === "yes", "typed", text);
+            } else {
+              // The core refuses it as well. Said here so that a slip reads as
+              // a slip rather than as a button that did nothing.
+              setMistyped(true);
+            }
           }}
         >
           <label htmlFor="confirmation">Type yes to confirm</label>
           <input id="confirmation" name="confirmation" autoComplete="off" />
           <button type="submit">Confirm</button>
+          {mistyped ? (
+            <p role="alert">Nothing has run. Type the word yes to confirm, or no to stop.</p>
+          ) : null}
         </form>
       ) : null}
     </section>

@@ -40,7 +40,7 @@ from scout.guard.untrusted import Provenance
 from scout.log import get_logger
 from scout.sdk.schema import SchemaError, ValidationError, validate_arguments
 
-__all__ = ["MODES_PLUGIN", "Guard", "ToolCall", "spoken_yes"]
+__all__ = ["MODES_PLUGIN", "Guard", "ToolCall", "spoken_yes", "typed_yes"]
 
 log = get_logger(__name__)
 
@@ -285,6 +285,16 @@ class Guard:
             untrusted_turn=turn.untrusted,
             problems=tuple(problems or ()),
         )
+
+
+def typed_yes(answer: str | None) -> bool:
+    """Whether typed text confirms: the word the panel asks for, and only it.
+
+    Narrower than `SPOKEN_YES` on purpose. Speech is heard and has to allow for
+    how people talk; a box that says "type yes" has one right answer, and what
+    it guards is the tier that cannot be undone.
+    """
+    return answer is not None and answer.strip().casefold() == "yes"
 
 
 def spoken_yes(answer: str) -> bool:

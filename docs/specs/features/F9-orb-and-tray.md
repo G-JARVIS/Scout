@@ -51,7 +51,7 @@ the usage dashboard (F23).
 | --- | --- | --- |
 | ← | `state.changed` | Drives the orb; `level` animates it |
 | ← | `confirmation.requested` | Opens the panel; `accepts` decides the buttons |
-| → | `confirmation.answered` | `kind: "click"` or `"typed"` |
+| → | `confirmation.answered` | `kind: "click"` or `"typed"`; typed counts only for the word "yes" |
 | ← | `action.started` / `action.finished` | Progress while `acting` |
 | ← | `shutdown` | Core is going away; show it |
 | → | `mic.mute`, `mode.activate`, `cancel` | From the tray and the orb |

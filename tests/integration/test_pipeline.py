@@ -804,6 +804,46 @@ async def test_a_voice_yes_to_a_t3_question_is_refused_at_the_boundary(
     assert tuple(row) == ("click", "ok")
 
 
+@pytest.mark.parametrize("text", [None, "", "no", "nope", "y e s", "yes but not now"])
+async def test_a_typed_confirmation_needs_the_word(built: dict[str, Any], text: str | None) -> None:
+    """The box says "type yes". Anything else in it is not a yes, and the
+    question stays open so that a slip is not an answer either."""
+    turn = asyncio.ensure_future(built["pipeline"].typed("shut down the computer"))
+    asked = await _next_confirmation(built, after=0)
+
+    delivered = built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="typed", typed_text=text
+        )
+    )
+
+    assert delivered is False
+    await answer_the_confirmation(built, granted=False)
+    assert (await turn).status == "refused"
+
+
+@pytest.mark.parametrize("text", ["yes", " Yes "])
+async def test_the_word_itself_is_an_answer(built: dict[str, Any], text: str) -> None:
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+    provider.images = True
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+
+    assert built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="typed", typed_text=text
+        )
+    )
+    await turn
+
+
 async def test_a_no_is_a_no_whatever_kind_it_names(
     built: dict[str, Any], screen: FakeScreen
 ) -> None:
