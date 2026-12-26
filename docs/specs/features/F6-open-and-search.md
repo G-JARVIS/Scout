@@ -80,7 +80,9 @@ rules do:
 - **No URL from untrusted content without confirmation.** A URL the user
   dictated is T0; a URL read from a page, a PDF or the clipboard makes the turn
   untrusted, and opening it becomes a confirmed action
-  (`04-security-privacy.md`).
+  (`04-security-privacy.md`). All four tools declare `outside_effect`, so a
+  search and an application are asked about in such a turn too, by click or
+  typed answer, with the whole address, query or name shown (ADR 0010).
 - **No arguments to the application.** `open_app` launches a program; it does
   not pass a command line. "Open Chrome with these flags" is not this tool.
 - **No elevation**, ever, and no launching from a path the user named — only

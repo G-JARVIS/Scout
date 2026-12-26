@@ -77,6 +77,21 @@ class ToolDeclaration:
     The Guard explains the rule; the plugin that got refused says where the
     user can go instead, so the Guard needs to know nothing about `drafts`.
     """
+    outside_effect: bool = False
+    """Whether the call sends something out of Scout or starts something there.
+
+    Opening an address sends whatever is written in it, and starting a program
+    hands the machine to it, so in a turn that has read untrusted content the
+    user is asked first whatever the tier (ADR 0010). Like the flag above it
+    only tightens.
+    """
+    ask: str | None = None
+    """What the confirmation asks, without the question mark: "Open {url}".
+
+    A slot is one of the tool's own parameters, filled from the masked
+    arguments (F9 §4.4). The description will not do: it is written for the
+    model, and a user deciding on one line needs a line written for them.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +209,18 @@ def _phrase_problems(raw: object, *, tool: str, params: dict[str, Any]) -> list[
     return problems
 
 
+def _ask_problems(ask: str, *, tool: str, params: dict[str, Any]) -> list[str]:
+    """Everything wrong with the line a confirmation shows for this tool."""
+    problems: list[str] = []
+    for slot in _SLOT.findall(ask):
+        declaration = params.get(slot)
+        if not isinstance(declaration, Mapping):
+            problems.append(f"the `ask` of {tool} names {slot}, which {tool} does not take")
+        elif declaration.get("sensitive", False):
+            problems.append(f"the `ask` of {tool} names {slot}, which is sensitive")
+    return problems
+
+
 def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]]:
     """One `[[tools]]` entry, and everything wrong with it."""
     problems: list[str] = []
@@ -222,6 +249,9 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
 
     problems.extend(_phrase_problems(entry.get("phrases", []), tool=name, params=params))
 
+    ask = str(entry.get("ask", "")).strip()
+    problems.extend(_ask_problems(ask, tool=name, params=params))
+
     return (
         ToolDeclaration(
             name=name,
@@ -232,6 +262,8 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
             params=params,
             refuse_when_untrusted=bool(entry.get("refuse_when_untrusted", False)),
             instead=str(entry["instead"]).strip() if entry.get("instead") else None,
+            outside_effect=bool(entry.get("outside_effect", False)),
+            ask=ask or None,
         ),
         problems,
     )
@@ -252,24 +284,29 @@ def _core_problem(declared: object, core: str) -> tuple[tuple[int, int, int], st
     return needed, None
 
 
-def read_manifest(folder: Path, *, core: str | None = None) -> Manifest:
+def read_manifest(folder: Path, *, core: str | None = None, raw: bytes | None = None) -> Manifest:
     """Read and validate the manifest in a plugin folder.
 
     Args:
         folder: The folder holding `plugin.toml`.
         core: The running core's version. Injected so a test can check the
             comparison rather than the machine it runs on.
+        raw: The manifest's bytes, when the caller has already read and
+            checked them. Reading the file again would be reading a file that
+            may have changed since.
 
     Raises:
         ManifestError: Anything wrong with it, with every problem listed.
     """
     path = folder / MANIFEST_NAME
-    if not path.is_file():
-        raise ManifestError(f"{folder.name} has no {MANIFEST_NAME}")
+    if raw is None:
+        if not path.is_file():
+            raise ManifestError(f"{folder.name} has no {MANIFEST_NAME}")
+        raw = path.read_bytes()
 
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as error:
+        data = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ManifestError(f"{path.name} is not valid TOML: {error}") from error
 
     problems: list[str] = []

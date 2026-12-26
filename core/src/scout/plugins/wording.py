@@ -13,11 +13,19 @@ user reading `tasks` off a panel.
 
 from __future__ import annotations
 
-from typing import Final
+import re
+from collections.abc import Mapping
+from typing import Any, Final
 
+from scout.plugins.manifest import Manifest
 from scout.sdk.context import SCOPES
 
-__all__ = ["PERMISSION_WORDS", "in_plain_words"]
+__all__ = ["PERMISSION_WORDS", "in_plain_words", "question"]
+
+_SLOT: Final = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+LONGEST_VALUE: Final = 200
+"""How much of one argument goes in the question. The preview under it holds
+the whole value, so what is cut here is never hidden."""
 
 PERMISSION_WORDS: Final[dict[str, str]] = {
     "apps.launch": "Open and close applications",
@@ -68,6 +76,27 @@ def in_plain_words(scope: str) -> str:
     if pattern is not None and target:
         return pattern.format(target=target)
     return scope
+
+
+def question(manifest: Manifest, tool: str, shown: Mapping[str, Any]) -> str:
+    """The one line a confirmation asks: which action, and on what (F9 §4.4).
+
+    The tool's own `ask`, with its slots filled from what the panel may see.
+    Without one -- or with a slot this call left out -- the core names the
+    plugin and the tool itself, because a question that does not say what it is
+    about is a question nobody can answer.
+    """
+    declared = manifest.tool(tool)
+    ask = None if declared is None else declared.ask
+    if ask is not None and all(shown.get(slot) is not None for slot in _SLOT.findall(ask)):
+        return _SLOT.sub(lambda slot: _one_line(shown[slot[1]]), ask) + "?"
+    return f"Let {manifest.name} run {tool.replace('_', ' ')}?"
+
+
+def _one_line(value: object) -> str:
+    """An argument as it can sit in a sentence: no line breaks, and not endless."""
+    line = " ".join(str(value).split())
+    return line if len(line) <= LONGEST_VALUE else f"{line[:LONGEST_VALUE]}…"
 
 
 def _every_scope_is_covered() -> None:

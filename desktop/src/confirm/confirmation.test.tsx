@@ -3,7 +3,7 @@
 // These are Guard tests that happen to render: what they check is which
 // answers the user is offered and what the panel is willing to display.
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConfirmationRequestedPayload, DraftReadyPayload } from "../ipc/generated";
@@ -22,6 +22,7 @@ function request(
     accepts: ["click", "voice"],
     args_preview: { percent: 30 },
     untrusted: false,
+    reason: "T2 needs voice_or_click",
     ...overrides,
   };
 }
@@ -54,6 +55,36 @@ describe("AC5: a T2 confirmation", () => {
   });
 });
 
+describe("the action being approved", () => {
+  it("is named, with the tool the core will run and why it asked", () => {
+    render(
+      <ConfirmationPanel
+        request={request({
+          tool: "shutdown",
+          summary: "Shut this computer down?",
+          risk_tier: 3,
+          accepts: ["click", "typed"],
+          args_preview: {},
+          reason: "T3 needs click_or_typed",
+        })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("region").textContent).toMatch(/shut this computer down/i);
+    // From the core's own fields rather than the sentence, so a plugin whose
+    // wording is misleading is still named for what it is.
+    expect(screen.getByTestId("action").textContent).toBe("system.shutdown");
+    expect(screen.getByTestId("reason").textContent).toBe("T3 needs click_or_typed");
+  });
+
+  it("has no reason line when the core gave none", () => {
+    render(<ConfirmationPanel request={request({ reason: null })} onAnswer={vi.fn()} />);
+
+    expect(screen.queryByTestId("reason")).toBeNull();
+  });
+});
+
 describe("AC6: a T3 confirmation", () => {
   it("offers no voice option at all", () => {
     // ADR 0004's reason: someone else in the room can say yes.
@@ -75,6 +106,48 @@ describe("AC6: a T3 confirmation", () => {
 
     expect(screen.queryByTestId("yes")).toBeNull();
     expect(screen.getByTestId("typed")).toBeDefined();
+  });
+});
+
+describe("typing the answer", () => {
+  function type(text: string): ReturnType<typeof vi.fn> {
+    const onAnswer = vi.fn();
+    render(
+      <ConfirmationPanel
+        request={request({ risk_tier: 3, accepts: ["click", "typed"] })}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Type yes to confirm"), { target: { value: text } });
+    fireEvent.submit(screen.getByTestId("typed"));
+    return onAnswer;
+  }
+
+  it.each(["yes", " Yes "])("%j confirms", (text) => {
+    expect(type(text)).toHaveBeenCalledWith(true, "typed", text);
+  });
+
+  it.each(["", "nope", "y e s", "yes but not now"])("%j is not an answer", (text) => {
+    expect(type(text)).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("yes");
+  });
+
+  it("takes no for a no", () => {
+    expect(type("no")).toHaveBeenCalledWith(false, "typed", "no");
+  });
+});
+
+describe("a low tier that is asked about anyway (ADR 0010)", () => {
+  it("does not call opening an address reading something", () => {
+    render(
+      <ConfirmationPanel
+        request={request({ tool: "open_url", risk_tier: 0, untrusted: true })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("tier")).toBeNull();
+    expect(screen.getByTestId("yes")).toBeDefined();
   });
 });
 

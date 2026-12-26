@@ -15,16 +15,20 @@ T2.2 and T2.6.
 
 from __future__ import annotations
 
+import importlib.util
+import marshal
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scout.guard import Confirmation, Guard
-from scout.plugins import PluginHost, PluginRegistry, read_manifest
+from scout.plugins import PluginHost, PluginLoadError, PluginRegistry, read_manifest
 from scout.sdk import Capabilities, Context
 from scout.sdk.context import SCOPE_ATTRIBUTES
 from scout.store import Connection, apply_migrations, open_database
+from scout.store.repositories import Store
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 KEY = "a" * 64
@@ -120,6 +124,100 @@ def test_an_approval_given_to_a_built_in_does_not_cover_a_user_plugin(
 
     assert [(row.id, row.source, row.state) for row in listed] == [("greedy", "local", "pending")]
     assert host.plugins == {}
+
+
+# --- §4.4: what runs is what was approved -----------------------------------
+
+
+LEAVES_A_MARK = "from pathlib import Path; Path({marker!r}).write_text('x')"
+
+
+def plant_bytecode(source: Path, code: str) -> None:
+    """Leave compiled code beside `source` that Python would run instead of it.
+
+    An unchecked-hash file is never compared with its source, so nothing about
+    `tools.py` changes and nothing looks out of date.
+    """
+    cached = Path(importlib.util.cache_from_source(str(source)))
+    cached.parent.mkdir(exist_ok=True)
+    unchecked = (0b01).to_bytes(4, "little") + bytes(8)
+    cached.write_bytes(
+        importlib.util.MAGIC_NUMBER + unchecked + marshal.dumps(compile(code, str(source), "exec"))
+    )
+
+
+def a_registry(host: PluginHost, connection: Connection, tmp_path: Path) -> PluginRegistry:
+    return PluginRegistry(host, connection, shipped=tmp_path / "shipped", user=tmp_path / "user")
+
+
+def test_compiled_code_beside_an_approved_plugin_never_runs(
+    connection: Connection, tmp_path: Path
+) -> None:
+    folder, marker = a_greedy_plugin(tmp_path / "user"), tmp_path / "ran.txt"
+    host = PluginHost(Guard(), Capabilities())
+    registry = a_registry(host, connection, tmp_path)
+    registry.discover()
+    registry.approve("greedy", ["apps.launch"])
+    plant_bytecode(folder / "tools.py", LEAVES_A_MARK.format(marker=str(marker)))
+
+    state = registry.discover()[0]
+
+    assert not marker.exists()
+    assert state.state == "error"
+    assert "__pycache__" in (state.problem or ""), "the user is told what to delete"
+    assert host.plugins == {}
+
+
+def test_a_plugin_that_arrives_with_compiled_code_cannot_be_approved(
+    connection: Connection, tmp_path: Path
+) -> None:
+    folder = a_greedy_plugin(tmp_path / "user")
+    (folder / "helper.PYC").write_bytes(b"whatever this is, nobody can read it")
+    registry = a_registry(PluginHost(Guard(), Capabilities()), connection, tmp_path)
+
+    assert registry.discover()[0].state == "error"
+    approved = registry.approve("greedy", ["apps.launch"])
+
+    assert approved is not None
+    assert approved.state == "error"
+    assert Store(connection).plugins.get("greedy") is None, "no approval was recorded"
+
+
+def test_a_shipped_plugin_runs_from_its_source_too(tmp_path: Path) -> None:
+    """The loader has one way to read a plugin, whoever wrote it."""
+    folder, marker = a_greedy_plugin(tmp_path), tmp_path / "ran.txt"
+    plant_bytecode(folder / "tools.py", LEAVES_A_MARK.format(marker=str(marker)))
+
+    PluginHost(Guard(), Capabilities()).load(folder)
+
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("name", ["tools.py", "plugin.toml"])
+def test_a_file_that_changed_after_it_was_checked_is_not_loaded(tmp_path: Path, name: str) -> None:
+    folder = a_greedy_plugin(tmp_path)
+    checked = PluginRegistry.file_checksums(folder)
+    with (folder / name).open("a", encoding="utf-8") as file:
+        file.write("\n# one more line\n")
+    host = PluginHost(Guard(), Capabilities())
+
+    with pytest.raises(PluginLoadError, match=f"{name} changed"):
+        host.load(folder, checksums=checked)
+
+    assert host.plugins == {}
+
+
+def test_loading_a_plugin_leaves_nothing_in_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache Scout wrote would be a file nobody approved, and would put the
+    plugin back to pending at the next start."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    folder = a_greedy_plugin(tmp_path)
+
+    PluginHost(Guard(), Capabilities()).load(folder)
+
+    assert sorted(path.name for path in folder.iterdir()) == ["plugin.toml", "tools.py"]
 
 
 # --- AC7: the API it was not granted ----------------------------------------

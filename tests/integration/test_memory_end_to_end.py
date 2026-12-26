@@ -84,7 +84,8 @@ async def test_saying_remember_saves_it_and_the_brain_sees_it_next_turn(
     lines = await wired["keeper"].for_prompt("which editor should i open")
     prompt = build(PromptInputs(request="open my editor", mode="assistant", memories=lines))
 
-    assert "my editor is vs code" in prompt.messages[0].text
+    assert "my editor is vs code" in prompt.messages[1].text
+    assert "my editor is vs code" not in prompt.messages[0].text, "not among Scout's rules"
 
 
 async def test_a_credential_is_refused_in_the_words_the_user_hears(

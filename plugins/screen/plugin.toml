@@ -14,6 +14,7 @@ Only when the user asks for a screenshot or says the thing they want explained \
 is on screen rather than on the clipboard. The user is shown the picture and \
 asked before it is sent anywhere, and some models cannot read one at all -- you \
 are told when that is the case, and should then ask them to copy the text."""
+ask = "Take a picture of what is on your screen"
 risk_tier = 2
 undoable = false
 phrases = []

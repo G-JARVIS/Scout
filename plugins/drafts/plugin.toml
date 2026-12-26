@@ -24,6 +24,7 @@ that is where they are already composing -- you are told its title. Leave \
 `destination` out for the clipboard, which is where a draft goes when there is \
 nowhere better. Pass the whole draft as `text`: the user is shown all of it and \
 has to agree before it is delivered."""
+ask = "Deliver this draft"
 risk_tier = 2
 undoable = false
 phrases = []

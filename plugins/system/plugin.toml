@@ -127,6 +127,7 @@ phrases = [
 [[tools]]
 name = "shutdown"
 description = "Shut the computer down"
+ask = "Shut this computer down"
 risk_tier = 3
 undoable = false
 # No phrase for shutdown or restart ends in a slot, which ADR 0008 requires
@@ -150,6 +151,7 @@ delay_seconds = { type = "integer", minimum = 0, maximum = 60, optional = true }
 [[tools]]
 name = "restart"
 description = "Restart the computer"
+ask = "Restart this computer"
 risk_tier = 3
 undoable = false
 phrases = [

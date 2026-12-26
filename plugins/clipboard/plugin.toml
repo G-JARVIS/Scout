@@ -17,6 +17,7 @@ description = """Read the text on the clipboard. Use this when the user says \
 "explain this", "what does this mean" or similar without saying what "this" is. \
 Returns how much was read, not the text: the user is asked before any of it is \
 sent, and it reaches you only if they agree."""
+ask = "Read the text on your clipboard"
 risk_tier = 2
 undoable = false
 phrases = []

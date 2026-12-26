@@ -271,17 +271,19 @@ One question only; the session stays open.
 | `command_id` | UUID | |
 | `plugin_id` | string | |
 | `tool` | string | |
-| `summary` | string | One line the user reads: "Move 3 files to Archive". |
-| `risk_tier` | integer | 2 or 3. |
+| `summary` | string | The question, naming the action: "Open https://example.com?". Built by the core from the tool's `ask` line in its manifest, with slots filled from the masked arguments; a tool with no `ask` is named by plugin and tool. Never the Guard's rule, which reads the same for every action. The panel also shows `plugin_id` and `tool`, so a plugin's own wording is never the only account of what will run. |
+| `risk_tier` | integer | 0–3. Below 2 only for a tool that reaches outside Scout, in a turn that involved untrusted content (ADR 0010). |
 | `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
 | `args_preview` | object | The arguments, with every parameter the manifest marks `sensitive` replaced by `***` (ADR 0009, T2.37). A disclosure's preview carries `to`, `source`, `characters`, `masked`, `preview`, and for a picture `image` (its path in the cache folder) and `image_bytes`. |
 | `untrusted` | boolean | True when this turn involved untrusted content. |
+| `reason` | string or null | Why the Guard asked: "T3 needs click_or_typed". A second line under the question. Null for a disclosure, whose summary already says it. |
 
 ```json
 {"protocol":"1.0","id":"e02...","ts":"2026-12-21T09:14:05.110Z","type":"confirmation.requested","corr_id":null,
  "payload":{"confirmation_id":"f77...","command_id":"c90...","plugin_id":"files","tool":"move",
             "summary":"Move 3 files to D:\\Archive","risk_tier":2,"accepts":["click","voice"],
-            "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true}}
+            "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true,
+            "reason":"this turn read web, so a T2 action needs a click"}}
 ```
 
 ### `confirmation.answered` →
@@ -291,7 +293,7 @@ One question only; the session stays open.
 | `confirmation_id` | UUID | |
 | `granted` | boolean | |
 | `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the core checks it **twice**: at this boundary, where a `granted` frame naming a kind the verdict does not accept is dropped and the confirmation stays open (T2.52), and again before the call runs, where it is refused and recorded as a denial (T2.22). A `granted: false` frame is honoured whatever kind it names -- a refusal is never the dangerous direction, and dropping it would leave the action waiting out its timeout. |
-| `typed_text` | string or null | Required when `kind` is `typed`. |
+| `typed_text` | string or null | Required when `kind` is `typed`. A granted answer must hold the word `yes`, ignoring case and surrounding spaces; for anything else the core drops the frame and the confirmation stays open. |
 
 ### `action.started` ←
 
@@ -577,6 +579,7 @@ whole set, not the top five: the panel is where the user sees everything.
 | `proposal_id` | UUID | |
 | `content` | string | The line, in the words that would be saved. |
 | `kind` | enum | As above. |
+| `source` | string? | What Scout had read when it came to propose this, such as `clipboard`. Shown beside the line (F15 AC6). |
 
 Nothing is written until the answer comes back, and a proposal nobody answers
 is never saved (F15 §4.2). A line that may not be saved at all -- a credential

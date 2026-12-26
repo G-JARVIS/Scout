@@ -37,8 +37,9 @@ the usage dashboard (F23).
 3. The tray menu offers: open the panel, mute or unmute the microphone, enable
    or disable the wake word, and quit.
 4. `confirmation.requested` opens the confirmation panel showing the one-line
-   summary, the risk tier, the masked `args_preview`, and a mark when the turn
-   involved untrusted content. Buttons follow `accepts`: a T3 request offers no
+   question, which names the action and its target; the plugin and tool the core
+   will run; the risk tier; why the Guard asked; the masked `args_preview`; and
+   a mark when the turn involved untrusted content. Buttons follow `accepts`: a T3 request offers no
    voice option at all.
 5. If the core connection drops, the orb shows a disconnected state rather than
    idle — a dead core must not look like a resting one. The shell reconnects
@@ -50,7 +51,7 @@ the usage dashboard (F23).
 | --- | --- | --- |
 | ← | `state.changed` | Drives the orb; `level` animates it |
 | ← | `confirmation.requested` | Opens the panel; `accepts` decides the buttons |
-| → | `confirmation.answered` | `kind: "click"` or `"typed"` |
+| → | `confirmation.answered` | `kind: "click"` or `"typed"`; typed counts only for the word "yes" |
 | ← | `action.started` / `action.finished` | Progress while `acting` |
 | ← | `shutdown` | Core is going away; show it |
 | → | `mic.mute`, `mode.activate`, `cancel` | From the tray and the orb |

@@ -45,6 +45,13 @@ class Verdict:
     problems: tuple[str, ...] = field(default_factory=tuple)
     """Every reason it was refused, where there is more than one."""
 
+    refused_as_untrusted: bool = False
+    """Refused only because of what the turn had read.
+
+    The call itself was in order: granted, well formed, allowed in this mode. So
+    it may be put to the user in some other form, which a call refused for any
+    other reason may not (ADR 0011)."""
+
     @property
     def allowed(self) -> bool:
         return self.outcome is Outcome.ALLOWED

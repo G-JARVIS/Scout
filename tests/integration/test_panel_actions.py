@@ -52,7 +52,11 @@ def connection(tmp_path: Path, credential_store: object) -> Connection:
 
 
 @pytest.fixture
-async def session(connection: Connection, monkeypatch: pytest.MonkeyPatch) -> Any:
+async def session(
+    connection: Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    machine: object,
+) -> Any:
     sent: list[Frame] = []
 
     async def collect(frame: Frame) -> None:
@@ -196,7 +200,7 @@ async def test_the_transcript_says_what_the_click_was(session: Any, connection: 
 
 
 async def test_activating_a_mode_from_the_shell_is_a_click_too(
-    session: Any, connection: Connection
+    session: Any, connection: Connection, machine: Any
 ) -> None:
     """`mode.activate` already ran as a turn (T2.3), but recorded itself as a
     rule command -- indistinguishable afterwards from the user saying "study
@@ -208,6 +212,10 @@ async def test_activating_a_mode_from_the_shell_is_a_click_too(
     assert rows, "activating a mode records a command"
     assert rows[0][2] == "panel"
     assert rows[0][3] == "modes.start_mode"
+    # The shipped mode, on a stand-in for the computer.
+    assert [kind for kind, _ in machine.did] == ["launch", "open", "volume"]
+    assert machine.did[0] == ("launch", "notepad")
+    assert machine.did[2] == ("volume", 30)
 
 
 async def test_a_task_that_does_not_exist_still_leaves_a_row(

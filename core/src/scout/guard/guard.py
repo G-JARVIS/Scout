@@ -17,7 +17,8 @@ The order of the checks is deliberate, and it is the part to review:
 4. **What does the tier require?** T0 and T1 run; T2 and T3 are held for the
    user.
 5. **Has this turn seen untrusted content?** If so, T2 and above always need
-   confirmation, even where step 4 would have let them run.
+   confirmation, even where step 4 would have let them run -- and so does a
+   tool of any tier that reaches outside Scout (ADR 0010).
 
 Steps are never skipped and never reordered by a caller: `check` takes the
 whole call and returns a verdict. There is no "allow this one" argument,
@@ -40,7 +41,7 @@ from scout.guard.untrusted import Provenance
 from scout.log import get_logger
 from scout.sdk.schema import SchemaError, ValidationError, validate_arguments
 
-__all__ = ["MODES_PLUGIN", "Guard", "ToolCall", "spoken_yes"]
+__all__ = ["MODES_PLUGIN", "Guard", "ToolCall", "spoken_yes", "typed_yes"]
 
 log = get_logger(__name__)
 
@@ -62,6 +63,8 @@ class ToolCall:
         refuse_when_untrusted: Whether a turn holding untrusted content may
             not use this tool at all (F5 §6).
         instead: What to offer the user when that refusal fires.
+        outside_effect: Whether it sends something out or starts something, so
+            that it is asked about in an untrusted turn (ADR 0010).
     """
 
     plugin: str
@@ -72,6 +75,7 @@ class ToolCall:
     params: dict[str, Any] | None = None
     refuse_when_untrusted: bool = False
     instead: str | None = None
+    outside_effect: bool = False
 
     @property
     def intent(self) -> str:
@@ -152,17 +156,19 @@ class Guard:
         if refusal is not None:
             return refusal
 
-        if turn.untrusted and call.tier >= Tier.SENSITIVE:
+        if turn.untrusted and (call.tier >= Tier.SENSITIVE or call.outside_effect):
             # The untrusted-content rule. It only ever adds confirmation: a
             # refusal above has already returned, and a T2 that would have
-            # needed a voice yes now needs a click.
+            # needed a voice yes now needs a click. So does a lower tier whose
+            # effect is outside Scout (ADR 0010): an address or a search is a
+            # way to send what the turn just read.
+            what = call.tier.label if call.tier >= Tier.SENSITIVE else call.intent
             return Verdict(
                 outcome=Outcome.NEEDS_CONFIRMATION,
                 tier=call.tier,
                 confirmation=Confirmation.CLICK_OR_TYPED,
                 reason=(
-                    f"this turn read {', '.join(turn.untrusted_sources)}, "
-                    f"so a {call.tier.label} action needs a click"
+                    f"this turn read {', '.join(turn.untrusted_sources)}, so {what} needs a click"
                 ),
                 plugin=call.plugin,
                 tool=call.tool,
@@ -234,7 +240,12 @@ class Guard:
                 f"this turn read {', '.join(turn.untrusted_sources)}, "
                 f"so I will not let {call.intent} run on it"
             )
-            return self._refuse(call, turn, f"{why}. {call.instead}" if call.instead else why)
+            return self._refuse(
+                call,
+                turn,
+                f"{why}. {call.instead}" if call.instead else why,
+                as_untrusted=True,
+            )
 
         return None
 
@@ -274,6 +285,7 @@ class Guard:
         reason: str,
         *,
         problems: list[str] | None = None,
+        as_untrusted: bool = False,
     ) -> Verdict:
         return Verdict(
             outcome=Outcome.REFUSED,
@@ -284,7 +296,18 @@ class Guard:
             tool=call.tool,
             untrusted_turn=turn.untrusted,
             problems=tuple(problems or ()),
+            refused_as_untrusted=as_untrusted,
         )
+
+
+def typed_yes(answer: str | None) -> bool:
+    """Whether typed text confirms: the word the panel asks for, and only it.
+
+    Narrower than `SPOKEN_YES` on purpose. Speech is heard and has to allow for
+    how people talk; a box that says "type yes" has one right answer, and what
+    it guards is the tier that cannot be undone.
+    """
+    return answer is not None and answer.strip().casefold() == "yes"
 
 
 def spoken_yes(answer: str) -> bool:

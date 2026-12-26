@@ -42,6 +42,9 @@ from scout.main import _Session
 from scout.models import Model
 from scout.store import Connection, Store, apply_migrations, open_database
 
+pytestmark = pytest.mark.usefixtures("machine")
+"""Every session here is the core's own; the computer it acts on is not."""
+
 KEY = "6" * 64
 GEMINI = secret_ref_for("provider", "gemini")
 

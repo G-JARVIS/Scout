@@ -172,7 +172,20 @@ describe("the proposal card", () => {
     proposal_id: "33333333-3333-4333-8333-333333333333",
     content: "they have an exam on friday",
     kind: "fact",
+    source: null,
   };
+
+  it("says where a line came from when Scout read it", () => {
+    render(<MemoryProposal proposal={{ ...proposal, source: "clipboard" }} onAnswer={vi.fn()} />);
+
+    expect(screen.getByTestId("proposal-source").textContent).toContain("clipboard");
+  });
+
+  it("says nothing about a source when there is none", () => {
+    render(<MemoryProposal proposal={proposal} onAnswer={vi.fn()} />);
+
+    expect(screen.queryByTestId("proposal-source")).toBeNull();
+  });
 
   it("shows the line in the words it would save", () => {
     render(<MemoryProposal proposal={proposal} onAnswer={vi.fn()} />);

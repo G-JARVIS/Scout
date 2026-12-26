@@ -9,6 +9,9 @@ permissions = ["apps.launch"]
 name = "open_app"
 description = "Open an application by name, for example Chrome or Notepad"
 risk_tier = 0
+# Asked about once the turn has read something (ADR 0010).
+outside_effect = true
+ask = "Open the app {name}"
 undoable = false
 phrases = [
     "open {name}",

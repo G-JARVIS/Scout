@@ -83,6 +83,11 @@ permissions = ["browser.open", "net:youtube.com"]
 name = "play"
 description = "Search YouTube and play the top result"
 risk_tier = 0
+# What a confirmation asks, if this call ever needs one. Slots are parameters,
+# and never a sensitive one. The description above is for the model.
+ask = "Play {query} on YouTube"
+# It sends something out, so a turn that read untrusted content asks (ADR 0010).
+outside_effect = true
 undoable = false
 phrases = [
     "play {query} on youtube",

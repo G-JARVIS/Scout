@@ -116,6 +116,7 @@ describe("AC5: a confirmation round trip", () => {
     accepts: ["click", "voice"],
     args_preview: { percent: 30 },
     untrusted: false,
+    reason: null,
   };
 
   it("opens the panel and sends the answer", () => {

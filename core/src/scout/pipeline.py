@@ -51,15 +51,18 @@ from scout.guard import (
     Guard,
     Outcome,
     Provenance,
+    Source,
     Tier,
     Verdict,
     accepts,
+    typed_yes,
 )
 from scout.ipc import messages as m
 from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
 from scout.log import get_logger
 from scout.modes import START_TOOL
 from scout.plugins import PluginHost
+from scout.plugins.wording import question
 from scout.privacy import mask
 from scout.router import Decision, RuleRouter
 from scout.sdk import Result
@@ -188,6 +191,8 @@ class Outcomes:
     reply: str = ""
     results: list[Result] = field(default_factory=list)
     refusals: list[str] = field(default_factory=list)
+    offered_memory: bool = False
+    """Whether this turn has asked its one question about a memory (F15 §12)."""
 
 
 @runtime_checkable
@@ -200,6 +205,26 @@ class Recollection(Protocol):
     """
 
     async def for_prompt(self, query: str) -> tuple[str, ...]: ...
+
+
+class MemoryOffer(Protocol):
+    """Asks the user whether to keep a line. False where it was not offered."""
+
+    async def __call__(self, content: str, source: str) -> bool: ...
+
+
+REMEMBER: Final = "memory.remember"
+"""The tool whose refusal becomes a question (ADR 0011, F15 §4.2)."""
+
+
+def _read_from(provenance: Provenance) -> str:
+    """Where a turn's content came from, as the user would name it.
+
+    Reading the clipboard is also a tool's answer, and saying both would only
+    make the useful one harder to find.
+    """
+    named = [source for source in provenance.untrusted_sources if source != str(Source.TOOL)]
+    return ", ".join(named) or "a tool's answer"
 
 
 class Pipeline:
@@ -226,6 +251,9 @@ class Pipeline:
             built per turn rather than held, because the tools it may call come
             from the mode, and a loop built once at start-up would keep the
             first turn's tool list forever.
+        offer_memory: How a line is put to the user when the turn that wanted
+            it saved had read something (ADR 0011). None offers nothing, and
+            the refusal is all there is.
         typist: Where dictated text goes, instead of the `dictation` plugin.
             None is the normal case and the guarded one.
         session_id: The session row these commands belong to.
@@ -243,6 +271,7 @@ class Pipeline:
         speaker: Speaker | None = None,
         provider: Provider | None = None,
         memory: Recollection | None = None,
+        offer_memory: MemoryOffer | None = None,
         typist: Typist | None = None,
         session_id: str | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -257,6 +286,7 @@ class Pipeline:
         self._speaker = speaker
         self._provider = provider
         self._memory = memory
+        self._offer_memory = offer_memory
         self._typist = typist
         self._session_id = session_id
         self._clock = clock
@@ -304,7 +334,7 @@ class Pipeline:
     def answer_confirmation(self, payload: m.ConfirmationAnsweredPayload) -> bool:
         """Deliver the shell's answer to whichever call is waiting for it.
 
-        Returns False when nothing was delivered, which happens two ways.
+        Returns False when nothing was delivered, which happens three ways.
 
         An id nothing is waiting on is a late answer to a confirmation that
         already timed out: not an error, and not allowed to run the action.
@@ -317,6 +347,9 @@ class Pipeline:
         else talking to the socket. The pending confirmation is **kept**: a
         rejected frame must not become a way to cancel a question the user is
         still being asked, which is what popping it first would have allowed.
+
+        A **typed yes** whose text is not the word the panel asks for is
+        refused the same way, and the question stays open too.
 
         A **no** is delivered whatever kind it names. A refusal is never the
         dangerous direction, and dropping it would leave the action waiting out
@@ -338,6 +371,17 @@ class Pipeline:
                 tier=waiting.verdict.tier.label,
                 kind=payload.kind,
                 accepts=" or ".join(allowed),
+            )
+            return False
+
+        if payload.granted and payload.kind == "typed" and not typed_yes(payload.typed_text):
+            # The text is not logged: it is something the user typed. Kept open
+            # for the same reason as above, and because a slip in a text box is
+            # not a decision.
+            log.warning(
+                "confirmation.wrong_text",
+                confirmation_id=str(payload.confirmation_id),
+                tool=f"{waiting.verdict.plugin}.{waiting.verdict.tool}",
             )
             return False
 
@@ -716,7 +760,11 @@ class Pipeline:
             )
         )
         brain = AgentLoop(
-            self._provider, self._host, tools, disclose=partial(self._disclose, command_id)
+            self._provider,
+            self._host,
+            tools,
+            disclose=partial(self._disclose, command_id),
+            refer=partial(self._refer, outcomes),
         )
         turn = Turn(request=text, conversation=conversation, provenance=Provenance())
 
@@ -784,6 +832,13 @@ class Pipeline:
         # dictated passage -- a password, a one-time code -- was shown in full
         # to whoever was in front of the screen.
         declared = self._declaration(verdict.plugin, verdict.tool)
+        shown = mask_arguments(arguments, declared)
+        loaded = self._host.plugins.get(verdict.plugin)
+        # The question names the action, from the manifest. The Guard's reason
+        # is the rule that made Scout ask, and on its own it reads the same for
+        # every action there is. A disclosure is the core's own question, with
+        # no manifest behind it, and its reason is already the whole of it.
+        asked = verdict.reason if loaded is None else question(loaded.manifest, verdict.tool, shown)
         await self._send(
             m.ConfirmationRequested(
                 payload=m.ConfirmationRequestedPayload(
@@ -791,11 +846,12 @@ class Pipeline:
                     command_id=command_id,
                     plugin_id=verdict.plugin,
                     tool=verdict.tool,
-                    summary=verdict.reason or f"{verdict.tool} in {verdict.plugin}",
+                    summary=asked,
                     risk_tier=int(verdict.tier),
                     accepts=_accepts_for(verdict.confirmation),
-                    args_preview=mask_arguments(arguments, declared),
+                    args_preview=shown,
                     untrusted=verdict.untrusted_turn,
+                    reason=None if loaded is None else verdict.reason,
                 )
             )
         )
@@ -842,6 +898,32 @@ class Pipeline:
                 )
             )
         )
+
+    async def _refer(
+        self,
+        outcomes: Outcomes,
+        verdict: Verdict,
+        arguments: dict[str, object],
+        provenance: Provenance,
+    ) -> str | None:
+        """Offer a memory the turn may not save itself (ADR 0011).
+
+        Only `remember`, and once a turn. The line is shown with where it came
+        from, and nothing is saved until the user says so: what decides is a
+        click on the exact words, not the turn that read them.
+        """
+        content = arguments.get("content")
+        if (
+            self._offer_memory is None
+            or outcomes.offered_memory
+            or f"{verdict.plugin}.{verdict.tool}" != REMEMBER
+            or not isinstance(content, str)
+        ):
+            return None
+        if not await self._offer_memory(content, _read_from(provenance)):
+            return None
+        outcomes.offered_memory = True
+        return "Not saved. The line is on the user's screen to decide; tell them so."
 
     async def _disclose(self, command_id: UUID, disclosure: Disclosure) -> Allowed | None:
         """Ask before content read off this machine is sent to the provider.
@@ -1159,6 +1241,6 @@ def _accepts_for(confirmation: Confirmation) -> list[ConfirmationKind]:
     allowed = accepts(confirmation)
     if allowed:
         return [cast("ConfirmationKind", kind) for kind in allowed]
-    # Only T2 and T3 reach a panel at all: T0 and T1 run, T4 is refused. A
+    # Every verdict that asks accepts something; T4 is refused before this. A
     # panel for anything else is a bug, and one button is the least it can do.
     return ["click"]

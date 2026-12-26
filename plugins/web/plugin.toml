@@ -9,6 +9,9 @@ permissions = ["browser.open"]
 name = "open_url"
 description = "Open a web address in the default browser"
 risk_tier = 0
+# Asked about once the turn has read something (ADR 0010).
+outside_effect = true
+ask = "Open {url}"
 undoable = false
 # The named sites are literal phrases with the address in the phrase, because
 # "open youtube" is not a spoken URL and the apps plugin's "open {name}" would
@@ -41,6 +44,8 @@ url = { type = "string", format = "url", maxLength = 2000, maxWords = 8 }
 name = "web_search"
 description = "Search the web for something and show the results"
 risk_tier = 0
+outside_effect = true
+ask = "Search the web for {query}"
 undoable = false
 # The weather wordings build the query out of the words rather than passing
 # them through: "pune ka weather batao" is a search for "pune weather", and the
@@ -67,6 +72,8 @@ query = { type = "string", maxLength = 500, maxWords = 12 }
 name = "youtube_search"
 description = "Search YouTube for something and show the results"
 risk_tier = 0
+outside_effect = true
+ask = "Search YouTube for {query}"
 undoable = false
 phrases = [
     "play {query} on youtube",

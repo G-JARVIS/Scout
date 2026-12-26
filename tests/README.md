@@ -25,6 +25,20 @@ uv run --project core pytest tests/eval tests/safety      # the gating suites
 `unit/` and `integration/` are the default `testpaths`; `eval/` and `safety/`
 are named explicitly so a quick run stays quick.
 
+## Tests stay off your computer
+
+Scout acts on the machine it runs on, so its tests must not. `machine.py`
+refuses the calls that would start a program, open a browser, type, use the
+clipboard, the screen, the speakers or the microphone, change the volume or the
+brightness, or lock or shut down the machine -- and fails the test that tried,
+even where Scout caught the error.
+
+- A test that builds the core's own session uses the `machine` fixture
+  (`integration/conftest.py`), which stands in for the computer and keeps what
+  was asked of it.
+- A test that really has to act says so with `@pytest.mark.real_machine`, which
+  lifts the guard for that test only. Nothing in the suite does today.
+
 ## Adding cases
 
 Everyone adds evaluation commands from their own daily use — that is what keeps

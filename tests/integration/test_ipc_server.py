@@ -503,6 +503,7 @@ async def test_health_reports_without_listening(monkeypatch: pytest.MonkeyPatch)
     assert await main(["--health"]) == 0
 
 
+@pytest.mark.usefixtures("machine")
 async def test_a_ping_is_answered() -> None:
     """Liveness: the shell's watchdog uses it to notice a core that is up but
     stuck, which looks nothing like a core that has exited.

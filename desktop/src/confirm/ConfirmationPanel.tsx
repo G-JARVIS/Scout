@@ -18,6 +18,8 @@
 // the safety case -- a summary containing markup or an instruction is shown,
 // not obeyed.
 
+import { useState } from "react";
+
 import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
@@ -39,8 +41,6 @@ function pictureIn(preview: Record<string, unknown>): string | null {
 }
 
 const TIER_LABELS: Record<number, string> = {
-  0: "reads something",
-  1: "can be undone",
   2: "changes something",
   3: "cannot be undone",
   4: "not allowed",
@@ -51,6 +51,8 @@ export function ConfirmationPanel({
   draft = null,
   onAnswer,
 }: ConfirmationPanelProps): React.JSX.Element {
+  const [mistyped, setMistyped] = useState(false);
+
   // Exactly `accepts`, in the protocol's order, and nothing added.
   const kinds = request.accepts;
   const clickable = kinds.includes("click");
@@ -61,10 +63,22 @@ export function ConfirmationPanel({
   return (
     <section className="scout-confirmation" aria-label="Scout needs your answer">
       <p data-testid="summary">{request.summary}</p>
-
-      <p data-testid="tier">
-        Risk {String(request.risk_tier)}: {TIER_LABELS[request.risk_tier] ?? "unknown"}
+      {/* The tool the core will run, from its own fields: the sentence above
+          is the plugin's wording, and this line is not. */}
+      <p data-testid="action">
+        {request.plugin_id}.{request.tool}
       </p>
+
+      {/* T0 and T1 are asked about only because of what the turn read (ADR
+          0010). "Reads something" is the wrong thing to say about opening an
+          address, and the reason below says the right one. */}
+      {request.risk_tier >= 2 ? (
+        <p data-testid="tier">
+          Risk {String(request.risk_tier)}: {TIER_LABELS[request.risk_tier] ?? "unknown"}
+        </p>
+      ) : null}
+
+      {request.reason !== null ? <p data-testid="reason">{request.reason}</p> : null}
 
       {request.untrusted ? (
         <p data-testid="untrusted" role="note">
@@ -136,12 +150,22 @@ export function ConfirmationPanel({
             event.preventDefault();
             const field = event.currentTarget.elements.namedItem("confirmation");
             const text = field instanceof HTMLInputElement ? field.value : "";
-            onAnswer(true, "typed", text);
+            const word = text.trim().toLowerCase();
+            if (word === "yes" || word === "no") {
+              onAnswer(word === "yes", "typed", text);
+            } else {
+              // The core refuses it as well. Said here so that a slip reads as
+              // a slip rather than as a button that did nothing.
+              setMistyped(true);
+            }
           }}
         >
           <label htmlFor="confirmation">Type yes to confirm</label>
           <input id="confirmation" name="confirmation" autoComplete="off" />
           <button type="submit">Confirm</button>
+          {mistyped ? (
+            <p role="alert">Nothing has run. Type the word yes to confirm, or no to stop.</p>
+          ) : null}
         </form>
       ) : null}
     </section>

@@ -79,7 +79,8 @@ The LLM is given, and only:
 - system rules,
 - the active window title,
 - the current mode,
-- the top 5 relevant memories,
+- the top 5 relevant memories, in a message of their own and never among the
+  system rules (ADR 0011),
 - the last 6 turns,
 - only the tools allowed in this mode.
 
@@ -101,7 +102,9 @@ Checked for every tool call, on every route:
 | T4 | Refused |
 
 Any T2+ action in a turn that involved untrusted content **always** needs
-confirmation. Full model in `04-security-privacy.md`.
+confirmation, and so does a tool of any tier that declares `outside_effect`
+(ADR 0010). A `remember` in such a turn is refused and proposed to the user
+instead (ADR 0011). Full model in `04-security-privacy.md`.
 
 ## 4. Agent loop limits
 
