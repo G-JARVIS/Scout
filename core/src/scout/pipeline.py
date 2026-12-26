@@ -37,7 +37,7 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any, Final, Protocol, cast, runtime_checkable
+from typing import Any, Final, Literal, Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
@@ -69,6 +69,7 @@ from scout.router import Decision, RuleRouter
 from scout.sdk import Result
 from scout.sdk.result import SHOT
 from scout.store import Connection
+from scout.store.action_log import CannotUndoError, to_undo
 from scout.store.records import (
     finish_command,
     mask_arguments,
@@ -227,6 +228,10 @@ def _read_from(provenance: Provenance) -> str:
     return ", ".join(named) or "a tool's answer"
 
 
+Confirmed = Literal["none", "voice", "click", "typed", "denied"]
+"""What the user did about a call, as `actions.confirmation` stores it."""
+
+
 class Pipeline:
     """Runs one request at a time, from trigger to recorded outcome.
 
@@ -300,6 +305,11 @@ class Pipeline:
         """The clock of the turn being handled, while one is (T2.36)."""
         self._session_uuid: UUID | None = None
         self._shots: set[Path] = set()
+        self._undoes: str | None = None
+        """The action this turn is taking back, while it is one that does."""
+        self._announced: dict[UUID, float] = {}
+        """The calls the shell has been told are running, and since when."""
+        self._calls = 0
 
     # The three things the shell can start
 
@@ -440,17 +450,59 @@ class Pipeline:
                 the tier from the manifest itself; this is not a way to lower
                 it.
         """
-        decision = Decision(
-            route="panel",
-            intent=f"{plugin}.{tool}",
-            tool=tool,
-            plugin=plugin,
-            arguments=dict(arguments),
-            confidence=1.0,
-            risk_tier=risk_tier,
-            reason="the user clicked it",
-        )
+        decision = _clicked(plugin, tool, arguments, risk_tier)
         return await self._turn(self._from_decision(decision, said))
+
+    async def undo(self, action_id: UUID) -> Outcomes:
+        """Take an action back, because the user clicked Undo (F17 §4.6).
+
+        What a tool keeps to undo with is a set of arguments for itself, so
+        this is that tool's own call, made as a turn: the Guard decides, at the
+        tool's own tier, and the call gets a row that names the one it took
+        back. The first row is not touched (ADR 0013).
+
+        Raises:
+            CannotUndoError: It cannot be, and nothing was done.
+        """
+        return await self._turn(partial(self._take_back, action_id))
+
+    async def _take_back(self, action_id: UUID) -> Outcomes:
+        # Looked up inside the turn, once whatever ran before it has ended: two
+        # clicks are two turns, and the second has to see what the first did.
+        if self._connection is None:
+            raise CannotUndoError("Nothing is being recorded, so nothing can be undone.")
+        action = to_undo(self._connection, action_id)
+        loaded = self._host.plugins.get(action.plugin_id)
+        declared = None if loaded is None else loaded.manifest.tool(action.tool)
+        if loaded is None or declared is None:
+            raise CannotUndoError(
+                f"The {action.plugin_id} plugin is not running, so nothing changed."
+            )
+
+        decision = _clicked(
+            action.plugin_id, action.tool, action.undo_json or {}, int(declared.tier)
+        )
+        self._undoes = action.id
+        try:
+            outcomes = await self._from_decision(
+                decision, f"panel: undo {action.plugin_id}.{action.tool}"
+            )()
+        finally:
+            self._undoes = None
+        if outcomes.status == "ok":
+            await self._send(
+                m.ActionFinished(
+                    payload=m.ActionFinishedPayload(
+                        action_id=action_id,
+                        status="undone",
+                        confirmation=action.confirmation,
+                        undoable=False,
+                        error=None,
+                        duration_ms=outcomes.total_ms,
+                    )
+                )
+            )
+        return outcomes
 
     def stop_capture(self) -> None:
         """End the recording and keep what was said (the hotkey was released).
@@ -615,6 +667,8 @@ class Pipeline:
         # Every tool call this turn makes is recorded through the host, which
         # is the one place both routes pass through.
         self._host.observer = partial(self._record_call, command_id)
+        self._host.starting = partial(self._announce_call, command_id)
+        self._calls = 0
         # And the turn's clock, for the same reason the observer is here: the
         # confirmation wait happens several frames down and is the one part of
         # a turn that is not Scout being slow, so it is measured where it
@@ -635,6 +689,8 @@ class Pipeline:
             raise
         finally:
             self._host.observer = None
+            self._host.starting = None
+            self._announced.clear()
             self._timeline = None
             self._discard_shots()
             # The whole turn, wall clock, on every route. The sum of the
@@ -697,7 +753,7 @@ class Pipeline:
             if answer is None or not answer.granted:
                 outcomes.status = "refused"
                 outcomes.reply = "Not done."
-                self._record_call(command_id, verdict, arguments, None, "denied")
+                await self._record_call(command_id, verdict, arguments, None, "denied")
                 return None
             result = await self._host.call_confirmed(verdict, arguments, kind=str(answer.kind))
 
@@ -718,7 +774,7 @@ class Pipeline:
                 outcomes.reply = "Not done."
                 # The user said no, or nobody answered. The host never saw this
                 # call run, so this is the one row the pipeline writes itself.
-                self._record_call(command_id, verdict, decision.arguments, None, "denied")
+                await self._record_call(command_id, verdict, decision.arguments, None, "denied")
                 return
             result = await self._host.call_confirmed(
                 verdict, decision.arguments, kind=str(answer.kind)
@@ -786,7 +842,7 @@ class Pipeline:
                 # the rule and dictation routes do above (T2.39). A question
                 # nobody answered is recorded too: F7 says silence is not
                 # consent, and a refusal that left no trace cannot be audited.
-                self._record_call(command_id, pending, arguments, None, "denied")
+                await self._record_call(command_id, pending, arguments, None, "denied")
             turn = await brain.confirm(
                 turn, accepted=granted, kind="click" if answer is None else str(answer.kind)
             )
@@ -982,7 +1038,7 @@ class Pipeline:
 
         answer = await self._ask(verdict, shown, command_id)
         granted = answer is not None and answer.granted
-        self._record_call(
+        await self._record_call(
             command_id,
             verdict,
             recorded,
@@ -1109,24 +1165,56 @@ class Pipeline:
                 content=outcomes.reply,
             )
 
-    def _record_call(
+    async def _announce_call(
+        self, command_id: UUID, verdict: Verdict, arguments: Mapping[str, Any], action_id: UUID
+    ) -> None:
+        """Tell the shell a tool is about to run (F17 §4.4).
+
+        Only when there is a log: the live row and the stored one are the same
+        row, and a panel showing one that will never be stored shows a lie.
+        """
+        if self._connection is None:
+            return
+        self._calls += 1
+        self._announced[action_id] = self._clock()
+        await self._send(
+            m.ActionStarted(
+                payload=m.ActionStartedPayload(
+                    action_id=action_id,
+                    command_id=command_id,
+                    seq=self._calls,
+                    plugin_id=verdict.plugin,
+                    tool=verdict.tool,
+                    args=mask_arguments(arguments, self._declaration(verdict.plugin, verdict.tool)),
+                    risk_tier=int(verdict.tier),
+                )
+            )
+        )
+
+    async def _record_call(  # noqa: PLR0917 - the host's `Observer`, plus the command
         self,
         command_id: UUID,
         verdict: Verdict,
         arguments: Mapping[str, Any],
         result: Result | None,
         confirmation: str,
+        action_id: UUID | None = None,
     ) -> None:
-        """Append one action to the audit chain (T1.29).
+        """Append one action to the audit chain (T1.29), and tell the shell.
 
         Bound to a command id and handed to the plugin host for the length of
         the turn, so a call the *model* asked for is recorded exactly like one
-        the router matched.
+        the router matched. The row is written before anything is sent: a
+        shell that has gone away must not cost the log an entry.
         """
         self._keep_shot(result)
         if self._connection is None:
             return
-        status = "refused" if result is None else ("ok" if result.succeeded else "failed")
+        action_id = action_id or uuid4()
+        status: Literal["ok", "failed", "refused"] = (
+            "refused" if result is None else ("ok" if result.succeeded else "failed")
+        )
+        error = None if result is None or result.succeeded else result.code
         declaration = self._declaration(verdict.plugin, verdict.tool)
         record_action(
             self._connection,
@@ -1142,8 +1230,27 @@ class Pipeline:
             # writing that would record the rule rather than the event.
             confirmation=confirmation,
             status=status,
-            error=None if result is None or result.succeeded else result.code,
+            error=error,
             undo=None if result is None else result.undo,
+            undoes=self._undoes,
+            action_id=str(action_id),
+        )
+
+        if action_id not in self._announced:
+            # It never ran: refused, or the user said no.
+            await self._announce_call(command_id, verdict, arguments, action_id)
+        since = self._announced.pop(action_id)
+        await self._send(
+            m.ActionFinished(
+                payload=m.ActionFinishedPayload(
+                    action_id=action_id,
+                    status=status,
+                    confirmation=cast("Confirmed", confirmation),
+                    undoable=result is not None and result.undoable and self._undoes is None,
+                    error=error,
+                    duration_ms=int((self._clock() - since) * 1000),
+                )
+            )
         )
 
     def _declaration(self, plugin: str, tool: str) -> Mapping[str, Any]:
@@ -1158,6 +1265,20 @@ class Pipeline:
         if self._session_uuid is None:
             self._session_uuid = uuid4()
         return self._session_uuid
+
+
+def _clicked(plugin: str, tool: str, arguments: Mapping[str, Any], risk_tier: int) -> Decision:
+    """The route of a click, which names its tool and needs no matching."""
+    return Decision(
+        route="panel",
+        intent=f"{plugin}.{tool}",
+        tool=tool,
+        plugin=plugin,
+        arguments=dict(arguments),
+        confidence=1.0,
+        risk_tier=risk_tier,
+        reason="the user clicked it",
+    )
 
 
 async def _picture(path: Path | None) -> Image | None:

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import {
   onCommandBox,
+  onLogRequested,
   onMemoryRequested,
   onPluginsRequested,
   startShell,
@@ -28,6 +29,7 @@ createRoot(container).render(
       onCommandBox={onCommandBox}
       onPluginsRequested={onPluginsRequested}
       onMemoryRequested={onMemoryRequested}
+      onLogRequested={onLogRequested}
       storeProviderKey={storeProviderKey}
       notify={(title, body) => {
         void notifyReminder(title, body);

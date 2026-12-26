@@ -11,6 +11,8 @@
  */
 import { useCallback, useEffect, useReducer, type JSX } from "react";
 
+import { ActionLogPanel } from "./actions/ActionLogPanel";
+import { wireFilter } from "./actions/log";
 import { BriefingBanner } from "./briefing/BriefingBanner";
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
@@ -50,6 +52,8 @@ export interface AppProps {
   onPluginsRequested?: (open: () => void) => () => void;
   /** Subscribes to the tray's "What Scout remembers" item (T2.20). */
   onMemoryRequested?: (open: () => void) => () => void;
+  /** Subscribes to the tray's "What Scout did" item (T3.2). */
+  onLogRequested?: (open: () => void) => () => void;
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -71,11 +75,15 @@ export interface AppProps {
   storeProviderKey?: (provider: string, key: string) => Promise<void>;
 }
 
+/** F17 §4.1: how many rows of the action log are asked for at a time. */
+const PAGE = 50;
+
 export default function App({
   link,
   onCommandBox,
   onPluginsRequested,
   onMemoryRequested,
+  onLogRequested,
   notify,
   storeProviderKey,
 }: AppProps): JSX.Element {
@@ -119,6 +127,23 @@ export default function App({
       dispatch({ kind: "memory.open" });
     });
   }, [onMemoryRequested]);
+
+  useEffect(() => {
+    if (onLogRequested === undefined) return;
+    return onLogRequested(() => {
+      dispatch({ kind: "log.open" });
+    });
+  }, [onLogRequested]);
+
+  // The first page is asked for whenever the panel would otherwise show
+  // something else: it opened, the filter changed, or the core came back.
+  const connected = state.view !== "disconnected";
+  const { logOpen, logFilter } = state;
+  useEffect(() => {
+    if (link === undefined || !logOpen || !connected) return;
+    link.send("query", { resource: "actions", filter: wireFilter(logFilter), limit: PAGE, cursor: null });
+    dispatch({ kind: "log.asked", page: "first" });
+  }, [link, logOpen, connected, logFilter]);
 
   useEffect(() => {
     if (link === undefined || notify === undefined) return;
@@ -301,6 +326,40 @@ export default function App({
           }}
           onClose={() => {
             dispatch({ kind: "memory.close" });
+          }}
+        />
+      )}
+      {!state.logOpen ? null : (
+        <ActionLogPanel
+          rows={state.logRows}
+          filter={state.logFilter}
+          plugins={state.plugins}
+          loading={state.logAsked.length > 0}
+          more={state.logCursor !== null}
+          note={state.logNote}
+          check={state.logCheck}
+          onFilter={(filter) => {
+            dispatch({ kind: "log.filter", filter });
+          }}
+          onMore={() => {
+            link?.send("query", {
+              resource: "actions",
+              filter: wireFilter(state.logFilter),
+              limit: PAGE,
+              cursor: state.logCursor,
+            });
+            dispatch({ kind: "log.asked", page: "more" });
+          }}
+          onUndo={(actionId) => {
+            link?.send("action.undo", { action_id: actionId });
+            dispatch({ kind: "log.undoing" });
+          }}
+          onVerify={() => {
+            link?.send("actions.verify", {});
+            dispatch({ kind: "log.checking" });
+          }}
+          onClose={() => {
+            dispatch({ kind: "log.close" });
           }}
         />
       )}

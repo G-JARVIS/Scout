@@ -233,6 +233,7 @@ class Action(Record):
     status: Literal["ok", "failed", "refused", "undone"]
     error: str | None = None
     undo_json: dict[str, Any] | None = None
+    undoes: Uuid | None = None
     prev_hash: str | None = None
     row_hash: str
     created_at: Utc

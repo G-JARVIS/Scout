@@ -32,7 +32,10 @@ from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
+
+from pydantic import ValidationError
 
 from scout import __version__, models, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
@@ -65,6 +68,7 @@ from scout.guard import Guard
 from scout.ipc import Frame, IpcServer, TokenMissingError
 from scout.ipc import messages as m
 from scout.ipc.messages import (
+    ActionUndo,
     BriefingDismissed,
     Cancel,
     CaptureStart,
@@ -127,6 +131,13 @@ from scout.store import (
     erase_talk_since,
     export_all,
     open_store,
+)
+from scout.store.action_log import (
+    CannotUndoError,
+    LogFilter,
+    LogQueryError,
+    check_log,
+    read_page,
 )
 from scout.store.connection import StoreError
 from scout.store.models import Task
@@ -496,6 +507,8 @@ class _Session:
             self._start(self._update_memory(frame.payload))
         elif isinstance(frame, MemoriesForgetRecent):
             self._start(self._forget_recent(frame.payload))
+        elif isinstance(frame, ActionUndo):
+            self._start(self._undo(frame))
         else:
             return False
         return True
@@ -565,6 +578,28 @@ class _Session:
             risk_tier=1,
         )
         await self._announce_memories()
+
+    async def _undo(self, frame: ActionUndo) -> None:
+        """Take an action back, from the action log (F17 §4.6)."""
+        if self.pipeline is None:
+            return
+        try:
+            await self.pipeline.undo(frame.payload.action_id)
+        except CannotUndoError as error:
+            await self._refuse(frame, "not_undoable", str(error))
+
+    async def _refuse(
+        self, frame: Frame, code: Literal["not_undoable", "bad_query"], message: str
+    ) -> None:
+        """Say why something a panel asked for was not done, naming the frame."""
+        await self._send(
+            m.Error(
+                corr_id=frame.id,
+                payload=m.ErrorPayload(
+                    code=code, message=message, command_id=None, retryable=False
+                ),
+            )
+        )
 
     async def _announce_memories(self) -> None:
         """Send the whole set, so the panel never has to ask (F15 §7)."""
@@ -858,11 +893,11 @@ class _Session:
         return await self._data_frame(frame)
 
     async def _data_frame(self, frame: Frame) -> bool:
-        """Taking the data out, and taking it away. True if this was one.
+        """Reading the log, taking the data out, and taking it away.
 
-        Only a frame from the shell gets here: there is no tool for either, so
-        nothing the model or a page says can reach them. The word the user
-        typed was checked where the frame was parsed.
+        True if this was one. Only a frame from the shell gets here: there is
+        no tool for any of them, so nothing the model or a page says can reach
+        them. The word the user typed was checked where the frame was parsed.
         """
         if self._connection is None:
             return False
@@ -870,9 +905,58 @@ class _Session:
             await self._export(self._connection)
         elif isinstance(frame, m.DataErase):
             await self._erase(self._connection, frame.payload)
+        elif isinstance(frame, m.Query) and frame.payload.resource == "actions":
+            await self._read_log(self._connection, frame)
+        elif isinstance(frame, m.ActionsVerify):
+            await self._check_log(self._connection, frame)
         else:
             return False
         return True
+
+    async def _read_log(self, connection: Connection, frame: m.Query) -> None:
+        """One page of the action log (F17 §4.1)."""
+        asked = frame.payload
+        zone = (self._settings or Settings()).timezone
+        try:
+            page = read_page(
+                connection,
+                LogFilter.model_validate(asked.filter),
+                zone=zone,
+                limit=asked.limit,
+                cursor=asked.cursor,
+            )
+        except (ValidationError, LogQueryError):
+            # What was asked for is not repeated: it came over the socket.
+            log.warning("actions.bad_query")
+            await self._refuse(frame, "bad_query", "The action log cannot be filtered like that.")
+            return
+        await self._send(
+            m.QueryResult(
+                corr_id=frame.id,
+                payload=m.QueryResultPayload(
+                    resource="actions",
+                    rows=[row.model_dump(mode="json") for row in page.rows],
+                    next_cursor=page.next_cursor,
+                ),
+            )
+        )
+
+    async def _check_log(self, connection: Connection, frame: m.ActionsVerify) -> None:
+        """Whether the audit chain adds up, because the user asked (F17 §4.9)."""
+        check = check_log(connection)
+        await self._send(
+            m.ActionsVerified(
+                corr_id=frame.id,
+                payload=m.ActionsVerifiedPayload(
+                    checked=check.checked,
+                    ok=check.ok,
+                    problems=tuple(
+                        m.LogProblem(action_id=each.action_id, problem=each.problem)
+                        for each in check.problems
+                    ),
+                ),
+            )
+        )
 
     async def _export(self, connection: Connection) -> None:
         """Write the zip on this thread, which is the one the store belongs to."""

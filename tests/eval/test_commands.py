@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 import yaml
@@ -123,7 +124,9 @@ async def _run(
     provider = RecordedProvider(recording)
     ran: list[tuple[str, str]] = []
 
-    def observed(verdict: Any, arguments: Any, result: Any, confirmation: str) -> None:
+    async def observed(
+        verdict: Any, arguments: Any, result: Any, confirmation: str, action_id: UUID
+    ) -> None:
         if result is not None:
             ran.append((verdict.tool, confirmation))
 

@@ -248,7 +248,7 @@ def test_an_altered_argument_breaks_the_chain(store: Connection) -> None:
 
     broken = verify_chain(store)
     assert len(broken) == 1
-    assert broken[0].problem == "row_hash does not match the row"
+    assert broken[0].problem == "this row was changed after it was written"
 
 
 def test_a_deleted_row_breaks_the_chain(store: Connection) -> None:

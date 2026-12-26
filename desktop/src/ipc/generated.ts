@@ -47,7 +47,7 @@ export type MemoryKind = "fact" | "preference" | "note" | "episode";
 
 export type SetupStep = "name" | "provider" | "models" | "privacy" | "demo";
 
-export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "internal";
+export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "not_undoable" | "bad_query" | "internal";
 
 export interface HelloPayload {
   /** Hex token from SCOUT_IPC_TOKEN */
@@ -178,6 +178,8 @@ export interface ActionStartedPayload {
   seq: number;
   plugin_id: string;
   tool: string;
+  /** As the row stores them; sensitive values are *** */
+  args: Record<string, unknown>;
   risk_tier: number;
 }
 
@@ -186,13 +188,25 @@ export interface ActionFinishedPayload {
   status: "ok" | "failed" | "refused" | "undone";
   confirmation: "none" | "voice" | "click" | "typed" | "denied";
   undoable: boolean;
-  /** Message only, never a stack trace */
+  /** The code the row keeps, never a stack trace */
   error: string | null;
   duration_ms: number;
 }
 
 export interface ActionUndoPayload {
   action_id: string;
+}
+
+export interface ActionsVerifiedPayload {
+  checked: number;
+  ok: boolean;
+  problems: LogProblem[];
+}
+
+export interface LogProblem {
+  /** Null when the problem is with the whole log */
+  action_id: string | null;
+  problem: string;
 }
 
 export interface PluginPermissionRequestedPayload {
@@ -576,6 +590,16 @@ export interface ActionUndoMessage extends EnvelopeBase {
   payload: ActionUndoPayload;
 }
 
+export interface ActionsVerifyMessage extends EnvelopeBase {
+  type: "actions.verify";
+  payload: EmptyPayload;
+}
+
+export interface ActionsVerifiedMessage extends EnvelopeBase {
+  type: "actions.verified";
+  payload: ActionsVerifiedPayload;
+}
+
 export interface PluginPermissionRequestedMessage extends EnvelopeBase {
   type: "plugin.permission.requested";
   payload: PluginPermissionRequestedPayload;
@@ -787,6 +811,7 @@ export type ToCoreMessage =
   | ClarificationAnsweredMessage
   | ConfirmationAnsweredMessage
   | ActionUndoMessage
+  | ActionsVerifyMessage
   | PluginPermissionAnsweredMessage
   | PluginsRescanMessage
   | PluginsSetEnabledMessage
@@ -822,6 +847,7 @@ export type ToShellMessage =
   | ConfirmationRequestedMessage
   | ActionStartedMessage
   | ActionFinishedMessage
+  | ActionsVerifiedMessage
   | PluginPermissionRequestedMessage
   | PluginStateChangedMessage
   | PluginsListedMessage

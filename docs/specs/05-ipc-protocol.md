@@ -297,13 +297,18 @@ One question only; the session stays open.
 
 ### `action.started` ←
 
+Sent before a tool runs. A call that never ran, because it was refused or denied,
+is announced and finished at once, so that every row of the log arrives the same
+way.
+
 | Field | Type | Notes |
 | --- | --- | --- |
 | `action_id` | UUID | The `actions` row. |
 | `command_id` | UUID | |
-| `seq` | integer | Step number in the command. |
+| `seq` | integer | The order the call began in, from 1. |
 | `plugin_id` | string | |
 | `tool` | string | |
+| `args` | object | As the row stores them: sensitive values are `***`. |
 | `risk_tier` | integer | 0–4. |
 
 ### `action.finished` ←
@@ -313,8 +318,8 @@ One question only; the session stays open.
 | `action_id` | UUID | |
 | `status` | enum | `ok`, `failed`, `refused`, `undone`. |
 | `confirmation` | enum | `none`, `voice`, `click`, `typed`, `denied`. |
-| `undoable` | boolean | True when `undo_json` was returned. |
-| `error` | string or null | Message only, never a stack trace. |
+| `undoable` | boolean | True when the action can be taken back. |
+| `error` | string or null | The code the row keeps, such as `not_found`. Never a stack trace. |
 | `duration_ms` | integer | |
 
 ```json
@@ -328,7 +333,25 @@ One question only; the session stays open.
 | --- | --- | --- |
 | `action_id` | UUID | Must be `undoable` and `ok`. |
 
-The core answers with `action.finished` carrying `status: "undone"`.
+The core makes the undoing call as a turn of its own, through the Guard at that
+tool's tier, so it has an `action.started` and `action.finished` like any other.
+When it has worked, a second `action.finished` names the **first** action with
+`status: "undone"`. The stored row is not changed (ADR 0013). An action that cannot
+be undone is answered with an `error` whose code is `not_undoable`.
+
+### `actions.verify` →
+
+Empty payload. Check the audit chain (ADR 0009, ADR 0012).
+
+### `actions.verified` ←
+
+`corr_id` is the `actions.verify` message's `id`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `checked` | integer | How many rows were read. |
+| `ok` | boolean | True when `problems` is empty. |
+| `problems` | array of object | `action_id` (UUID or null) and `problem` (one sentence), in the order of the log. Null when the problem is with the log as a whole. At most 50. |
 
 ## 8. Plugins, modes, settings
 
@@ -515,6 +538,30 @@ installed).
 | `resource` | enum | Echoed. |
 | `rows` | array of object | Shape per resource; sensitive fields masked. |
 | `next_cursor` | string or null | |
+
+**`actions`** is the resource the core answers today (T3.2). Rows are newest
+first.
+
+| Filter | Notes |
+| --- | --- |
+| `status` | `ok`, `failed`, `refused` or `undone`, as the row is shown |
+| `plugin_id` | One plugin |
+| `day` | `YYYY-MM-DD`, a day in the user's time zone |
+
+| Row field | Type | Notes |
+| --- | --- | --- |
+| `action_id`, `command_id` | UUID | |
+| `created_at` | timestamp | UTC |
+| `plugin_id`, `tool` | string | |
+| `args` | object | Masked |
+| `risk_tier` | integer | |
+| `confirmation` | enum | As `action.finished` |
+| `status` | enum | As shown: `undone` when a later row took it back |
+| `error` | string or null | |
+| `undoable` | boolean | It can be taken back now. The undo data itself is never sent |
+| `undoes` | UUID or null | The action this row took back |
+
+A filter or a cursor the core does not know is answered with an `error`.
 
 ### `mutate` →
 
@@ -704,7 +751,7 @@ database, and never logged at any level: it is read once and dropped.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `internal`. |
+| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `not_undoable`, `bad_query`, `internal`. |
 | `message` | string | One user-facing sentence. No stack traces, no paths outside the Scout folders, no secrets. |
 | `command_id` | UUID or null | |
 | `retryable` | boolean | |
@@ -729,7 +776,8 @@ database, and never logged at any level: it is read once and dropped.
 | `command.submit`, `clarification.answered` | → |
 | `command.routed`, `command.finished`, `reply.text`, `clarification.requested`, `tts.state` | ← |
 | `confirmation.requested`, `action.started`, `action.finished` | ← |
-| `confirmation.answered`, `action.undo` | → |
+| `confirmation.answered`, `action.undo`, `actions.verify` | → |
+| `actions.verified` | ← |
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
 | `mode.changed`, `settings.changed` | ← |

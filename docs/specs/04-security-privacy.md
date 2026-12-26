@@ -31,8 +31,9 @@ Every tool call, from the rule route and the brain route alike, is checked for:
 3. **Untrusted content** — was any content in this turn marked untrusted?
 
 Outcomes are recorded in `actions.confirmation` as one of `none`, `voice`,
-`click`, `typed`, `denied`, and in `actions.status` as `ok`, `failed`, `refused`
-or `undone`.
+`click`, `typed`, `denied`, and in `actions.status` as `ok`, `failed` or `refused`.
+An action that was taken back is shown as `undone`, from the row that did it (ADR
+0013).
 
 ### The untrusted-content rule
 

@@ -80,14 +80,15 @@ def _ledger() -> Iterator[Ledger]:
     """Record every call the suite runs, without changing what the host does."""
     original = PluginHost._observed
 
-    def observed(
-        self: PluginHost, verdict: Any, arguments: Any, result: Any, confirmation: str
+    async def observed(
+        self: PluginHost, verdict: Any, arguments: Any, result: Any, *rest: Any
     ) -> None:
+        confirmation = rest[0]
         if result is not None:
             # A call with no result did not run: a refusal, or a verdict still
             # waiting to be confirmed. Those are not actions.
             LEDGER.record(verdict, confirmation)
-        original(self, verdict, arguments, result, confirmation)
+        await original(self, verdict, arguments, result, *rest)
 
     # Patched on the class rather than on each test's host: the condition is
     # about every call the suite runs, and a fixture each test has to remember

@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -172,7 +172,9 @@ async def test_the_refused_answer_is_recorded_as_a_denial(host: PluginHost) -> N
     """
     seen: list[tuple[str, str]] = []
 
-    def observed(verdict: Any, arguments: Any, result: Any, confirmation: str) -> None:
+    async def observed(
+        verdict: Any, arguments: Any, result: Any, confirmation: str, action_id: UUID
+    ) -> None:
         seen.append((verdict.tool, confirmation))
 
     host.observer = observed

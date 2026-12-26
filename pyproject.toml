@@ -59,6 +59,7 @@ check-typed-exception = true
 # value is bound. A rule that cannot tell those apart from a value would be
 # satisfied by hiding them, not by making them safer.
 "core/src/scout/store/repositories.py" = ["S608"]
+"core/src/scout/store/action_log.py" = ["S608"]
 # mss opens a connection to the display when it is imported and constructed. A
 # core that could not start on a machine with no display -- a CI runner, a
 # session over SSH -- would be a worse failure than a screenshot that says it

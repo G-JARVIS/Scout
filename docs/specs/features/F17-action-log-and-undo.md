@@ -1,7 +1,8 @@
 # F17 — Action log and undo
 
 > Status: Draft · Release: v0.3 · Priority: P0 · Owner role: IP
-> Tasks: T3.1 (hash chain, done), T3.2 (the panel), T3.3 (undo)
+> Tasks: T3.1 (hash chain), T3.2 (the panel), T3.3 (undo) — all done; decisions in
+> ADR 0009, ADR 0012 and ADR 0013
 
 ## 1. Problem
 
@@ -35,7 +36,7 @@ Undo for tools that keep no undo data today.
 
 ## 4. Behaviour
 
-1. The panel opens from the tray, like the plugins and memory panels. It asks for
+1. The panel opens from "What Scout did" in the tray. It asks for
    the newest 50 rows with `query` (`resource: "actions"`) and for the next page
    with the cursor it was given.
 2. Each row shows the time in the user's zone, the plugin and tool, the masked
@@ -46,18 +47,21 @@ Undo for tools that keep no undo data today.
 3. Filters are the outcome, the plugin and the day. The core applies them; the
    shell never holds the whole log in order to search it.
 4. While a command runs, `action.started` adds a row and `action.finished`
-   settles it, so the list is live. **The core sends neither today**, though both
-   are in the protocol, and the row's id is made when the row is written, after
-   the tool has run. T3.2 has to make the id first.
-5. **Undo is offered on a row that is `ok`, holds undo data and has not been
-   undone.** What a tool stores as undo data is a set of arguments for the *same*
-   tool: `set_volume` keeps `{"percent": 40}`, and undoing it is calling
-   `set_volume` with 40. Undo is therefore an ordinary tool call.
+   settles it, so the list is live. The live row and the stored one have the same
+   id. A call that was refused or denied never ran, and is announced and settled
+   at once. A call that was stopped settles as `failed` (ADR 0013). A list with a
+   filter on does not add live rows: whether they match is for the core to say.
+5. **Undo is offered on a row that is `ok`, holds undo data, is not itself an undo
+   and has not been undone.** What a tool stores as undo data is a set of
+   arguments for the *same* tool: `set_volume` keeps `{"percent": 40}`, and
+   undoing it is calling `set_volume` with 40. Undo is therefore an ordinary tool
+   call.
 6. A click on Undo sends `action.undo`. The core reads the row, checks that it
    may be undone, and makes the call through the plugin host and the Guard as a
    turn of its own on the `panel` route (T2.43).
 7. The undoing call appends a row. The row it undoes is never changed
-   (`06-data-model.md` §6). How the two are linked is open (§12).
+   (`06-data-model.md` §6). The new row names the old one in `undoes`, which is
+   part of its digest (ADR 0013), and the old one is then shown as `undone`.
 8. An undo that no longer fits says so and changes nothing: the plugin is gone or
    turned off, or the tool reports that the thing it would put back has moved.
 9. **A Verify button checks the chain** (`verify_chain`) and shows the answer: how
@@ -70,16 +74,13 @@ Undo for tools that keep no undo data today.
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| → | `query` | `resource: "actions"`; filter by `status`, `plugin_id`, `day`. The frame is in the protocol; the core does not answer it yet |
-| ← | `query.result` | One object per row: `action_id`, `command_id`, `created_at`, `plugin_id`, `tool`, `args`, `risk_tier`, `confirmation`, `status`, `error`, `undoable`, `undone` |
+| → | `query` | `resource: "actions"`; filter by `status`, `plugin_id`, `day`. `05-ipc-protocol.md` §9 |
+| ← | `query.result` | One object per row: `action_id`, `command_id`, `created_at`, `plugin_id`, `tool`, `args`, `risk_tier`, `confirmation`, `status`, `error`, `undoable`, `undoes` |
 | ← | `action.started` / `action.finished` | The live rows |
 | → | `action.undo` | `action_id` |
-| ← | `error` | An undo that cannot be done, in one sentence |
-
-The chain check has no messages yet. Two are proposed, and go into
-`05-ipc-protocol.md` with T3.2: `actions.verify` (→, empty) and
-`actions.verified` (←, `checked`, `ok`, and `problems`, each an `action_id` or
-null with one sentence).
+| → | `actions.verify` | The Verify button |
+| ← | `actions.verified` | `checked`, `ok`, and `problems`, each an `action_id` or null with one sentence |
+| ← | `error` | `not_undoable` or `bad_query`, in one sentence |
 
 This feature adds no tools.
 
@@ -147,7 +148,7 @@ tool it calls.
 | Stage | Target | Source |
 | --- | --- | --- |
 | Panel open to the first page shown | under 300 ms | This spec |
-| Checking the chain, 10,000 rows | under 1 s, without holding up a command | This spec |
+| Checking the chain, 10,000 rows | under 1 s; measured at 0.2 s (T3.2), during which nothing else runs | This spec |
 | An undo, once allowed | under 300 ms | `03-command-pipeline.md` §7 (tool execution) |
 
 ## 11. Evaluation commands
@@ -170,15 +171,8 @@ These stay here and out of the golden set for now: it is fixed at 100 commands
 
 ## 12. Open questions
 
-- **How is an undo recorded?** The specs disagree. `05-ipc-protocol.md` §7
-  answers `action.undo` with `status: "undone"`; ADR 0009 speaks of a row's
-  status moving to `undone`; `06-data-model.md` §6 says rows are never updated
-  and the undoing call is appended. This spec follows §6. What is missing is the
-  link between the two rows. **The user has settled the principle: an undo is a
-  new logged action, never an edit to history.** Proposed for the link, in an ADR
-  with T3.2: a new column on the appended row naming the row it undoes, hashed
-  only when it is set, so that every row already written still verifies.
-  `status: "undone"` then stays a word in the frame and is never stored.
+- ~~How is an undo recorded? The specs disagreed.~~ **Answered in T3.3 by ADR
+  0013:** as a new row that names the one it took back, never as an edit.
 - **How long can an action be undone?** Not stated. Assumed: as long as its row
   exists. Putting back last week's volume is harmless; putting a file back a
   month later may surprise.

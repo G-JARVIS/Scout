@@ -70,6 +70,22 @@ export function onMemoryRequested(open: () => void): () => void {
 }
 
 /**
+ * Subscribes to the tray's "What Scout did" item (T3.2).
+ *
+ * F17 §6: no tool reads the log or undoes an action, so the way in is a click.
+ */
+export function onLogRequested(open: () => void): () => void {
+  const pending = listen("scout://show-log", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
+/**
  * Store a provider key, for the fourth step of setup (T2.41).
  *
  * The only secret the shell ever handles, and it does not handle it for long:

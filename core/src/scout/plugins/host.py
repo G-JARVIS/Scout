@@ -19,15 +19,17 @@ a flag is something a loop can set.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib.abc
 import importlib.util
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import CodeType, ModuleType
 from typing import Any
+from uuid import UUID, uuid4
 
 from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict, accepts
 from scout.log import get_logger
@@ -42,11 +44,15 @@ from scout.sdk import (
     context_for,
 )
 
-__all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError"]
+__all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError", "Starting"]
 
-Observer = Callable[[Verdict, Mapping[str, Any], Result | None, str], None]
+Observer = Callable[[Verdict, Mapping[str, Any], Result | None, str, UUID], Awaitable[None]]
 """What the audit log needs about one call: the verdict, the arguments it was
-checked with, the result when it ran, and what the user did to allow it."""
+checked with, the result when it ran, what the user did to allow it, and the id
+its row is to have."""
+
+Starting = Callable[[Verdict, Mapping[str, Any], UUID], Awaitable[None]]
+"""Told that a tool is about to run, so that the panel can show it running."""
 
 log = get_logger(__name__)
 
@@ -152,6 +158,8 @@ class PluginHost:
         #: call the model made, which is exactly what it did miss until this
         #: existed. One hook in the one place everything passes through.
         self.observer: Observer | None = None
+        #: Called before a tool runs, with the id its row will have (F17 §4.4).
+        self.starting: Starting | None = None
         self._guard = guard
         self._capabilities = capabilities
         self._plugins: dict[str, LoadedPlugin] = {}
@@ -327,12 +335,10 @@ class PluginHost:
             # because it has not happened yet and the pipeline records it when
             # it does -- or records the denial if the user says no.
             if verdict.outcome is Outcome.REFUSED:
-                self._observed(verdict, call.arguments, None, "denied")
+                await self._observed(verdict, call.arguments, None, "denied")
                 return verdict, None
             return await self._noting_the_window(call, verdict), None
-        result = await self._run(call, provenance)
-        self._observed(verdict, call.arguments, result, "none")
-        return verdict, result
+        return verdict, await self._recorded(call, verdict, provenance, "none")
 
     async def call_confirmed(
         self,
@@ -364,7 +370,7 @@ class PluginHost:
                 tier=int(verdict.tier),
                 kind=kind,
             )
-            self._observed(verdict, dict(arguments), None, "denied")
+            await self._observed(verdict, dict(arguments), None, "denied")
             return Result.failed(
                 f"a {verdict.tier.label} action needs {' or '.join(allowed)}, not {kind}",
                 code="wrong_confirmation",
@@ -375,10 +381,35 @@ class PluginHost:
         # one thing and another runs.
         rechecked = self._guard.check(call, provenance)
         if rechecked.outcome is Outcome.REFUSED:
-            self._observed(rechecked, call.arguments, None, "denied")
+            await self._observed(rechecked, call.arguments, None, "denied")
             return Result.failed(rechecked.reason, code="refused")
-        result = await self._run(call, provenance, window=verdict.window)
-        self._observed(verdict, call.arguments, result, kind)
+        return await self._recorded(call, verdict, provenance, kind, window=verdict.window)
+
+    async def _recorded(
+        self,
+        call: ToolCall,
+        verdict: Verdict,
+        provenance: Provenance | None,
+        confirmation: str,
+        *,
+        window: int | None = None,
+    ) -> Result:
+        """Run a call that may run, saying so before and after."""
+        action_id = uuid4()
+        if self.starting is not None:
+            try:
+                await self.starting(verdict, call.arguments, action_id)
+            except Exception as error:  # noqa: BLE001 - announcing is not the request
+                log.warning("plugins.starting_failed", error=type(error).__name__)
+        try:
+            result = await self._run(call, provenance, window=window)
+        except asyncio.CancelledError:
+            # Stopped by the user or by the time limit. It may have done its
+            # work by then, so it leaves a row like any other call (ADR 0013).
+            stopped = Result.failed(f"{call.tool} was stopped", code="stopped")
+            await self._observed(verdict, call.arguments, stopped, confirmation, action_id)
+            raise
+        await self._observed(verdict, call.arguments, result, confirmation, action_id)
         return result
 
     async def _noting_the_window(self, call: ToolCall, verdict: Verdict) -> Verdict:
@@ -426,12 +457,13 @@ class PluginHost:
         )
         return result
 
-    def _observed(
+    async def _observed(
         self,
         verdict: Verdict,
         arguments: Mapping[str, Any],
         result: Result | None,
         confirmation: str,
+        action_id: UUID | None = None,
     ) -> None:
         """Tell the observer what happened, and never let it break the turn.
 
@@ -442,7 +474,7 @@ class PluginHost:
         if self.observer is None:
             return
         try:
-            self.observer(verdict, arguments, result, confirmation)
+            await self.observer(verdict, arguments, result, confirmation, action_id or uuid4())
         except Exception as error:  # noqa: BLE001 - recording is not the request
             log.warning("plugins.observer_failed", error=type(error).__name__)
 
