@@ -35,7 +35,7 @@ from uuid import UUID, uuid4
 
 from scout import __version__, models, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
-from scout.autostart import TASK_NAME, Autostart, AutostartError, State
+from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ensure_provider, provider_for
 from scout.briefing import Briefing
 from scout.bus import EventBus
@@ -220,13 +220,14 @@ async def _autostart(action: str, settings: Settings, config_file: Path) -> int:
     user who turns this on in a terminal and finds it off in the settings
     screen has been lied to by one of them.
     """
-    entry = Autostart(executable=_executable(), arguments=_start_arguments())
+    shell = _shell()
+    entry = Autostart(executable=shell)
     if action == "status":
         state = await entry.state()
         sys.stdout.write(
             f"start at login: {state.value} (setting: "
             f"{'on' if settings.start_at_login else 'off'})\n"
-            f"  runs: {entry.entry.runs}\n"
+            f"  runs: {shell or 'nothing, because no installed Scout was found'}\n"
         )
         return 0 if state is not State.UNSUPPORTED else 1
 
@@ -238,7 +239,9 @@ async def _autostart(action: str, settings: Settings, config_file: Path) -> int:
         return 1
 
     if state is State.UNSUPPORTED:
-        sys.stdout.write("Starting at login needs Windows' task scheduler.\n")
+        sys.stdout.write(
+            "Starting at login needs an installed Scout and Windows' task scheduler.\n"
+        )
         return 1
 
     save_settings(config_file, with_setting(settings, start_at_login=wanted))
@@ -252,9 +255,7 @@ async def _autostart(action: str, settings: Settings, config_file: Path) -> int:
 async def _reconcile_autostart(settings: Settings) -> None:
     """Make Windows agree with `settings.start_at_login`, quietly (T2.40)."""
     try:
-        state = await Autostart(executable=_executable(), arguments=_start_arguments()).apply(
-            wanted=settings.start_at_login
-        )
+        state = await Autostart(executable=_shell()).apply(wanted=settings.start_at_login)
     except AutostartError as error:
         # Logged, not raised: Scout is already running, so the only thing lost
         # is the next start, and a core that refused to come up because of it
@@ -264,14 +265,20 @@ async def _reconcile_autostart(settings: Settings) -> None:
     log.info("autostart.checked", state=state.value, wanted=settings.start_at_login)
 
 
-def _executable() -> Path:
-    """What Windows should start: the packaged build, or this interpreter."""
-    return Path(sys.executable)
+def _shell() -> Path | None:
+    """What Windows should start at login: the installed shell, if there is one.
 
+    The shell and never this process. The core is a sidecar that is handed its
+    token by the shell (`05-ipc-protocol.md` §2), so one that Windows started
+    would find no token and exit. The installer puts the core in `core\\`, one
+    folder below the shell.
 
-def _start_arguments() -> str:
-    """What to pass it. A checkout needs `-m scout`; a build needs nothing."""
-    return "" if Path(sys.executable).stem.casefold() == "scout" else "-m scout"
+    None in a checkout, where there is no installed shell to start.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    shell = Path(sys.executable).resolve().parent.parent / SHELL_EXE
+    return shell if shell.is_file() else None
 
 
 def _verify_audit() -> int:
@@ -1064,7 +1071,15 @@ def _shipped_plugins() -> Path:
     Shipped first, so that `02-architecture.md`'s built-ins are in place before
     anything the user installed, and so that a user folder claiming a built-in's
     id is the one refused (F10 §12, answered in `plugins/registry.py`).
+
+    A build carries them inside the bundle, so there the answer comes from the
+    bundle and never from counting folders up from this file: how many there are
+    depends on where the installer put things, and everything found here is
+    approved without asking.
     """
+    bundled = getattr(sys, "_MEIPASS", "")
+    if bundled:
+        return Path(str(bundled)) / "plugins"
     return Path(__file__).resolve().parents[3] / "plugins"
 
 

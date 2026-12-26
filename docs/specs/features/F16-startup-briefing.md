@@ -156,13 +156,20 @@ Settled in T2.21 and T2.40:
 - **The key listener lives only while the banner is up.** A shell that
   answered every keystroke in the app would dismiss a briefing that was never
   shown, and send the core a frame about nothing.
-- **Starting at login is a per-user Task Scheduler entry** (T2.40), written
-  with `/RL LIMITED` so it runs with the user's own rights. The `Run` registry
+- **Starting at login is a per-user Task Scheduler entry** (T2.40), at least
+  privilege so it runs with the user's own rights. The `Run` registry
   key is invisible in Windows' own UI, a Startup shortcut cannot say "only
   after logon", and a service needs administrator rights --
   `04-security-privacy.md` rules that out. The setting and the entry are kept
   apart on purpose: `settings.start_at_login` is what the user asked for and
   `Autostart.state()` is what Windows actually has, and they can disagree.
+- **The entry starts the shell, for one named user** (T2.55). The core is the
+  shell's sidecar and exits without the token it is handed, so starting the core
+  starts nothing. The trigger names the signed-in user because one that does not
+  is for everybody's sign-in, which Windows lets only an administrator register.
+  It also runs on battery and has no time limit, neither of which is Task
+  Scheduler's default. A checkout has no installed shell, so there the command
+  says so and leaves any existing entry alone.
 - Whether a late reminder (F14 §4.5) fires inside the briefing or as its own
   notification is unanswered. Assumed: as its own notification, so a reminder
   is never only a line in a briefing the user talked over.
