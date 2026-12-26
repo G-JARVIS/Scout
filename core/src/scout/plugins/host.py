@@ -19,17 +19,19 @@ a flag is something a loop can set.
 
 from __future__ import annotations
 
+import hashlib
+import importlib.abc
 import importlib.util
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
+from types import CodeType, ModuleType
 from typing import Any
 
 from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict, accepts
 from scout.log import get_logger
-from scout.plugins.manifest import Manifest, ManifestError, read_manifest
+from scout.plugins.manifest import MANIFEST_NAME, Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
 from scout.sdk import Capabilities, Context, PermissionDeniedError, Result, context_for
 
@@ -64,14 +66,32 @@ class LoadedPlugin:
         return self.manifest.rules
 
 
-def _import_tools(folder: Path, plugin_id: str) -> ModuleType:
-    """Import a plugin's `tools.py` under a name of its own."""
-    path = folder / TOOLS_MODULE
-    if not path.is_file():
-        raise PluginLoadError(f"{plugin_id} has no {TOOLS_MODULE}")
+class _FromSource(importlib.abc.InspectLoader):
+    """Imports one file from bytes already in hand.
 
+    The ordinary loader prefers a cached `.pyc` to the source beside it, and
+    can be told by that file not to compare the two. What the user approved is
+    the source, so the source is the only thing compiled here, and nothing is
+    written back for a later start to pick up.
+    """
+
+    def __init__(self, path: Path, source: bytes) -> None:
+        self._path = path
+        self._source = source
+
+    def get_source(self, fullname: str) -> str:  # noqa: ARG002 - importlib's signature
+        return importlib.util.decode_source(self._source)
+
+    def get_code(self, fullname: str) -> CodeType:  # noqa: ARG002 - importlib's signature
+        return self.source_to_code(self._source, str(self._path))
+
+
+def _import_tools(path: Path, source: bytes, plugin_id: str) -> ModuleType:
+    """Import a plugin's `tools.py` under a name of its own."""
     module_name = f"scout_plugin_{plugin_id}"
-    specification = importlib.util.spec_from_file_location(module_name, path)
+    specification = importlib.util.spec_from_file_location(
+        module_name, path, loader=_FromSource(path, source)
+    )
     if specification is None or specification.loader is None:  # pragma: no cover - import machinery
         raise PluginLoadError(f"{plugin_id} could not be imported")
 
@@ -83,6 +103,16 @@ def _import_tools(folder: Path, plugin_id: str) -> ModuleType:
         del sys.modules[module_name]
         raise PluginLoadError(f"{plugin_id} failed while loading: {error}") from error
     return module
+
+
+def _checked_bytes(path: Path, checksums: Mapping[str, str] | None) -> bytes:
+    """Read a file once, and refuse it if it is not the one that was checked."""
+    if not path.is_file():
+        raise PluginLoadError(f"{path.parent.name} has no {path.name}")
+    raw = path.read_bytes()
+    if checksums is not None and hashlib.sha256(raw).hexdigest() != checksums.get(path.name):
+        raise PluginLoadError(f"{path.name} changed while {path.parent.name} was being loaded")
+    return raw
 
 
 class PluginHost:
@@ -138,7 +168,12 @@ class PluginHost:
         return rules
 
     def load(
-        self, folder: Path, *, approved: bool = True, granted: frozenset[str] | None = None
+        self,
+        folder: Path,
+        *,
+        approved: bool = True,
+        granted: frozenset[str] | None = None,
+        checksums: Mapping[str, str] | None = None,
     ) -> LoadedPlugin:
         """Load one plugin folder.
 
@@ -152,17 +187,22 @@ class PluginHost:
                 whole manifest -- a plugin whose manifest grew a permission
                 since approval keeps the old grant, and the Guard refuses the
                 tool that needs the new one (F10 AC7).
+            checksums: The SHA-256 of each file the approval covers, by name.
+                What is loaded is read once and compared with these, so a file
+                swapped after the folder was checked does not run (F10 §4.4).
 
         Raises:
             PluginLoadError: The manifest is wrong, the code is missing, or the
                 two disagree.
         """
+        declared_in = _checked_bytes(folder / MANIFEST_NAME, checksums)
         try:
-            manifest = read_manifest(folder)
+            manifest = read_manifest(folder, raw=declared_in)
         except ManifestError as error:
             raise PluginLoadError(str(error)) from error
 
-        module = _import_tools(folder, manifest.id)
+        code = folder / TOOLS_MODULE
+        module = _import_tools(code, _checked_bytes(code, checksums), manifest.id)
         functions: dict[str, Callable[..., Any]] = {}
         for declared in manifest.tools:
             function = getattr(module, declared.name, None)

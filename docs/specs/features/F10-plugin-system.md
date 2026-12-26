@@ -51,7 +51,11 @@ side of them.
 4. On approval the host records the SHA-256 of every file in the folder. On a
    later start, a folder whose checksum changed goes back to **pending** with
    the change named, because a plugin that edits itself after approval is the
-   shape of a supply-chain attack (LLM03).
+   shape of a supply-chain attack (LLM03). Approval covers source a person can
+   read, so a folder in the user's directory that holds compiled Python
+   (`__pycache__`, `.pyc`, `.pyo`) is an error naming the file, and cannot be
+   approved. The host compiles `tools.py` from the same bytes it checked, and
+   writes no cache.
 5. Disabling keeps the folder and the approval but stops loading it. Removing
    deletes the approval and the checksum; the folder is the user's to delete.
 6. A manifest that does not validate is reported with the file, the field and

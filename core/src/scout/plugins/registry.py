@@ -40,6 +40,8 @@ log = get_logger(__name__)
 
 State = Literal["loaded", "pending", "disabled", "error"]
 
+COMPILED: Final = frozenset({".pyc", ".pyo"})
+
 MOST_NAMED: Final = 3
 """How many changed files a message names before it counts the rest."""
 
@@ -122,10 +124,16 @@ class PluginRegistry:
 
     @staticmethod
     def file_checksums(folder: Path) -> dict[str, str]:
-        """Every file under the folder, by path relative to it, and its digest."""
+        """Every file under the folder, by path relative to it, and its digest.
+
+        Compiled code is left out, and that is safe only because it cannot
+        run: the host compiles `tools.py` from its source, and a folder of the
+        user's that holds any is refused before this is asked. What is left is
+        a developer's own cache beside a shipped plugin.
+        """
         found: dict[str, str] = {}
         for path in sorted(folder.rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts:
+            if path.is_file() and not _is_compiled(path.relative_to(folder)):
                 found[path.relative_to(folder).as_posix()] = hashlib.sha256(
                     path.read_bytes()
                 ).hexdigest()
@@ -198,7 +206,7 @@ class PluginRegistry:
             return None
         folder, source = known
         try:
-            manifest = read_manifest(folder)
+            manifest = _readable(folder, source)
         except ManifestError as error:
             return _unreadable(folder, source, str(error))
 
@@ -236,7 +244,7 @@ class PluginRegistry:
         row: Plugin | None,
     ) -> PluginState:
         try:
-            manifest = read_manifest(folder)
+            manifest = _readable(folder, source)
         except ManifestError as error:
             self._unload(folder.name)
             return _unreadable(folder, source, str(error))
@@ -254,7 +262,7 @@ class PluginRegistry:
                 self._record(
                     manifest, source, granted=list(manifest.permissions), enabled=True, files=files
                 )
-                return self._loaded(manifest, source, frozenset(manifest.permissions))
+                return self._loaded(manifest, source, frozenset(manifest.permissions), files)
             self._unload(manifest.id)
             return _state(manifest, source, "pending", list(manifest.permissions))
 
@@ -278,17 +286,18 @@ class PluginRegistry:
                 problem="You turned this plugin off.",
             )
 
-        return self._loaded(manifest, source, frozenset(row.granted_permissions_json))
+        return self._loaded(manifest, source, frozenset(row.granted_permissions_json), files)
 
     def _loaded(
         self,
         manifest: Manifest,
         source: Literal["builtin", "local"],
         granted: frozenset[str],
+        files: dict[str, str],
     ) -> PluginState:
         folder = manifest.folder
         try:
-            self._host.load(folder, approved=True, granted=granted)
+            self._host.load(folder, approved=True, granted=granted, checksums=files)
         except PluginLoadError as error:
             self._unload(folder.name)
             return _unreadable(folder, source, str(error))
@@ -391,6 +400,37 @@ def _unreadable(folder: Path, source: Literal["builtin", "local"], problem: str)
         tools=0,
         problem=problem,
     )
+
+
+def _is_compiled(path: Path) -> bool:
+    """Whether Python might run this file in place of the source beside it.
+
+    Any case, because the file system Scout runs on does not tell them apart.
+    """
+    return path.suffix.casefold() in COMPILED or any(
+        part.casefold() == "__pycache__" for part in path.parts
+    )
+
+
+def _readable(folder: Path, source: Literal["builtin", "local"]) -> Manifest:
+    """The manifest of a folder a person could check before approving it.
+
+    Approving a plugin is approving what can be read in it, and nobody can read
+    this (F10 §4.4). A shipped plugin is not asked: a cache beside one is left
+    by a developer's tools, and the host never looks at it.
+
+    Raises:
+        ManifestError: The manifest is wrong, or the folder holds compiled code.
+    """
+    if source == "local":
+        for path in sorted(folder.rglob("*")):
+            name = path.relative_to(folder)
+            if _is_compiled(name):
+                raise ManifestError(
+                    f"It contains compiled Python ({name.as_posix()}), which nobody can check. "
+                    "Delete that and scan again."
+                )
+    return read_manifest(folder)
 
 
 def _what_changed(before: dict[str, str], now: dict[str, str]) -> str:

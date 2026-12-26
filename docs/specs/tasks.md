@@ -139,6 +139,7 @@ means infrastructure with no feature ID of its own.
 | T2.57 | Decide what an update does to the shipped plugins: their files change with the release, so the checksum rule (F10 §4.4) puts each changed one back to pending and asks the user to approve Scout's own plugins again | F10 | IP | Not started |
 | T2.60 | The confirmation panel names the action it is about: a question built from the tool's `ask` line, the plugin and tool under it, and the Guard's rule as a second line | F9 | IP | Done |
 | T2.61 | A typed confirmation counts only when the word is `yes`: checked in the core, where the frame arrives, and mirrored in the panel, which takes "no" for a no | F9 | IP | Done |
+| T2.62 | A plugin runs from the source that was approved: the host compiles the bytes it checked and writes no cache, and a user plugin holding compiled Python is refused with the file named | F10 | SC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

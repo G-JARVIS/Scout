@@ -275,24 +275,29 @@ def _core_problem(declared: object, core: str) -> tuple[tuple[int, int, int], st
     return needed, None
 
 
-def read_manifest(folder: Path, *, core: str | None = None) -> Manifest:
+def read_manifest(folder: Path, *, core: str | None = None, raw: bytes | None = None) -> Manifest:
     """Read and validate the manifest in a plugin folder.
 
     Args:
         folder: The folder holding `plugin.toml`.
         core: The running core's version. Injected so a test can check the
             comparison rather than the machine it runs on.
+        raw: The manifest's bytes, when the caller has already read and
+            checked them. Reading the file again would be reading a file that
+            may have changed since.
 
     Raises:
         ManifestError: Anything wrong with it, with every problem listed.
     """
     path = folder / MANIFEST_NAME
-    if not path.is_file():
-        raise ManifestError(f"{folder.name} has no {MANIFEST_NAME}")
+    if raw is None:
+        if not path.is_file():
+            raise ManifestError(f"{folder.name} has no {MANIFEST_NAME}")
+        raw = path.read_bytes()
 
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as error:
+        data = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ManifestError(f"{path.name} is not valid TOML: {error}") from error
 
     problems: list[str] = []
