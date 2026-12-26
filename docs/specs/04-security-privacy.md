@@ -91,7 +91,9 @@ confirmation -- is enforced over the whole run, not per test (T2.22).
 - No action happens **without a user request**. There is no background agent in
   v1.
 - The audit log is **append-only**; each row stores a hash of the previous row
-  (`actions.prev_hash` / `actions.row_hash`).
+  (`actions.prev_hash` / `actions.row_hash`), and the number of rows and the last
+  hash are kept outside the database, so a log with its end removed is noticed
+  too (ADR 0012).
 
 ## 5. Local connection security
 

@@ -67,9 +67,14 @@ class InMemoryKeyring(KeyringBackend):
         del self.store[(service, username)]
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def credential_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryKeyring:
-    """Redirect every keyring call in the process to an in-memory store."""
+    """Redirect every keyring call in the process to an in-memory store.
+
+    For every test and not for those that ask: recording an action writes to the
+    credential store too (ADR 0012), and a test that did it unawares would write
+    over the developer's own.
+    """
     backend = InMemoryKeyring()
     monkeypatch.setattr(keyring, "get_keyring", lambda: backend)
     monkeypatch.setattr(keyring, "get_password", backend.get_password)

@@ -59,8 +59,13 @@ def secret_ref_for(kind: str, name: str) -> str:
     return f"{cleaned_kind}/{cleaned_name}"
 
 
-def read_secret(ref: str) -> str:
+def read_secret(ref: str, *, routine: bool = False) -> str:
     """Return the secret stored under ``ref``.
+
+    Args:
+        ref: The entry's name.
+        routine: The caller reads this all the time and expects it may be
+            missing, so that is not worth a line in the log.
 
     Raises:
         SecretNotFoundError: There is no entry under that reference.
@@ -73,7 +78,8 @@ def read_secret(ref: str) -> str:
         raise SecretStoreError(f"could not reach the credential store for {ref}") from exc
 
     if value is None:
-        log.warning("secret.missing", ref=ref)
+        if not routine:
+            log.warning("secret.missing", ref=ref)
         raise SecretNotFoundError(f"no credential stored under {ref}")
 
     log.debug("secret.read", ref=ref)
@@ -100,8 +106,14 @@ def secret_exists(ref: str) -> bool:
     return True
 
 
-def write_secret(ref: str, value: str) -> None:
+def write_secret(ref: str, value: str, *, routine: bool = False) -> None:
     """Store ``value`` under ``ref``, replacing whatever was there.
+
+    Args:
+        ref: The entry's name.
+        value: What to keep.
+        routine: The caller writes this all the time, so it is not worth a line
+            in the log.
 
     Raises:
         ValueError: The value is empty. An empty secret is a mistake, and
@@ -117,7 +129,8 @@ def write_secret(ref: str, value: str) -> None:
         log.exception("secret.store_unreachable", ref=ref, error=type(exc).__name__)
         raise SecretStoreError(f"could not write {ref} to the credential store") from exc
 
-    log.info("secret.written", ref=ref, length=len(value))
+    if not routine:
+        log.info("secret.written", ref=ref, length=len(value))
 
 
 def delete_secret(ref: str) -> None:

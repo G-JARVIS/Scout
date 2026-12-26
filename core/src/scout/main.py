@@ -301,7 +301,8 @@ def _verify_audit() -> int:
 
     sys.stdout.write(f"audit log ALTERED: {len(broken)} broken link(s) in {total} actions\n")
     for link in broken:
-        sys.stdout.write(f"  action {link.action_id} (seq {link.seq}): {link.problem}\n")
+        where = f"action {link.action_id} (seq {link.seq})" if link.action_id else "the log"
+        sys.stdout.write(f"  {where}: {link.problem}\n")
     return 1
 
 

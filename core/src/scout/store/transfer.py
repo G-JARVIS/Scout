@@ -40,6 +40,7 @@ from typing import Any, Final
 
 from scout import __version__
 from scout.log import get_logger
+from scout.store.audit_head import forget_head
 from scout.store.connection import Connection
 from scout.store.migrations import schema_version
 
@@ -218,6 +219,8 @@ def delete_all(connection: Connection, *, confirmation: str) -> dict[str, int]:
         connection.execute("ROLLBACK")
         raise
 
+    # What the audit log ended with, which is now nothing (ADR 0012).
+    forget_head()
     connection.execute("VACUUM")
     log.info("store.erased", tables=len(removed), rows=sum(removed.values()))
     return removed

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from scout.log import get_logger
+from scout.store.audit_head import HEADED, forget_head
 from scout.store.connection import Connection, StoreError
 from scout.store.models import (
     Action,
@@ -42,6 +43,7 @@ from scout.store.models import (
     Suggestion,
     Task,
 )
+from scout.store.records import expire_actions
 
 __all__ = [
     "ActionRepository",
@@ -301,10 +303,7 @@ class ActionRepository(Repository[Action]):
         own: retention is a policy with a date, not a caller with a WHERE
         clause. `06-data-model.md` §2 sets the window at 180 days.
         """
-        cursor = self._connection.execute(
-            "DELETE FROM actions WHERE created_at < ?", (older_than.isoformat(),)
-        )
-        return int(cursor.rowcount)
+        return expire_actions(self._connection, older_than)
 
     def erase_everything(self) -> int:
         """Remove every row, for "delete everything" only.
@@ -312,6 +311,8 @@ class ActionRepository(Repository[Action]):
         The user may delete their own audit log; nothing else may.
         """
         cursor = self._connection.execute("DELETE FROM actions")
+        self._connection.execute("DELETE FROM settings WHERE key = ?", (HEADED,))
+        forget_head()
         return int(cursor.rowcount)
 
 

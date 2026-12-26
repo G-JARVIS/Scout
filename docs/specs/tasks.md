@@ -150,6 +150,7 @@ means infrastructure with no feature ID of its own.
 | T2.68 | The daily token budget is kept in the database, starts again each day and always has a figure, and a minute holds 30 requests | F8 | VC | Done |
 | T2.69 | Card numbers, keys and labelled passwords are masked before anything is sent, more ways of saying a password are refused as memories, and the preview holds all that would be sent | F12, F15 | VC | Done |
 | T2.70 | Above DEBUG the log holds the type of an error and where it was raised, never its message, for Scout's own lines and for a library's | INF | VC | Done |
+| T2.71 | The audit log notices when its newest rows are removed, and rows ageing out or two commands at once are no longer reported as tampering | INF | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

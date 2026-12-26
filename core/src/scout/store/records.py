@@ -26,7 +26,9 @@ from datetime import UTC, datetime
 from typing import Any, Final
 from uuid import uuid4
 
+from scout.config.secrets import SecretStoreError
 from scout.log import get_logger
+from scout.store.audit_head import HEADED, Cut, Head, read_head, write_head
 from scout.store.connection import Connection
 
 __all__ = [
@@ -34,6 +36,7 @@ __all__ = [
     "MASK",
     "ActionRow",
     "BrokenLink",
+    "expire_actions",
     "mask_arguments",
     "record_action",
     "record_command",
@@ -245,26 +248,24 @@ def record_action(
 ) -> ActionRow:
     """Append one tool call to the audit log.
 
-    The sequence number and the previous digest are read inside the same
-    transaction as the insert: two actions recorded at once would otherwise
-    both read the same `prev_hash` and produce a fork.
+    Each row follows the last one written, whichever command that belonged to;
+    `seq` numbers it within its own. What it follows is read from the head
+    (ADR 0012) and not from the table, so that a log somebody shortened keeps a
+    gap where the missing rows were.
     """
-    previous = connection.execute(
-        "SELECT seq, row_hash FROM actions WHERE command_id = ? ORDER BY seq DESC LIMIT 1",
-        (command_id,),
-    ).fetchone()
-    if previous is None:
-        # The chain is per command, not per database: an action belongs to the
-        # request that caused it, and a log that chained across commands could
-        # not have one command's rows exported without the rest.
-        last_overall = connection.execute(
+    head = _current_head(connection)
+    if head is None:
+        newest = connection.execute(
             "SELECT row_hash FROM actions ORDER BY rowid DESC LIMIT 1"
         ).fetchone()
-        seq = 1
-        prev_hash = str(last_overall[0]) if last_overall else GENESIS
+        prev_hash = GENESIS if newest is None else str(newest[0])
     else:
-        seq = int(previous[0]) + 1
-        prev_hash = str(previous[1])
+        prev_hash = head.last
+    seq = int(
+        connection.execute(
+            "SELECT coalesce(max(seq), 0) + 1 FROM actions WHERE command_id = ?", (command_id,)
+        ).fetchone()[0]
+    )
 
     row = ActionRow(
         id=str(uuid4()),
@@ -283,6 +284,7 @@ def record_action(
         created_at=_now(),
         prev_hash=prev_hash,
     )
+    digest = row_digest(row)
 
     connection.execute(
         "INSERT INTO actions (id, command_id, seq, plugin_id, tool, args_json, risk_tier, "
@@ -301,10 +303,12 @@ def record_action(
             row.error,
             row.undo_json,
             row.prev_hash,
-            row_digest(row),
+            digest,
             row.created_at,
         ),
     )
+    if head is not None:
+        _keep_head(head.model_copy(update={"count": head.count + 1, "last": digest}))
     log.info(
         "action.recorded",
         plugin=plugin_id,
@@ -316,39 +320,141 @@ def record_action(
     return row
 
 
+def expire_actions(connection: Connection, older_than: datetime) -> int:
+    """Remove the oldest rows, up to the first that is inside the window.
+
+    From the front and nowhere else, whatever the clock said when a row was
+    written: rows taken out of the middle are what tampering looks like. The
+    head is told first, so that stopping half way is not mistaken for it.
+    """
+    boundary = connection.execute(
+        "SELECT coalesce(min(rowid), 9223372036854775807) FROM actions WHERE created_at >= ?",
+        (older_than.isoformat(),),
+    ).fetchone()[0]
+    old = connection.execute(
+        "SELECT row_hash FROM actions WHERE rowid < ? ORDER BY rowid DESC", (boundary,)
+    ).fetchall()
+    if not old:
+        return 0
+
+    head = _current_head(connection)
+    if head is not None:
+        cut = Cut(after=str(old[0][0]), count=head.count - len(old))
+        head = head.model_copy(update={"pending": cut})
+        _keep_head(head)
+    cursor = connection.execute("DELETE FROM actions WHERE rowid < ?", (boundary,))
+    if head is not None:
+        _keep_head(head.settled(_first_prev(connection)))
+    return int(cursor.rowcount)
+
+
+def _first_prev(connection: Connection) -> str | None:
+    row = connection.execute("SELECT prev_hash FROM actions ORDER BY rowid LIMIT 1").fetchone()
+    return None if row is None else str(row[0])
+
+
+def _current_head(connection: Connection) -> Head | None:
+    """The head to write after, brought up to date with a write that was cut short.
+
+    Never brought up to date with anything else: a log that does not end where
+    the head says is one for `verify_chain` to report, and it stays that way.
+
+    Returns:
+        None when Credential Manager cannot be reached. The action is recorded
+        all the same: a log with an unsure end is better than a gap in it.
+    """
+    try:
+        head = read_head()
+    except SecretStoreError as error:
+        log.warning("audit.head_unavailable", problem=error)
+        return None
+
+    first_prev = _first_prev(connection)
+    newest = connection.execute(
+        "SELECT prev_hash, row_hash FROM actions ORDER BY rowid DESC LIMIT 1"
+    ).fetchone()
+    if head is None:
+        # The first action ever, a log from before there was a head, or one
+        # whose head has been taken away -- and only the last leaves a mark.
+        head = Head(
+            count=int(connection.execute("SELECT count(*) FROM actions").fetchone()[0]),
+            last=GENESIS if newest is None else str(newest[1]),
+            cut=first_prev or GENESIS,
+            lost=_was_headed(connection),
+        )
+        _keep_head(head)
+        connection.execute(
+            "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES (?, 'true', ?)",
+            (HEADED, _now()),
+        )
+        return head
+
+    head = head.settled(first_prev)
+    if newest is not None and str(newest[0]) == head.last:
+        head = head.model_copy(update={"count": head.count + 1, "last": str(newest[1])})
+    return head
+
+
+def _was_headed(connection: Connection) -> bool:
+    found = connection.execute("SELECT 1 FROM settings WHERE key = ?", (HEADED,)).fetchone()
+    return found is not None
+
+
+def _keep_head(head: Head) -> None:
+    try:
+        write_head(head)
+    except SecretStoreError as error:
+        log.warning("audit.head_unavailable", problem=error)
+
+
 def verify_chain(connection: Connection) -> list[BrokenLink]:
-    """Check every action's digest, in order.
+    """Check every action's digest, in order, and that the log ends where it did.
 
     Returns:
         Every link that does not add up, rather than only the first: a report
         that stops at the first problem cannot tell a single altered row from a
-        log that was rewritten wholesale.
+        log that was rewritten wholesale. A problem with the log as a whole has
+        no action to name, and comes last with `seq` 0.
     """
-    broken: list[BrokenLink] = []
-    rows = connection.execute(
-        "SELECT id, command_id, seq, plugin_id, tool, args_json, risk_tier, confirmation, "
-        "status, error, undo_json, prev_hash, row_hash, created_at FROM actions ORDER BY rowid"
-    ).fetchall()
+    rows = _stored_rows(connection)
+    first_prev = rows[0][0].prev_hash if rows else None
+    whole: list[str] = []
+    head: Head | None = None
+    try:
+        head = read_head()
+    except SecretStoreError:
+        whole.append("the record of where the log ends could not be read")
+    else:
+        if head is None and _was_headed(connection):
+            whole.append("the record of where the log ends is gone")
+    if head is not None:
+        head = head.settled(first_prev)
 
-    expected_prev = GENESIS
-    for record in rows:
-        row = ActionRow(
-            id=str(record[0]),
-            command_id=str(record[1]),
-            seq=int(record[2]),
-            plugin_id=str(record[3]),
-            tool=str(record[4]),
-            args_json=str(record[5]),
-            risk_tier=int(record[6]),
-            confirmation=str(record[7]),
-            status=str(record[8]),
-            error=record[9],
-            undo_json=record[10],
-            prev_hash=str(record[11]),
-            created_at=str(record[13]),
-        )
-        stored = str(record[12])
-        if row.prev_hash != expected_prev:
+    # Without a head there is nothing to say what the first row follows.
+    start = (first_prev or GENESIS) if head is None else head.cut
+    broken = _broken_links(rows, start)
+    if head is not None:
+        whole.extend(_wrong_end(rows, start, head))
+
+    broken.extend(BrokenLink(action_id="", seq=0, problem=problem) for problem in whole)
+    if broken:
+        log.warning("audit.chain_broken", links=len(broken))
+    return broken
+
+
+def _broken_links(rows: list[tuple[ActionRow, str]], start: str) -> list[BrokenLink]:
+    broken: list[BrokenLink] = []
+    previous = start
+    last_of: dict[str, str] = {}
+    for row, stored in rows:
+        follows = row.prev_hash == previous
+        if not follows and row.seq > 1:
+            # Before T2.71 a row followed the last one of its own command, which
+            # may since have aged out. Nothing is lost by still accepting it: a
+            # row missing between the two leaves the count short.
+            own = last_of.get(row.command_id)
+            follows = row.prev_hash == own if own is not None else start != GENESIS
+        if not follows:
             broken.append(
                 BrokenLink(
                     action_id=row.id,
@@ -360,8 +466,52 @@ def verify_chain(connection: Connection) -> list[BrokenLink]:
             broken.append(
                 BrokenLink(action_id=row.id, seq=row.seq, problem="row_hash does not match the row")
             )
-        expected_prev = stored
-
-    if broken:
-        log.warning("audit.chain_broken", links=len(broken))
+        previous = last_of[row.command_id] = stored
     return broken
+
+
+def _wrong_end(rows: list[tuple[ActionRow, str]], start: str, head: Head) -> list[str]:
+    """What is wrong with where the log ends."""
+    problems = []
+    if head.lost:
+        problems.append("the record of where the log ends was lost, and begun again")
+    ends = [start, *(stored for _, stored in rows)]
+    exact = len(rows) == head.count and ends[-1] == head.last
+    # Scout stopped after writing the row and before noting it.
+    one_behind = len(rows) == head.count + 1 and ends[-2] == head.last
+    if exact or one_behind:
+        return problems
+    if len(rows) == head.count:
+        problems.append("the log does not end with the last action Scout recorded")
+    else:
+        problems.append(f"Scout recorded {head.count} actions and the log holds {len(rows)}")
+    return problems
+
+
+def _stored_rows(connection: Connection) -> list[tuple[ActionRow, str]]:
+    """Every row in the order it was written, with the digest stored beside it."""
+    rows = connection.execute(
+        "SELECT id, command_id, seq, plugin_id, tool, args_json, risk_tier, confirmation, "
+        "status, error, undo_json, prev_hash, row_hash, created_at FROM actions ORDER BY rowid"
+    ).fetchall()
+    return [
+        (
+            ActionRow(
+                id=str(record[0]),
+                command_id=str(record[1]),
+                seq=int(record[2]),
+                plugin_id=str(record[3]),
+                tool=str(record[4]),
+                args_json=str(record[5]),
+                risk_tier=int(record[6]),
+                confirmation=str(record[7]),
+                status=str(record[8]),
+                error=record[9],
+                undo_json=record[10],
+                prev_hash=str(record[11]),
+                created_at=str(record[13]),
+            ),
+            str(record[12]),
+        )
+        for record in rows
+    ]
