@@ -31,6 +31,7 @@ from scout.brain.provider import (
     ChunkKind,
     ProviderError,
     Usage,
+    reply_lines,
 )
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
@@ -143,9 +144,8 @@ class OpenAiCompatProvider:
                 headers={"authorization": f"Bearer {key}", "content-type": "application/json"},
             ) as response:
                 if response.status_code != httpx.codes.OK:
-                    await response.aread()
                     raise self._error_for(response)
-                async for line in response.aiter_lines():
+                async for line in reply_lines(response):
                     event = _event_from(line)
                     if event is None:
                         continue

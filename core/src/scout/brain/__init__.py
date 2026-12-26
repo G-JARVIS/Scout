@@ -18,6 +18,7 @@ from scout.brain.configure import (
 from scout.brain.loop import (
     MAX_FAILURES,
     MAX_STEPS,
+    MAX_TOOL_CALLS,
     REQUEST_SECONDS,
     TOOL_SECONDS,
     AgentLoop,
@@ -54,6 +55,7 @@ __all__ = [
     "MAX_FAILURES",
     "MAX_MEMORIES",
     "MAX_STEPS",
+    "MAX_TOOL_CALLS",
     "MAX_TURNS",
     "MODELS",
     "MODES",

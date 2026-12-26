@@ -34,6 +34,7 @@ from scout.brain.provider import (
     ChunkKind,
     ProviderError,
     Usage,
+    reply_lines,
 )
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
@@ -116,9 +117,8 @@ class GeminiProvider:
                 headers={"x-goog-api-key": key, "content-type": "application/json"},
             ) as response:
                 if response.status_code != httpx.codes.OK:
-                    await response.aread()
                     raise _error_for(response)
-                async for line in response.aiter_lines():
+                async for line in reply_lines(response):
                     for chunk in _chunks_from(line):
                         if chunk.usage is not None:
                             usage = chunk.usage
