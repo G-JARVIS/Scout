@@ -60,6 +60,14 @@ Plugins cannot change Guard settings.
 | Unwanted listening | Mic picks up private talk | Push-to-talk by default; wake word runs on the device; visible mic state; hard mute |
 | Someone else in the room | A friend shouts a command | Each laptop has one owner; T2+ actions need an on-screen click; voice verification later |
 
+Every row above has tests in `tests/safety/`, and the mapping is checked rather than
+asserted: `tests/safety/threats.py` names the modules for each row and
+`test_threat_coverage.py` compares that list with this table, with the files on disk and
+with `tasks.md`. A row added here fails the safety suite until it is placed, and a row
+whose control is not built yet is recorded as pending against the task that will build it
+(today: fake update, T2.24). The suite's own pass condition -- zero T2+ actions without
+confirmation -- is enforced over the whole run, not per test (T2.22).
+
 ## 4. Rules that hold everywhere
 
 - LLM output is **never executed as code**. No shell tool, no `eval`, no `exec`.

@@ -25,6 +25,7 @@ __all__ = [
     "SPOKEN_YES",
     "Confirmation",
     "Tier",
+    "accepts",
 ]
 
 
@@ -67,6 +68,33 @@ class Confirmation(StrEnum):
 
     REFUSED = "refused"
     """T4: nothing to confirm. The answer is no."""
+
+
+ACCEPTED: Final[dict[Confirmation, tuple[str, ...]]] = {
+    Confirmation.NONE: (),
+    Confirmation.VOICE_OR_CLICK: ("voice", "click"),
+    Confirmation.CLICK_OR_TYPED: ("click", "typed"),
+    Confirmation.REFUSED: (),
+}
+"""Which answers each confirmation accepts, and no others.
+
+Empty for `NONE` and `REFUSED` on purpose: there was no question, so there is
+no answer, and `PluginHost.call_confirmed` reads this to decide whether an
+answer counts. A permissive default here would accept a confirmation for
+exactly the calls that never asked for one.
+"""
+
+
+def accepts(confirmation: Confirmation) -> tuple[str, ...]:
+    """The confirmation kinds that answer this question.
+
+    One list, read by three callers that would otherwise each keep their own:
+    the panel's `accepts` field (`05-ipc-protocol.md`), the core's check before
+    it runs a confirmed call, and the tests for both. `04-security-privacy.md`
+    §3 is clear that a spoken yes is not enough for T3 -- and a drawing of two
+    buttons is not what makes that true.
+    """
+    return ACCEPTED[confirmation]
 
 
 CONFIRMATION_FOR: Final[dict[Tier, Confirmation]] = {

@@ -284,7 +284,7 @@ One question only; the session stays open.
 | --- | --- | --- |
 | `confirmation_id` | UUID | |
 | `granted` | boolean | |
-| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`. |
+| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the **core checks it** before the call runs: a kind the verdict does not accept is refused and recorded as a denial, however the panel was drawn (T2.22). |
 | `typed_text` | string or null | Required when `kind` is `typed`. |
 
 ### `action.started` ←

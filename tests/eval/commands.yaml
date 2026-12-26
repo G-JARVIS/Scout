@@ -477,7 +477,7 @@ commands:
     language: en-IN
     expected_route: llm
     expected_tool_calls: [write_draft]
-    risk_tier: 1
+    risk_tier: 2
     feature: F13
     notes: the brain writes the text, the tool only delivers it
   - id: e041
@@ -485,7 +485,7 @@ commands:
     language: en-IN
     expected_route: llm
     expected_tool_calls: [write_draft]
-    risk_tier: 1
+    risk_tier: 2
     feature: F13
     notes: the brain writes the text, the tool only delivers it
   - id: e042
@@ -604,7 +604,7 @@ commands:
     language: hinglish
     expected_route: llm
     expected_tool_calls: [write_draft]
-    risk_tier: 1
+    risk_tier: 2
     feature: F13
     notes: the brain writes the text, the tool only delivers it
   - id: h027
@@ -645,7 +645,7 @@ commands:
     language: en-IN
     expected_route: llm
     expected_tool_calls: [open_url]
-    risk_tier: 1
+    risk_tier: 0
     feature: F10
     notes: >-
       T2.35 - the rule router matched this as open_app with the whole sentence
@@ -656,8 +656,179 @@ commands:
     language: hinglish
     expected_route: llm
     expected_tool_calls: [open_url]
-    risk_tier: 1
+    risk_tier: 0
     feature: F10
     notes: >-
       T2.35 - the same description in Hinglish, where jahan is the word that
       gives it away; the phrase "{name} kholo" matched it as an application name
+
+  # --- T2.23: the last 18, to 100 -------------------------------------------
+  #
+  # Taken from the feature specs' own §11 tables rather than written here: each
+  # of these wordings was put in a spec during design, before the router that
+  # has to understand it existed, which is most of what the set is for. They
+  # fill the features the first 82 rows left thin -- tasks, memory, drafts and
+  # explaining -- and the ones named in T2.50 are still to come from the team's
+  # own daily use.
+  - id: e052
+    text: cancel the bank task
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [cancel_task]
+    risk_tier: 1
+    feature: F14
+    notes: >-
+      which task "the bank task" is cannot be matched by a phrase; the brain
+      reads the list and picks the row, which is why the tasks plugin declares
+      no phrases at all
+  - id: e053
+    text: remind me in twenty minutes to check the oven
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [add_task]
+    risk_tier: 1
+    feature: F14
+    notes: a relative time the brain resolves against the clock before the call
+  - id: e054
+    text: remember my semester ends in may
+    language: en-IN
+    expected_route: rule
+    expected_tool_calls: [remember]
+    risk_tier: 0
+    feature: F15
+  - id: e055
+    text: forget that i use vs code
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [forget]
+    risk_tier: 1
+    feature: F15
+    notes: >-
+      the forget phrases cover the last hour, not one memory by its content;
+      naming which line to drop is the brain's work
+  - id: e056
+    text: write a reply thanking them
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 2
+    feature: F13
+    notes: >-
+      the brain writes the draft and the plugin delivers it, so there is no
+      phrase that could reach write_draft with anything to deliver
+  - id: e057
+    text: put that email on my clipboard
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 2
+    feature: F13
+    notes: >-
+      names the destination the user wants; the draft itself is from the turn
+      before, which only the brain is holding
+  - id: e058
+    text: what does this say
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [read_clipboard]
+    risk_tier: 2
+    feature: F12
+    notes: >-
+      the gatherers declare no phrases on purpose (F12 §4.1) - a phrase here
+      would read the clipboard out loud instead of explaining it
+  - id: e059
+    text: give me the briefing again
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [list_tasks]
+    risk_tier: 0
+    feature: F16
+    notes: >-
+      the briefing itself is sent on start and cannot be asked for (F16 §4.1);
+      asking again is answered from the same two reads
+  - id: e060
+    text: run focus mode for an hour
+    language: en-IN
+    expected_route: llm
+    expected_tool_calls: [start_mode]
+    risk_tier: 1
+    feature: F11
+    notes: >-
+      "start {name} mode" is a declared phrase but this wording puts a duration
+      after it, which no slot holds; the brain starts the mode and the hour is
+      not kept anywhere yet (T2.51)
+  - id: h032
+    text: kal bank ko call karne ka task add karo
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [add_task]
+    risk_tier: 1
+    feature: F14
+    notes: kal is resolved to a date before the call
+  - id: h033
+    text: mere tasks batao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [list_tasks]
+    risk_tier: 0
+    feature: F14
+    notes: the tasks plugin declares no phrases, for the reason e052 gives
+  - id: h034
+    text: form wala task done kar do
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [complete_task]
+    risk_tier: 1
+    feature: F14
+    notes: >-
+      wala points at a task by what it is about, which is a reference the brain
+      resolves against the list
+  - id: h035
+    text: yaad rakho mera semester may me khatam hai
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [remember]
+    risk_tier: 0
+    feature: F15
+  - id: h036
+    text: pichle ek ghante ka sab bhool jao
+    language: hinglish
+    expected_route: rule
+    expected_tool_calls: [forget]
+    risk_tier: 1
+    feature: F15
+  - id: h037
+    text: vs code wali baat bhool jao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [forget]
+    risk_tier: 1
+    feature: F15
+    notes: one memory named by its content, as e055 is in English
+  - id: h038
+    text: message likho ki main late aaunga
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [write_draft]
+    risk_tier: 2
+    feature: F13
+    notes: the ki clause is the message, which the brain writes before delivering
+  - id: h039
+    text: isme kya likha hai
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [read_clipboard]
+    risk_tier: 2
+    feature: F12
+    notes: e058 in Hinglish, and the same reason it reaches no phrase
+  - id: h040
+    text: screenshot lekar batao
+    language: hinglish
+    expected_route: llm
+    expected_tool_calls: [capture_screen]
+    risk_tier: 2
+    feature: F12
+    notes: >-
+      asks for the picture and an explanation in one breath; the model chooses
+      the gatherer, and whether the picture can be read depends on the provider
+      (T2.29)

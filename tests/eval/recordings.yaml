@@ -1,0 +1,199 @@
+# What the model did, for every golden command the set expects the brain to
+# answer with a tool (T2.23). `recorded.py` says what a recording is and what
+# it is not; in short, this file is the provider's half and the suite checks
+# Scout's half against it.
+#
+# A step is either a tool call -- `tool` is the `plugin.tool` name, `arguments`
+# what the model asked for -- or a closing `text`. Arguments are validated
+# against the plugin manifest exactly as a live model's would be, so a
+# recording cannot ask for something a real call could not.
+#
+# `FORM_TASK_ID` and `BANK_TASK_ID` are substituted with the ids of the two
+# tasks `conftest.py` seeds: a recording cannot hold an id that is made when
+# the row is inserted.
+#
+# Several rows record a read before an action -- `list_tasks` then
+# `complete_task` -- because that is what naming a task by what it is about
+# takes. The golden row names the call that matters; the suite checks that the
+# expected calls happened in order, and that nothing of a higher tier did.
+
+recordings:
+  # --- F12 Explain the clipboard or the screen ------------------------------
+  e037:
+    - tool: clipboard.read_clipboard
+    - text: >-
+        It is a Windows permission error: the program was denied access to
+        something it tried to open. Running it as your own user from your own
+        folder usually fixes it.
+  e038:
+    - tool: clipboard.read_clipboard
+    - text: What you copied is an error message about access being denied.
+  e039:
+    - tool: screen.capture_screen
+      arguments: {scope: window}
+    - text: >-
+        I took a picture of the window, but this model cannot read one. Copy
+        the text of the dialog and I will explain it.
+  e058:
+    - tool: clipboard.read_clipboard
+    - text: It says access to the file was denied.
+  h024:
+    - tool: clipboard.read_clipboard
+    - text: Yeh permission error hai, access deny ho gaya hai.
+  h025:
+    - tool: clipboard.read_clipboard
+    - text: Jo copy kiya tha woh ek access denied error hai.
+  h039:
+    - tool: clipboard.read_clipboard
+    - text: Isme likha hai ki file kholne ki permission nahi mili.
+  h040:
+    - tool: screen.capture_screen
+      arguments: {scope: window}
+    - text: >-
+        Screenshot le liya, par yeh model tasveer nahi padh sakta. Text copy
+        karke bhejiye to main samjha dunga.
+
+  # --- F13 Drafts -----------------------------------------------------------
+  e040:
+    - tool: drafts.write_draft
+      arguments:
+        text: |-
+          Dear Professor,
+
+          I am writing to ask for a short extension on the assignment due this
+          week. I have been unwell for the last few days and would be grateful
+          for two more days to finish it properly.
+
+          Thank you for considering it.
+        destination: clipboard
+    - text: The draft is on your clipboard; read it and send it yourself.
+  e041:
+    - tool: drafts.write_draft
+      arguments:
+        text: >-
+          Running a little late, sorry -- should be there in about twenty
+          minutes.
+        destination: clipboard
+    - text: Copied, so you can paste it where you need it.
+  e056:
+    - tool: drafts.write_draft
+      arguments:
+        text: >-
+          Thank you so much for this -- it is exactly what I needed, and I
+          appreciate you turning it around so quickly.
+        destination: clipboard
+    - text: The reply is ready for you to read.
+  e057:
+    - tool: drafts.write_draft
+      arguments:
+        text: >-
+          Dear Professor,
+
+          Thank you for the extension. I will send the finished assignment by
+          Friday.
+        destination: clipboard
+    - text: Put it on your clipboard.
+  h026:
+    - tool: drafts.write_draft
+      arguments:
+        text: >-
+          Respected Professor, main assignment ke liye do din ka extension
+          chahta hoon, tabiyat theek nahi thi. Dhanyavaad.
+        destination: clipboard
+    - text: Draft clipboard pe hai, padh kar bhej dijiye.
+  h038:
+    - tool: drafts.write_draft
+      arguments:
+        text: Main thoda late aaunga, bees minute mein pahunch jaunga.
+        destination: clipboard
+    - text: Message likh diya hai.
+
+  # --- F14 Tasks and reminders ----------------------------------------------
+  e043:
+    - tool: tasks.add_task
+      arguments: {title: submit the form, remind_at: at six}
+    - text: Saved, and I will remind you at six.
+  e044:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - text: You have two open tasks.
+  e045:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - tool: tasks.complete_task
+      arguments: {task_id: FORM_TASK_ID}
+    - text: Marked the form task as done.
+  e046:
+    - tool: tasks.add_task
+      arguments: {title: call the bank, remind_at: tomorrow}
+    - text: Added it for tomorrow.
+  e050:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - text: Two things are open, and one of them is due at six.
+  e052:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - tool: tasks.cancel_task
+      arguments: {task_id: BANK_TASK_ID}
+    - text: Cancelled the bank task.
+  e053:
+    - tool: tasks.add_task
+      arguments: {title: check the oven, remind_at: in twenty minutes}
+    - text: I will remind you in twenty minutes.
+  e059:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - text: Two open tasks, one due at six this evening.
+  h028:
+    - tool: tasks.add_task
+      arguments: {title: form bharna hai, remind_at: shaam ko}
+    - text: Shaam ko yaad dila dunga.
+  h030:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - text: Aaj do kaam hain, ek chhe baje ka hai.
+  h032:
+    - tool: tasks.add_task
+      arguments: {title: bank ko call karna hai, remind_at: kal}
+    - text: Kal ke liye add kar diya.
+  h033:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - text: Do tasks khule hain.
+  h034:
+    - tool: tasks.list_tasks
+      arguments: {status: open}
+    - tool: tasks.complete_task
+      arguments: {task_id: FORM_TASK_ID}
+    - text: Form wala task done kar diya.
+
+  # --- F15 Memory -----------------------------------------------------------
+  e049:
+    - tool: memory.recall
+      arguments: {query: about me}
+    - text: You use vs code, and that is all you have asked me to remember.
+  e055:
+    - tool: memory.forget
+      arguments: {what: vs code}
+    - text: Forgotten.
+  h037:
+    - tool: memory.forget
+      arguments: {what: vs code}
+    - text: Bhool gaya.
+
+  # --- F10 and F11 ----------------------------------------------------------
+  e051:
+    - tool: web.open_url
+      arguments: {url: "https://leetcode.com"}
+    - text: Opened the site you practise on.
+  h031:
+    - tool: web.open_url
+      arguments: {url: "https://leetcode.com"}
+    - text: Site khol di.
+  e060:
+    - tool: modes.start_mode
+      arguments: {name: focus}
+    - text: >-
+        Focus mode is on. I cannot end it after an hour yet, so say "stop the
+        mode" when you are done.
