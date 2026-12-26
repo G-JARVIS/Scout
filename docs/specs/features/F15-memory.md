@@ -218,4 +218,4 @@ Still open after T2.19:
   the proposal path has every piece except the judgement. `propose_memory` on
   the core holds a line and asks; nothing calls it yet. A heuristic that
   proposes the wrong things is worse than a Scout that proposes nothing, so it
-  is recorded as T3.21 rather than guessed at here.
+  is recorded as T3.30 rather than guessed at here.

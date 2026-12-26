@@ -110,7 +110,7 @@ means infrastructure with no feature ID of its own.
 | T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
 | T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Done |
 | T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Done |
-| T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
+| T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Done |
 | T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
 | T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
 | T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
@@ -126,7 +126,7 @@ means infrastructure with no feature ID of its own.
 | T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Done |
 | T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
-| T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
+| T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F18 | IP | Done |
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Done |
 | T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Done |
 | T2.45 | Pin the fastembed model in `models.toml` with a digest, or write the exception into `04-security-privacy.md`; today it is fetched and verified by fastembed | F15 | SC | Done |
@@ -153,9 +153,9 @@ for, not promises the beta is breaking.
 | T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Not started |
 | T3.2 | Action log panel listing every action with tier, confirmation and outcome | F17 | IP | Not started |
 | T3.3 | Undo for reversible actions from `undo_json` | F17 | BD | Not started |
-| T3.4 | Setup wizard, all seven steps, measured under 10 minutes | F18 | IP | Not started |
+| T3.4 | Time the seven setup steps on a clean Windows 11 account against the ten-minute target; the wizard itself landed in T2.41 | F18 | IP | Not started |
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
-| T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Not started |
+| T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
 | T3.8 | Export everything as a JSON zip and delete everything | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
@@ -169,7 +169,7 @@ for, not promises the beta is breaking.
 | T3.17 | Usage stats dashboard | F23 | IP | Not started |
 | T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
 | T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
-| T3.20 | `release.yml`: build, bundle, sign, generate the SBOM, publish the release | INF | VC | Not started |
+| T3.20 | `release.yml` beyond the beta: sign the installer and publish the release outright instead of drafting it (build, bundle and SBOM landed in T2.24) | INF | VC | Not started |
 | T3.21 | Code signing: SignPath Foundation application or a purchased certificate | INF | VC | Not started |
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
@@ -179,6 +179,8 @@ for, not promises the beta is breaking.
 | T3.27 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses (was T2.47). **Moved:** waiting on an upstream release, and the vulnerable path is one Scout does not call. | F15 | SC | Not started |
 | T3.28 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left (was T2.48). **Moved:** explain-screen works on `gemini`, which is what the beta ships with; this widens it rather than enabling it. | F12 | VC | Not started |
 | T3.29 | A mode with a duration: "run focus mode for an hour" starts the mode and drops the hour, which nothing records and nothing ends (was T2.51). **Moved:** the golden set routes that wording to the brain, so it is a feature to add rather than a promise being broken. | F11 | BD | Not started |
+| T3.31 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point (was T2.53). **Moved:** the wizard's microphone step works and names the device; a meter is reassurance, and it needs the capture path running before the wizard is done with it. | F18 | IP | Not started |
+| T3.32 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them (was T2.54). **Moved:** setup writes every setting the beta needs and the file is editable; a screen for changing them later is the next version's work, not this one's. | F18 | IP | Not started |
 | T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
 
 ## Not scheduled
