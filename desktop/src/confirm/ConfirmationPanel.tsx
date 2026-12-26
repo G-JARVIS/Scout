@@ -92,7 +92,19 @@ export function ConfirmationPanel({
             <dt>{name}</dt>
             {/* Shown as received: the core masked it, and the shell does not
                 reformat what it was given. */}
-            <dd>{String(value)}</dd>
+            {name === "preview" ? (
+              // What would leave the device, all of it. It scrolls so that a
+              // long page does not push the buttons off the panel.
+              <dd
+                data-testid="preview"
+                tabIndex={0}
+                className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words"
+              >
+                {String(value)}
+              </dd>
+            ) : (
+              <dd>{String(value)}</dd>
+            )}
           </div>
         ))}
       </dl>

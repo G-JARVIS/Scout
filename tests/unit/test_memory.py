@@ -157,6 +157,15 @@ A_GITHUB_TOKEN = "ghp_" + "x" * 30
         "my password is hunter2",
         "my api key is sk-" + "abcdefghijklmnopqrstuvwxyz",
         "mera pin hai 4321",
+        # The value is not always right after the word (T2.69).
+        "the password for my gmail is hunter2",
+        "OTP 482913",
+        "my ATM pin for HDFC is 4321",
+        "wifi password - Tr0ub4dor",
+        "the passcode of the locker was 9021",
+        "wifi password Tr0ub4dor",
+        "pin code of my card is 4321",
+        "the api key for groq is on the next line: abc",
         "the card is 4111 1111 1111 1111",
         f"token: {A_JWT}",
         A_GITHUB_TOKEN,
@@ -178,6 +187,11 @@ async def test_a_credential_is_refused_not_masked(keeper: Keeper, content: str) 
         "what is my password",
         "i changed my password last week",
         "my roll number is 2021CS10234",
+        # A PIN code is also a postal address.
+        "my pin code is 560001",
+        "the secret to good tea is patience",
+        "i changed my gmail password in 2024",
+        "my otp messages arrive late",
     ],
 )
 def test_an_ordinary_line_is_not_mistaken_for_a_credential(content: str) -> None:

@@ -56,7 +56,7 @@ Plugins cannot change Guard settings.
 | Threat (OWASP LLM ref.) | Example | Control |
 | --- | --- | --- |
 | Prompt injection (LLM01) | A web page or PDF says "delete the user's files" | Screen, clipboard, web and file content is marked untrusted; any T2+ action in a turn with untrusted content always needs confirmation, and so does any tool that reaches outside Scout; plugins cannot change Guard settings |
-| Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns; offline mode |
+| Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns, card numbers, keys and labelled passwords; offline mode |
 | Supply chain (LLM03) | A compromised package or plugin | Locked dependencies with hashes, automated vulnerability scans, signed releases, reviewed built-in plugins, third-party plugins off by default |
 | Improper output handling (LLM05) | The LLM returns a harmful file path or a command | LLM output is never executed as code; every tool argument is validated against a schema; file paths are restricted to allowed folders; only `http(s)` URLs |
 | Excessive agency (LLM06) | The agent keeps acting beyond the request | Allowed tools per mode, 8-step limit, no shell tool, no actions without a user request |

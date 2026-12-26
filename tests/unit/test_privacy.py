@@ -92,3 +92,54 @@ def test_an_email_in_a_sentence_keeps_the_sentence() -> None:
     masked = mask("Forward it to priya@example.org before Friday please.")
 
     assert masked.text == "Forward it to [email @example.org] before Friday please."
+
+
+# --- Cards, keys and named passwords (T2.69) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "written", ["4111 1111 1111 1111", "4111-1111-1111-1111", "4111111111111111", "378282246310005"]
+)
+def test_a_card_number_keeps_only_its_last_four_digits(written: str) -> None:
+    """Sixteen digits hold a twelve-digit run, so the card has to be looked for
+    first or it is called an Aadhaar number and part of it stays."""
+    masked = mask(f"card {written} exp 12/29")
+
+    assert masked.text == f"card [card ...{written[-4:]}] exp 12/29"
+    assert masked.counts == {"card number": 1}
+
+
+# Assembled, not written out: see `test_memory.py`.
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-" + "a1B2" * 6,
+        "gsk_" + "a1B2" * 6,
+        "ghp_" + "x" * 30,
+        "AIza" + "a1B2" * 8,
+        "AKIA" + "ABCD1234" * 2,
+        ".".join(("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxIn0", "notasignature")),
+    ],
+)
+def test_a_key_is_masked_whole(key: str) -> None:
+    masked = mask(f"use {key} for now")
+
+    assert masked.text == "use [key] for now"
+    assert masked.counts == {"key": 1}
+
+
+def test_a_private_key_is_masked_to_its_end() -> None:
+    begin, end = ("-----" + word + " RSA PRIVATE KEY-----" for word in ("BEGIN", "END"))
+
+    assert mask(f"a\n{begin}\nMIIabc\ndef==\n{end}\nb").text == "a\n[key]\nb"
+    assert mask(f"a\n{begin}\nMIIabc\ndef==").text == "a\n[key]", "or to where it was cut"
+
+
+@pytest.mark.parametrize("line", ["password: hunter2", "PASSWORD = hunter2", "otp: 482913"])
+def test_a_value_beside_the_word_for_it_is_masked(line: str) -> None:
+    masked = mask(f"user: ravi\n{line}\nhost: x")
+
+    assert line.rsplit(maxsplit=1)[-1] not in masked.text
+    assert masked.text.startswith("user: ravi\n")
+    assert masked.text.endswith("\nhost: x")
+    assert masked.counts == {"password": 1}

@@ -1117,6 +1117,35 @@ async def test_the_preview_says_what_is_being_sent_and_where(built: dict[str, An
     assert asked.untrusted
 
 
+async def test_the_preview_holds_everything_that_would_be_sent(
+    built: dict[str, Any], clipboard: FakeClipboard
+) -> None:
+    """A yes covers what the user could read, so the end of a long page has to
+    be there to be read."""
+    clipboard.text = "word " * 1_000 + "and the last line"
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "clipboard.read_clipboard", {}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain this"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    preview = asked.args_preview["preview"]
+    assert preview.endswith("and the last line")
+    assert any(preview in message.text for message in provider.conversations[-1].messages)
+
+
 async def test_saying_no_to_the_preview_sends_nothing(
     built: dict[str, Any], clipboard: FakeClipboard
 ) -> None:

@@ -103,13 +103,12 @@ and two spare: a provider is told the type because it has to decode the bytes,
 and guessing wrong there is a provider error rather than a wrong picture.
 """
 
-PREVIEW_CHARACTERS = 2000
-"""How much of the content the preview shows.
+MOST_SHARED = 100_000
+"""How much of the content one yes may send, and so how much the preview holds.
 
-Long enough to recognise a page or a message, short enough to read before
-deciding. What is *sent* is not truncated: the preview says how many characters
-there are in total, and a user who wants to see all of it can read it where
-they copied it from.
+The same figure for both, because a yes covers what the user could have read:
+the panel scrolls, and nothing is sent that is not in it (T2.69). It is as much
+as the clipboard is ever read (`capabilities/clipboard.py`).
 """
 
 CONFIRMATION_SECONDS = 60.0
@@ -947,7 +946,7 @@ class Pipeline:
         facts and are deliberately not the same dict.
         """
         masked = mask(disclosure.text) if self._mask else None
-        shared = masked.text if masked is not None else disclosure.text
+        shared = (masked.text if masked is not None else disclosure.text)[:MOST_SHARED]
         where = self._provider.name if self._provider is not None else "nowhere"
         picture = await _picture(disclosure.image)
 
@@ -971,7 +970,7 @@ class Pipeline:
             # there to prevent.
             "image_bytes": 0 if picture is None else picture.size,
         }
-        shown = {**recorded, "preview": shared[:PREVIEW_CHARACTERS]}
+        shown = {**recorded, "preview": shared}
         if disclosure.image is not None:
             # The path, so the panel can show the user the picture they are
             # being asked about. Approving a picture nobody has seen is not

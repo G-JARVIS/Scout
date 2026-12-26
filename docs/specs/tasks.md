@@ -148,6 +148,7 @@ means infrastructure with no feature ID of its own.
 | T2.66 | A user's plugin cannot give a tool a lower tier than its permissions allow, and the approval screen lists the tools and says a plugin is not confined | F10 | VC | Done |
 | T2.67 | One request may call eight tools however they are asked for, and a reply is bounded in time and in size | F8 | VC | Done |
 | T2.68 | The daily token budget is kept in the database, starts again each day and always has a figure, and a minute holds 30 requests | F8 | VC | Done |
+| T2.69 | Card numbers, keys and labelled passwords are masked before anything is sent, more ways of saying a password are refused as memories, and the preview holds all that would be sent | F12, F15 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the
