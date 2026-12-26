@@ -148,6 +148,12 @@ What the beta ships (T2.24), and what follows from being unsigned:
 - The core is packaged with PyInstaller as a folder (`packaging/scout-core.spec`)
   and carried inside the installer as a Tauri resource; the shell finds it
   beside its own resources, falling back to `python -m scout` in a checkout.
+  That resource lives in `tauri.bundle.conf.json`, which only the release
+  workflow merges in. Tauri checks every resource path when the crate is
+  *compiled*, so a path that exists only after a release build cannot sit in
+  the base configuration: it made `cargo clippy` fail in CI, where nothing
+  builds the core. The override holds that one setting and nothing else, since
+  a release built from values CI never checks is worse than no override.
 - The installer is a per-user NSIS build: no administrator, nothing written
   outside the user's own profile. `04-security-privacy.md` §2 rules out any
   other kind, and that is in the executable's manifest as well as in the code.

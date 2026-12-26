@@ -81,7 +81,11 @@ weights outside setup.
     can add a step without repeating the whole wizard.
 11. The installer is per-user: no administrator, nothing outside the user's own
     profile, no service. It carries the core and the registry of weights, and
-    never the weights themselves.
+    never the weights themselves. The one setting that names the packaged core
+    is kept in `tauri.bundle.conf.json` and merged in only by the release
+    workflow: Tauri checks resource paths when the crate is compiled, so a path
+    that exists only after a release build would make the ordinary Rust checks
+    fail everywhere else.
 
 ## 5. Interfaces
 

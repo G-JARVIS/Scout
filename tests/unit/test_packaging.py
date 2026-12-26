@@ -18,6 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 SPEC = ROOT / "packaging" / "scout-core.spec"
 CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
+BUNDLE_CONF = ROOT / "desktop" / "src-tauri" / "tauri.bundle.conf.json"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 SIDECAR = ROOT / "desktop" / "src-tauri" / "src" / "sidecar.rs"
 
@@ -30,6 +31,13 @@ def spec() -> str:
 @pytest.fixture
 def bundle() -> dict[str, object]:
     conf = json.loads(CONF.read_text(encoding="utf-8"))
+    assert isinstance(conf["bundle"], dict)
+    return conf["bundle"]
+
+
+@pytest.fixture
+def release_bundle() -> dict[str, object]:
+    conf = json.loads(BUNDLE_CONF.read_text(encoding="utf-8"))
     assert isinstance(conf["bundle"], dict)
     return conf["bundle"]
 
@@ -117,10 +125,39 @@ def test_the_installer_needs_no_administrator(bundle: dict[str, object]) -> None
     assert nsis["installMode"] == "currentUser"
 
 
-def test_the_installer_carries_the_core(bundle: dict[str, object]) -> None:
-    resources = bundle["resources"]
+def test_the_installer_carries_the_core(release_bundle: dict[str, object]) -> None:
+    resources = release_bundle["resources"]
     assert isinstance(resources, dict)
     assert resources == {"../../dist/scout-core": "core"}
+
+
+def test_the_base_config_points_at_nothing_that_has_to_be_built_first(
+    bundle: dict[str, object],
+) -> None:
+    """Tauri's build script checks every resource path when the crate is
+    *compiled*, not when it is bundled. With `bundle.resources` in the base
+    config, `cargo clippy` failed in CI -- where nothing builds the core -- so a
+    check that has nothing to do with packaging could only pass on a machine
+    that was making a release. The one setting that needs the core on disk
+    lives in `tauri.bundle.conf.json` and is merged in by the release workflow.
+    """
+    assert "resources" not in bundle
+
+
+def test_the_release_merges_the_bundle_config_in(release: str) -> None:
+    """The other half of it: a setting nobody merges is a setting that does
+    nothing, and the installer would ship with no core at all."""
+    assert "--config src-tauri/tauri.bundle.conf.json" in release
+    merge_at = release.index("tauri.bundle.conf.json")
+    core_at = release.index("scripts/build_core.py")
+    assert core_at < merge_at, "the core must exist before the path is checked"
+
+
+def test_the_bundle_config_carries_nothing_else(release_bundle: dict[str, object]) -> None:
+    """A release-only override is a place for settings to hide: a release built
+    from different values than the ones CI checks is worse than no override at
+    all. Only the resource, and only because of where it points."""
+    assert set(release_bundle) == {"resources"}
 
 
 def test_the_shell_looks_where_the_installer_puts_it() -> None:

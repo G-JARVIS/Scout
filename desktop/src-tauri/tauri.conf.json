@@ -37,9 +37,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "resources": {
-      "../../dist/scout-core": "core"
-    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

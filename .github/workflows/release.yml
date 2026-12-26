@@ -143,8 +143,18 @@ jobs:
       # (section 11, and `04-security-privacy.md` section 2 -- Scout never
       # elevates). Unsigned for the beta, which SmartScreen will warn about;
       # the certificate is T3.21.
+      #
+      # `tauri.bundle.conf.json` is merged in here and nowhere else. It holds
+      # the one setting that points at a path which does not exist until the
+      # step above has run: `bundle.resources`. Tauri's build script checks
+      # every resource path when the crate is *compiled*, so keeping it in the
+      # base config made `cargo clippy` fail in CI, where nothing builds the
+      # core -- a check that could not pass on a machine that was not making a
+      # release.
       - name: Build the installer
-        run: pnpm --dir desktop exec tauri build --bundles nsis
+        run: >
+          pnpm --dir desktop exec tauri build --bundles nsis
+          --config src-tauri/tauri.bundle.conf.json
 
       # Section 7 step 4. A bill of materials is a supply-chain control
       # (LLM03), not paperwork: it is what makes a later advisory answerable.
