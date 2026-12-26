@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -149,7 +149,11 @@ async def test_the_chain_still_verifies_after_a_click(session: Any, connection: 
     first = a_task(connection, "one")
     second = a_task(connection, "two")
 
-    for task_id, status in ((first, "done"), (second, "cancelled")):
+    pairs: tuple[tuple[str, Literal["done", "cancelled"]], ...] = (
+        (first, "done"),
+        (second, "cancelled"),
+    )
+    for task_id, status in pairs:
         await session.handle(
             TasksUpdated(payload=TasksUpdatedPayload(task_id=UUID(task_id), status=status))
         )

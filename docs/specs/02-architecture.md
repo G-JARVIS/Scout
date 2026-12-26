@@ -169,7 +169,7 @@ Every choice is free, runs on an 8 GB laptop, and has a fallback.
 | Windows automation | pywinauto (UI Automation), keyboard, pycaw, screen-brightness-control, mss | Covers apps, typing, volume, brightness, screenshots | pyautogui |
 | Browser automation | Playwright with a separate profile | Reliable and isolated from the user's main browser | — |
 | Storage | SQLite + SQLCipher, sqlite-vec | One encrypted file, no server | — |
-| Embeddings | fastembed with a small model (384 dimensions) | Local memory search | — |
+| Embeddings | fastembed with a small model (384 dimensions) | Local memory search | Files pinned in `models.toml`; fastembed never downloads (T2.45) |
 | Secrets | keyring (Windows Credential Manager) | OS-level protection | — |
 | Scheduler and notifications | APScheduler, Tauri notifications | Reminders and timers | — |
 | Packaging | PyInstaller (core exe) inside a Tauri NSIS installer | One installer for both processes | — |

@@ -17,7 +17,15 @@ from pathlib import Path
 
 import pytest
 
-from scout.memory import DIMENSIONS, Keeper, LooksLikeASecretError, looks_like_a_secret
+from scout.memory import (
+    DIMENSIONS,
+    FOLDER,
+    FastEmbedder,
+    Keeper,
+    LooksLikeASecretError,
+    ModelMissingError,
+    looks_like_a_secret,
+)
 from scout.store import Connection, apply_migrations, open_database
 from scout.store.repositories import Store
 
@@ -351,3 +359,52 @@ async def test_the_panel_is_told_whenever_the_set_changes(connection: Connection
     await keeper.forget(kept.id)
 
     assert len(told) == 4
+
+
+# --- Where the embedder's files come from (T2.45) ----------------------------
+
+
+def test_an_embedder_with_no_folder_is_not_installed() -> None:
+    """Given no folder, fastembed would download the model itself. That is the
+    road T2.45 closed, so "no folder" means "no vectors"."""
+    assert not FastEmbedder().installed
+
+
+def test_an_empty_folder_is_not_installed(tmp_path: Path) -> None:
+    assert not FastEmbedder(folder=tmp_path).installed
+
+
+def test_the_weights_being_there_is_what_counts(tmp_path: Path) -> None:
+    (tmp_path / "model_optimized.onnx").write_bytes(b"not really an onnx file")
+    assert FastEmbedder(folder=tmp_path).installed
+
+
+async def test_a_missing_model_raises_rather_than_downloading(tmp_path: Path) -> None:
+    """The check happens before fastembed is even imported: its own answer to a
+    missing file is to fetch it, and a fetch at first use is exactly what this
+    stops."""
+    with pytest.raises(ModelMissingError, match="fetch_models"):
+        await FastEmbedder(folder=tmp_path).embed("remember this")
+
+
+def test_the_folder_matches_what_the_registry_installs() -> None:
+    """`models.toml` writes the files into `models/<FOLDER>`; `main.py` reads
+    them from `models_dir / FOLDER`. One name, so a rename cannot split them."""
+    assert FOLDER == "bge-small-en-v1.5"
+
+
+async def test_a_core_with_no_installed_model_still_remembers(
+    connection: Connection, tmp_path: Path
+) -> None:
+    """The promise in `embed.py`: the fact is the point, the vector is how it
+    is found again. An absent model costs the second, not the first."""
+    keeper = Keeper(connection, embedder=FastEmbedder(folder=tmp_path), clock=lambda: NOW)
+
+    proposal = keeper.propose("my sister's name is Mira", kind="fact")
+    assert proposal is not None
+    remembered = await keeper.approve(proposal.id)
+
+    assert remembered is not None
+    found = await keeper.recall("sister")
+    assert [row.content for row in found] == ["my sister's name is Mira"]
+    assert connection.execute("SELECT COUNT(*) FROM memory_vectors").fetchone()[0] == 0

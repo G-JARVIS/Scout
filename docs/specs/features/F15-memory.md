@@ -164,7 +164,8 @@ Guard rules specific to this feature:
   384 dimensions, which is what the table declares, and small enough to run on
   a CPU beside everything else Scout is doing. The name is pinned in
   `scout.memory.embed`, because changing it changes every vector and is
-  therefore a migration rather than a setting.
+  therefore a migration rather than a setting. Its files are pinned by digest
+  in `models.toml` since T2.45, like every other model Scout loads.
 
 Settled in T2.17 to T2.19:
 
@@ -195,9 +196,13 @@ Settled in T2.17 to T2.19:
 
 Still open after T2.19:
 
-- The embedding model is fetched by fastembed on first use and verified by
+- ~~The embedding model is fetched by fastembed on first use and verified by
   fastembed, not pinned in `models.toml` with a digest like every other model
-  Scout downloads. That is a gap in the supply-chain rule of
-  `04-security-privacy.md` and is recorded as T2.45, not waved away: it needs
-  either a pinned mirror of the ONNX files or an explicit exception written
-  into the security spec.
+  Scout downloads.~~ **Closed (T2.45).** Five entries in `models.toml`, pinned
+  at one revision of `Qdrant/bge-small-en-v1.5-onnx-Q` with a SHA-256 each:
+  the weights, the tokenizer, its configuration, the model configuration and
+  the special-token map. `FastEmbedder` is given that folder and told to use
+  it as it stands, so nothing is downloaded at a user's first memory and
+  nothing unverified is loaded. With the files absent it does not fetch them:
+  it raises, and `Keeper` falls back to matching words, which is the same
+  behaviour a core with no model configured already had.

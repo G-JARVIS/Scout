@@ -91,6 +91,7 @@ from scout.ipc.messages import (
     TasksUpdatedPayload,
 )
 from scout.log import configure_logging, get_logger
+from scout.memory import FOLDER as EMBEDDER_FOLDER
 from scout.memory import FastEmbedder, Keeper
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
@@ -350,7 +351,7 @@ class _Session:
         # F15. The embedder is lazy: the model is 130 MB and most starts never
         # touch a memory, so it is loaded on the first one that does.
         self.memory = Keeper(
-            connection, embedder=FastEmbedder(cache_dir=paths.models_dir / "fastembed")
+            connection, embedder=FastEmbedder(folder=paths.models_dir / EMBEDDER_FOLDER)
         )
         self.host = host
         host.capabilities = replace(
