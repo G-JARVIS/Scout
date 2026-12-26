@@ -134,6 +134,9 @@ means infrastructure with no feature ID of its own.
 | T2.49 | Look at a real screenshot in the confirmation panel on a running build: T2.29's asset-protocol scope (`$LOCALDATA/Scout/cache/*.png`) and the `protocol-asset` feature are checked by `cargo clippy`, which passes, but nothing has drawn an actual picture through it yet | F12 | IP | Not started |
 | T2.50 | Replace the 18 golden commands T2.23 took from the feature specs with wordings from the team's own daily use, and the Hinglish clips they were spoken from; a set written by the people who built the router tests the router | INF | All | Not started |
 | T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Done |
+| T2.55 | Make the installed app start: shipped plugins read from the bundle and never from the user's folder, the installed shell's origin accepted, `hello` handed on so the briefing and setup status are sent, a logon entry that starts the shell and needs no administrator, the files the build left out, and a release step that runs the built core | F9, F10, F16 | VC | Done |
+| T2.56 | What the core sends as it starts is sent before the shell has connected, and dropped: the open tasks, the plugin list with its approval requests, and any reminder that came due while Scout was off. Send them when the shell says `hello`, as the briefing is | F10, F14 | VC | Not started |
+| T2.57 | Decide what an update does to the shipped plugins: their files change with the release, so the checksum rule (F10 §4.4) puts each changed one back to pending and asks the user to approve Scout's own plugins again | F10 | IP | Not started |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the
@@ -142,7 +145,8 @@ ship the model), T2.49 (look at a real screenshot in the confirmation panel on a
 running build) and T2.50 (replace the golden commands written from the specs
 with the team's own daily wordings). Every one of them needs a person, a
 machine or a recording; none of them can be closed by writing code, which is
-why they are the gate rather than a backlog. Seven others moved to Phase 3,
+why they are the gate rather than a backlog. T2.56 and T2.57 are the exceptions:
+both came out of running the installed app for the first time (T2.55). Seven others moved to Phase 3,
 each with its reason in the row: they are features to add or releases to wait
 for, not promises the beta is breaking.
 

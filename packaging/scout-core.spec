@@ -23,6 +23,8 @@
 
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
+
 ROOT = Path(SPECPATH).parent
 
 # The weights registry. PyInstaller puts it in the build's `_internal` folder,
@@ -31,9 +33,24 @@ ROOT = Path(SPECPATH).parent
 # core works built, installed or run from source.
 datas = [(str(ROOT / "models.toml"), ".")]
 
-# Every shipped plugin, plus the modules the core reaches by name.
+# Whatever the package keeps beside its code, which today is the schema: numbered
+# SQL files the store applies to a new database. By what they are not, so that
+# the next one is carried without anybody remembering this list.
+PACKAGE = ROOT / "core" / "src" / "scout"
+for path in sorted(PACKAGE.rglob("*")):
+    if path.is_file() and path.suffix not in {".py", ".pyc", ".typed"}:
+        datas.append((str(path), str(Path("scout") / path.relative_to(PACKAGE).parent)))
+
+# The pronunciation tables the voice reads from its own folder. Without them the
+# voice loads and cannot say a word.
+datas += collect_data_files("piper_tts", includes=["espeak-ng-data/**"])
+
+# The whole of `scout`, not what the core itself happens to import: a plugin is
+# loaded from its folder, so what it imports is invisible here, and dictation was
+# the one that needed a module nothing else did. Then the packages reached by
+# name, and every shipped plugin.
 hiddenimports = [
-    "scout.plugins.host",
+    *collect_submodules("scout"),
     "sqlcipher3",
     "sqlite_vec",
 ]
@@ -50,10 +67,15 @@ for plugin in sorted((ROOT / "plugins").iterdir()):
         if path.is_file() and "tests" not in path.parts and "__pycache__" not in path.parts:
             datas.append((str(path), str(Path("plugins") / path.relative_to(ROOT / "plugins").parent)))
 
+# The vector extension is a library that SQLite loads by path, not a module
+# Python imports, so naming the package above brings its code and leaves the
+# library behind. The store does not open without it, and neither does the core.
+binaries = collect_dynamic_libs("sqlite_vec")
+
 analysis = Analysis(
     [str(ROOT / "core" / "src" / "scout" / "__main__.py")],
     pathex=[str(ROOT / "core" / "src")],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

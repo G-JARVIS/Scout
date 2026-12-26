@@ -138,6 +138,13 @@ jobs:
       - name: Build the core executable
         run: uv run --project core --group package python scripts/build_core.py --clean
 
+      # The build is run before it is shipped. A core that cannot find its own
+      # plugins starts, connects and answers nothing, and every check that only
+      # looks at files passes.
+      - name: Check the core loads its plugins
+        timeout-minutes: 5
+        run: uv run --project core python scripts/smoke_core.py
+
       # `installMode: currentUser` in tauri.conf.json: no administrator, no
       # Program Files, nothing written outside the user's own profile
       # (section 11, and `04-security-privacy.md` section 2 -- Scout never
