@@ -66,7 +66,8 @@ side of them.
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| ← | `plugins.listed` | id, name, version, state (`loaded`, `pending`, `disabled`, `error`), permissions, tool count |
+| ← | `plugins.listed` | id, name, version, state (`loaded`, `pending`, `disabled`, `error`), permissions, tool count; on every connection and after a change |
+| ← | `plugin.permission.requested` | One for each pending plugin, after the list; on every connection and after a rescan |
 | → | `plugins.rescan` | Discover folders again |
 | → | `plugins.approve` | id, and the exact permission set shown to the user |
 | → | `plugins.set_enabled` | id, enabled |
@@ -204,3 +205,12 @@ Settled in T2.1 to T2.6:
   §6 says every path into approving a plugin is a click, so there has to be a
   click to make. The screen also opens itself when the core asks about a
   pending plugin.
+
+Settled in T2.56:
+
+- **The folders are looked at on start; the shell is told when it connects.**
+  Discovery happens before the core accepts a connection, so an approved
+  plugin works from the first command. The list and the approval requests wait
+  for `hello`, because a frame sent before it is dropped. A shell that
+  reconnects is sent both again, without another look at the folders: it can
+  only approve a plugin with the id of a request it was given.

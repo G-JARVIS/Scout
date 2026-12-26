@@ -26,6 +26,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import pytest
+from structlog.testing import capture_logs
 
 from scout.ipc import messages as m
 from scout.scheduler import Reminders
@@ -50,9 +51,12 @@ class Shell:
 
     def __init__(self) -> None:
         self.frames: list[Any] = []
+        self.connected = True
 
-    async def send(self, frame: Any) -> None:
-        self.frames.append(frame)
+    async def send(self, frame: Any) -> bool:
+        if self.connected:
+            self.frames.append(frame)
+        return self.connected
 
     @property
     def reminders(self) -> list[m.ReminderFiredPayload]:
@@ -184,11 +188,13 @@ async def test_a_reminder_slept_through_fires_once_and_says_it_is_late(
     row = a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3))
 
     await reminders.start()
-    fired = await shell.wait_for_one()
+    assert shell.reminders == [], "nobody has connected yet, so nobody is told yet"
+    await reminders.deliver_missed()
+    await reminders.deliver_missed()
 
+    [fired] = shell.reminders
     assert str(fired.task_id) == row.id
     assert fired.late is True
-    assert len(shell.reminders) == 1, "once, not once per restart loop"
     assert reminders.pending == [], "a time in the past is not waiting for anything"
 
 
@@ -202,10 +208,69 @@ async def test_a_closed_task_is_not_reminded_about(
     a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3), status=status)
 
     await reminders.start()
-    await asyncio.sleep(0.05)
+    await reminders.deliver_missed()
 
     assert shell.reminders == []
     assert reminders.pending == []
+
+
+# --- Nobody listening (T2.56) -----------------------------------------------
+
+
+async def test_a_reminder_nobody_received_is_kept_until_somebody_does(
+    connection: Connection, shell: Shell, reminders: Reminders
+) -> None:
+    """Handing a frame to a closed connection is not telling the user."""
+    row = a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3))
+    shell.connected = False
+    await reminders.start()
+
+    await reminders.deliver_missed()
+    assert shell.reminders == []
+
+    shell.connected = True
+    await reminders.deliver_missed()
+    await reminders.deliver_missed()
+
+    assert [str(fired.task_id) for fired in shell.reminders] == [row.id]
+
+
+async def test_a_reminder_that_was_not_delivered_is_not_logged_as_fired(
+    connection: Connection, shell: Shell, reminders: Reminders
+) -> None:
+    a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3))
+    shell.connected = False
+    await reminders.start()
+
+    with capture_logs() as logged:
+        await reminders.deliver_missed()
+
+    assert "reminder.fired" not in [entry["event"] for entry in logged]
+
+
+async def test_a_kept_reminder_goes_when_its_task_is_closed(
+    connection: Connection, shell: Shell, reminders: Reminders
+) -> None:
+    row = a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3))
+    await reminders.start()
+
+    reminders.cancel(row.id)
+    await reminders.deliver_missed()
+
+    assert shell.reminders == []
+
+
+async def test_a_kept_reminder_given_a_new_time_waits_for_that_one(
+    connection: Connection, shell: Shell, reminders: Reminders
+) -> None:
+    row = a_task(Store(connection), remind_at=datetime.now(UTC) - timedelta(hours=3))
+    await reminders.start()
+
+    reminders.schedule(row.model_copy(update={"remind_at": datetime.now(UTC) + timedelta(hours=1)}))
+    await reminders.deliver_missed()
+
+    assert shell.reminders == []
+    assert reminders.pending == [row.id]
 
 
 # --- Changing one's mind ----------------------------------------------------

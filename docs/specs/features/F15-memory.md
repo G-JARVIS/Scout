@@ -62,7 +62,7 @@ transcript. Any memory written from untrusted content without the user's word.
 | Tool | `forget(id)` | Tier 1 — a delete, even a wanted one, is a write |
 | ← | `memory.proposed` | The line Scout would save and what it had read, for the user to approve |
 | → | `memory.approved` | Saves the proposal |
-| ← | `memories.listed` | Rows for the panel |
+| ← | `memories.listed` | Rows for the panel; on every connection and after a change |
 | → | `memories.updated` | Edit, pin or delete from the panel |
 | → | `memories.forget_recent` | "Forget the last hour", with the window |
 
