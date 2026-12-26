@@ -161,6 +161,15 @@ def clean_up(
     """
     moment = now or datetime.now(UTC)
     limits = windows or windows_from_settings(connection)
+    removed = _expire_rows(connection, limits, moment)
+    if logs_dir is not None and limits.logs_days is not None:
+        removed.log_files = _expire_logs(logs_dir, limits.logs_days, moment)
+    _report(removed)
+    return removed
+
+
+def _expire_rows(connection: Connection, limits: Windows, moment: datetime) -> CleanUp:
+    """The database half, which belongs to the thread that opened the connection."""
     store = Store(connection)
     removed = CleanUp(at=moment)
 
@@ -191,10 +200,10 @@ def clean_up(
     metrics_cutoff = limits.cutoff(limits.metrics_days, moment)
     if metrics_cutoff is not None:
         removed.metrics = store.metrics.expire(metrics_cutoff.date().isoformat())
+    return removed
 
-    if logs_dir is not None and limits.logs_days is not None:
-        removed.log_files = _expire_logs(logs_dir, limits.logs_days, moment)
 
+def _report(removed: CleanUp) -> None:
     log.info(
         "store.retention_ran",
         actions=removed.actions,
@@ -205,7 +214,6 @@ def clean_up(
         metrics=removed.metrics,
         log_files=removed.log_files,
     )
-    return removed
 
 
 def _expire_logs(logs_dir: Path, days: int, now: datetime) -> int:
@@ -280,10 +288,23 @@ class RetentionJob:
         self._task: asyncio.Task[None] | None = None
         self.last: CleanUp | None = None
 
-    def run_once(self) -> CleanUp:
-        """Clean up now, and remember what happened."""
-        self.last = clean_up(self._connection, logs_dir=self._logs_dir)
-        return self.last
+    async def run_once(self) -> CleanUp:
+        """Clean up now, and remember what happened.
+
+        Two halves, deliberately: the rows go on this thread, because a SQLite
+        connection cannot be used from another one, and the log files go in a
+        worker thread, because nothing ties them to this one.
+        """
+        moment = datetime.now(UTC)
+        limits = windows_from_settings(self._connection)
+        removed = _expire_rows(self._connection, limits, moment)
+        if self._logs_dir is not None and limits.logs_days is not None:
+            removed.log_files = await asyncio.to_thread(
+                _expire_logs, self._logs_dir, limits.logs_days, moment
+            )
+        _report(removed)
+        self.last = removed
+        return removed
 
     async def start(self) -> None:
         """Run once immediately, then once per interval."""
@@ -302,7 +323,7 @@ class RetentionJob:
     async def _loop(self) -> None:
         while True:
             try:
-                await asyncio.to_thread(self.run_once)
+                await self.run_once()
             except Exception as exc:  # noqa: BLE001 - housekeeping never stops the core
                 log.warning("store.retention_failed", problem=str(exc))
             await asyncio.sleep(self._interval.total_seconds())
