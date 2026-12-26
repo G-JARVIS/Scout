@@ -11,6 +11,11 @@ happen. So every open reminder is read back from the table on start, and the
 ones whose time has already gone fire once, labelled late (§4.5): "a missed
 reminder said nothing is worse than a late one".
 
+**Missed means nobody was told**, not only that Scout was off. The core is up
+before the shell has connected, and stays up while a shell restarts, and a
+frame sent then goes nowhere. So a reminder counts as fired when `send` says it
+was delivered, and is kept for the next connection when it was not (T2.56).
+
 **What it sends and no more.** `reminder.fired` carries the task id, the title
 and whether it is late. §6 is explicit that the notification carries the title
 and nothing else, because a notification is visible to anyone looking at the
@@ -41,7 +46,8 @@ __all__ = ["Reminders"]
 
 log = get_logger(__name__)
 
-Send = Callable[[Frame], Awaitable[None]]
+Send = Callable[[Frame], Awaitable[bool]]
+"""Reaches the shell, and says whether there was one to reach."""
 
 OPEN: Final = "open"
 
@@ -66,6 +72,8 @@ class Reminders:
         self._send = send
         self._clock = clock or (lambda: datetime.now(UTC))
         self._scheduler = AsyncIOScheduler(timezone="UTC")
+        #: Title and time of each reminder that passed unheard, by task id.
+        self._missed: dict[str, tuple[str, datetime]] = {}
 
     @property
     def pending(self) -> list[str]:
@@ -75,27 +83,36 @@ class Reminders:
         return [str(job.id) for job in self._scheduler.get_jobs()]
 
     async def start(self) -> None:
-        """Read every open reminder back, and fire the ones that were missed.
+        """Read every open reminder back. The missed ones wait to be delivered.
 
-        The order matters: everything still in the future is scheduled first,
-        so a long list of missed reminders cannot delay a reminder that is due
-        in a minute.
+        They are not fired from here: this runs before the shell has connected,
+        and `deliver_missed` is for when it has.
         """
         if not self._scheduler.running:
             self._scheduler.start()
 
-        missed: list[Task] = []
         for row in self._store.tasks.open_tasks():
             if row.remind_at is None:
                 continue
             if row.remind_at <= self._clock():
-                missed.append(row)
+                self._missed[row.id] = (row.title, row.remind_at)
             else:
                 self.schedule(row)
 
-        log.info("reminders.loaded", waiting=len(self.pending), missed=len(missed))
-        for row in missed:
-            await self._fire(row.id, row.title, row.remind_at, late=True)  # type: ignore[arg-type]
+        log.info("reminders.loaded", waiting=len(self.pending), missed=len(self._missed))
+
+    async def deliver_missed(self) -> None:
+        """Fire the reminders nobody has heard yet, labelled late (§4.5).
+
+        Called each time the shell connects. Each is delivered once: it is
+        taken off the list before it is sent, so two connections in quick
+        succession cannot both send it, and `_fire` puts it back if it did not
+        arrive.
+        """
+        for task_id in list(self._missed):
+            missed = self._missed.pop(task_id, None)
+            if missed is not None:
+                await self._fire(task_id, *missed, late=True)
 
     def schedule(self, task: Task) -> None:
         """Keep this task's reminder, replacing any it already had.
@@ -105,6 +122,7 @@ class Reminders:
         """
         if task.remind_at is None or task.status != OPEN:
             return
+        self._missed.pop(task.id, None)
         self._scheduler.add_job(
             self._fire,
             DateTrigger(run_date=task.remind_at),
@@ -119,6 +137,7 @@ class Reminders:
 
     def cancel(self, task_id: str) -> None:
         """Drop a reminder, for a task that was completed or cancelled."""
+        self._missed.pop(task_id, None)
         if self._scheduler.running and self._has(task_id):
             self._scheduler.remove_job(task_id)
 
@@ -133,7 +152,7 @@ class Reminders:
     async def _fire(
         self, task_id: str, title: str, remind_at: datetime, *, late: bool = False
     ) -> None:
-        await self._send(
+        delivered = await self._send(
             m.ReminderFired(
                 payload=m.ReminderFiredPayload(
                     task_id=UUID(task_id),
@@ -144,4 +163,8 @@ class Reminders:
             )
         )
         # The id and the fact, never the title (§7).
+        if not delivered:
+            self._missed[task_id] = (title, remind_at)
+            log.info("reminder.kept", task_id=task_id)
+            return
         log.info("reminder.fired", task_id=task_id, late=late)

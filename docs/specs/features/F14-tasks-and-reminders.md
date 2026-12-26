@@ -44,7 +44,10 @@ that fire while Scout is not running.
    title. Clicking it opens the task panel; it does not complete the task.
 5. A reminder whose time passed while Scout was not running fires once on the
    next start, labelled as late, because a missed reminder said nothing is
-   worse than a late one.
+   worse than a late one. It fires when the shell connects, not before: until
+   then there is nobody to tell. A reminder that comes due while the core is up
+   but no shell is connected is missed in the same way, and is said at the next
+   connection.
 6. Completing and cancelling are commands and panel buttons. A completed task
    keeps its row with `completed_at` set; nothing is deleted on completion.
 7. Retention: tasks are kept "until deleted" per `06-data-model.md` §2. The
@@ -59,7 +62,7 @@ that fire while Scout is not running.
 | Tool | `complete_task(id)` | Tier 1 |
 | Tool | `cancel_task(id)` | Tier 1 |
 | ← | `reminder.fired` | id, title, whether it is late |
-| ← | `tasks.listed` | Rows for the panel |
+| ← | `tasks.listed` | Rows for the panel; on every connection and after a change |
 | → | `tasks.updated` | Completing or cancelling from the panel |
 
 ## 6. Risk tier and Guard rules
@@ -98,7 +101,8 @@ Guard rules specific to this feature:
 - **AC4.** Given a reminder due now, when the scheduler fires, then a Windows
   notification shows the title and `reminder.fired` reaches the shell.
 - **AC5.** Given a reminder whose time passed while Scout was closed, when
-  Scout starts, then it fires once, labelled late.
+  Scout starts and the shell connects, then it fires once, labelled late, and
+  a shell that reconnects does not hear it again.
 - **AC6.** Given a completed task, when it is completed, then the row stays
   with `completed_at` set and `status` is `done`.
 - **AC7.** Given "what are my tasks", when it is asked, then the reply names
@@ -205,3 +209,13 @@ Settled in T2.16:
   a Windows toast no click to listen for. So the shell opens the panel when a
   reminder arrives: the user has been interrupted by Scout either way, and the
   panel is what the interruption is about.
+
+Settled in T2.56:
+
+- **A reminder is fired when it was delivered, not when it was sent.** The core
+  starts before the shell connects and outlives a shell that restarts, and a
+  frame sent with nobody connected is dropped. A reminder nobody received is
+  kept in memory, not logged as fired, and goes out late at the next
+  connection. Delivered means written to an open connection: the shell does not
+  acknowledge a reminder, so one lost with a shell that died in that instant is
+  said again at the next start, like any open task whose time has passed.

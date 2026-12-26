@@ -135,8 +135,10 @@ means infrastructure with no feature ID of its own.
 | T2.50 | Replace the 18 golden commands T2.23 took from the feature specs with wordings from the team's own daily use, and the Hinglish clips they were spoken from; a set written by the people who built the router tests the router | INF | All | Not started |
 | T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Done |
 | T2.55 | Make the installed app start: shipped plugins read from the bundle and never from the user's folder, the installed shell's origin accepted, `hello` handed on so the briefing and setup status are sent, a logon entry that starts the shell and needs no administrator, the files the build left out, and a release step that runs the built core | F9, F10, F16 | VC | Done |
-| T2.56 | What the core sends as it starts is sent before the shell has connected, and dropped: the open tasks, the plugin list with its approval requests, and any reminder that came due while Scout was off. Send them when the shell says `hello`, as the briefing is | F10, F14 | VC | Not started |
+| T2.56 | What the core sends as it starts is sent before the shell has connected, and dropped: the open tasks, the plugin list with its approval requests, and any reminder that came due while Scout was off. Send them when the shell says `hello`, as the briefing is | F10, F14 | VC | Done |
 | T2.57 | Decide what an update does to the shipped plugins: their files change with the release, so the checksum rule (F10 §4.4) puts each changed one back to pending and asks the user to approve Scout's own plugins again | F10 | IP | Not started |
+| T2.58 | `memories.listed` is specified as sent once per connection and was only sent after a change, so the memory panel was empty until the first one. It goes out with the rest of the state when the shell connects | F15 | VC | Done |
+| T2.59 | The retention job completes in a running core: it uses the store connection on the thread that opened it, and only the log files are removed on a worker thread. Before this SQLite refused the connection on every start, so nothing past its window was removed | INF | BD | Done |
 | T2.60 | The confirmation panel names the action it is about: a question built from the tool's `ask` line, the plugin and tool under it, and the Guard's rule as a second line | F9 | IP | Done |
 | T2.61 | A typed confirmation counts only when the word is `yes`: checked in the core, where the frame arrives, and mirrored in the panel, which takes "no" for a no | F9 | IP | Done |
 | T2.62 | A plugin runs from the source that was approved: the host compiles the bytes it checked and writes no cache, and a user plugin holding compiled Python is refused with the file named | F10 | SC | Done |
@@ -151,8 +153,8 @@ ship the model), T2.49 (look at a real screenshot in the confirmation panel on a
 running build) and T2.50 (replace the golden commands written from the specs
 with the team's own daily wordings). Every one of them needs a person, a
 machine or a recording; none of them can be closed by writing code, which is
-why they are the gate rather than a backlog. T2.56 and T2.57 are the exceptions:
-both came out of running the installed app for the first time (T2.55). Seven others moved to Phase 3,
+why they are the gate rather than a backlog. T2.57 is the exception: it came out
+of running the installed app for the first time (T2.55). Seven others moved to Phase 3,
 each with its reason in the row: they are features to add or releases to wait
 for, not promises the beta is breaking.
 

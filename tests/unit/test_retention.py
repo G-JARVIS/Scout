@@ -8,6 +8,7 @@ loss, and the user has no second copy.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -314,11 +315,63 @@ def test_emptying_a_cache_that_is_not_there_is_not_an_error(tmp_path: Path) -> N
 # The daily job
 
 
-def test_the_job_runs_once_when_asked(store: Store) -> None:
+async def test_the_job_runs_once_when_asked(store: Store) -> None:
     a_conversation(store, age_days=91, identifier="jobbed")
     job = RetentionJob(store.connection)
 
-    result = job.run_once()
+    result = await job.run_once()
 
     assert result.commands == 1
     assert job.last is result
+
+
+async def _first_run(job: RetentionJob) -> None:
+    """Wait for the job's first clean-up, and fail rather than hang."""
+    for _ in range(500):
+        if job.last is not None:
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the job never finished a clean-up")
+
+
+async def test_a_started_job_removes_what_has_expired(store: Store, tmp_path: Path) -> None:
+    """Through `start()`, which is how the core runs it.
+
+    `run_once` called from a test is on the thread that opened the connection
+    whatever the loop does with it, so it cannot see a job that is not.
+    """
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    rotated = logs / "scout.log.2020-01-01"
+    rotated.write_text("line\n", encoding="utf-8")
+    os.utime(rotated, (0, 0))
+    a_conversation(store, age_days=1000, identifier="expired")
+    job = RetentionJob(store.connection, logs_dir=logs)
+
+    await job.start()
+    try:
+        await _first_run(job)
+    finally:
+        await job.stop()
+
+    assert store.commands.get("expired") is None
+    assert job.last is not None
+    assert job.last.commands == 1
+    assert job.last.log_files == 1
+    assert not rotated.exists()
+
+
+async def test_a_stopped_job_can_be_started_again(store: Store) -> None:
+    job = RetentionJob(store.connection)
+    await job.start()
+    await _first_run(job)
+
+    await job.stop()
+    await job.stop()
+
+    a_conversation(store, age_days=1000, identifier="later")
+    job.last = None
+    await job.start()
+    await _first_run(job)
+    await job.stop()
+    assert store.commands.get("later") is None
