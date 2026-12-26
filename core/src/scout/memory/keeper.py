@@ -337,7 +337,7 @@ class Keeper:
         try:
             return await self._embedder.embed(text)
         except ModelMissingError as missing:
-            log.info("memory.no_model", reason=str(missing))
+            log.info("memory.no_model", reason=missing)
             return None
 
     async def _nearest(self, query: str, limit: int) -> list[Remembered]:

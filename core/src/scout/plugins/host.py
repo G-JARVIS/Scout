@@ -264,7 +264,7 @@ class PluginHost:
             try:
                 loaded.append(self.load(folder))
             except PluginLoadError as error:
-                log.warning("plugins.skipped", plugin=folder.name, problem=str(error))
+                log.warning("plugins.skipped", plugin=folder.name, problem=error)
         return loaded
 
     def tool_call(self, plugin: str, tool: str, arguments: dict[str, Any]) -> ToolCall:

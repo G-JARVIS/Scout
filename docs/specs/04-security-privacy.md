@@ -120,9 +120,14 @@ DPDP Act, 2023 (not legal advice).
 
 | Level | May contain |
 | --- | --- |
-| INFO and above | Event names, module, timings, outcome, risk tier, confirmation kind |
+| INFO and above | Event names, module, timings, outcome, risk tier, confirmation kind, the type of an error and where it was raised |
 | DEBUG | Transcripts and tool arguments, with sensitive fields masked |
 | Never, at any level | API keys, the database key, raw audio, unmasked sensitive arguments |
+
+An exception quotes what it was given, so above DEBUG its message is dropped and
+its type and frames are kept, and a field meant for a description (`problem`,
+`reason`, `message`, `error`, `detail`) holds a name and never a sentence. A
+library's own line is reduced to where it came from (T2.70).
 
 App logs are rotated daily and kept 14 days (`06-data-model.md`).
 

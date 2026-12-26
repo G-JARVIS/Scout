@@ -181,7 +181,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
             # talk to should not be unlocking the user's data -- and because
             # the person running it by hand gets this answer either way. Not a
             # crash and not a silent fallback: the shell starts the core.
-            log.warning("core.no_token", problem=str(error))
+            log.warning("core.no_token", problem=error)
             return 2
 
         with open_store() as connection:
@@ -262,7 +262,7 @@ async def _reconcile_autostart(settings: Settings) -> None:
         # Logged, not raised: Scout is already running, so the only thing lost
         # is the next start, and a core that refused to come up because of it
         # would lose this one too.
-        log.warning("autostart.not_applied", problem=str(error))
+        log.warning("autostart.not_applied", problem=error)
         return
     log.info("autostart.checked", state=state.value, wanted=settings.start_at_login)
 
@@ -711,7 +711,7 @@ class _Session:
         except ValueError as error:
             # The manifest changed between the screen and the click, so the
             # user would be approving something they never read (F10 §4.3).
-            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=str(error))
+            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=error)
         await self._send_plugins(self.plugins.listed)
 
     async def _set_plugin_enabled(self, plugin_id: str, *, enabled: bool) -> None:
@@ -842,7 +842,7 @@ class _Session:
         try:
             lines = await self.briefing.compose()
         except (OSError, StoreError) as error:
-            log.warning("briefing.failed", problem=str(error))
+            log.warning("briefing.failed", problem=error)
             return
         if not lines:
             return
@@ -928,7 +928,7 @@ class _Session:
         except ConfigError as problem:
             # Said as an error rather than silently dropped: a settings screen
             # whose save failed quietly is the worst kind.
-            log.warning("setup.setting_refused", key=key, problem=str(problem))
+            log.warning("setup.setting_refused", key=key, problem=problem)
             await self._send(
                 m.Error(
                     payload=m.ErrorPayload(
@@ -953,7 +953,7 @@ class _Session:
             absent = [model.name for model in await asyncio.to_thread(models.missing)]
             state = setup.status(self._connection, self._settings, models_missing=absent)
         except (OSError, StoreError) as problem:
-            log.warning("setup.status_failed", problem=str(problem))
+            log.warning("setup.status_failed", problem=problem)
             return
         await self._send(
             m.SetupStatus(
@@ -1007,7 +1007,7 @@ class _Session:
                 # share one cause more often than not (no network, a proxy),
                 # and a wizard reporting nine failures helps nobody.
                 problem = str(error)
-                log.warning("models.failed", model=model.name, problem=problem)
+                log.warning("models.failed", model=model.name, problem=error)
                 break
             installed.append(model.name)
 
@@ -1148,7 +1148,7 @@ def _provider(settings: Settings, connection: Connection) -> Provider | None:
     except SecretStoreError as error:
         # Credential Manager itself is unreachable. The core still starts; the
         # brain route says the model is unavailable until it is fixed.
-        log.warning("brain.unavailable", problem=str(error))
+        log.warning("brain.unavailable", problem=error)
         return None
 
 
@@ -1254,7 +1254,7 @@ def _transcriber(settings: Settings) -> Transcriber | None:
     try:
         return transcriber_for(settings)
     except TranscriptionError as error:
-        log.warning("stt.unavailable", problem=str(error))
+        log.warning("stt.unavailable", problem=error)
         return None
 
 
@@ -1263,7 +1263,7 @@ def _speaker() -> Speaker | None:
     try:
         return Speaker(PiperTts())
     except SpeechError as error:
-        log.warning("tts.unavailable", problem=str(error))
+        log.warning("tts.unavailable", problem=error)
         return None
 
 

@@ -221,7 +221,7 @@ def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
     if named is None:
         row = providers.default()
         if row is None:
-            log.info("brain.no_provider", reason="no row is marked default")
+            log.info("brain.no_provider", reason="no_default_row")
         return row
 
     row = next((one for one in providers.all() if one.kind == named), None)
@@ -231,7 +231,7 @@ def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
     if named not in MODELS:
         # A kind Scout cannot describe on its own, named in settings with no row
         # to describe it. Saying so is more use than inventing a base URL.
-        log.warning("brain.no_provider", reason=f"settings name {named}, which has no row")
+        log.warning("brain.no_provider", reason="no_row_for_kind", kind=named)
         return None
 
     # A settings file alone is enough for the two kinds Scout knows by heart,

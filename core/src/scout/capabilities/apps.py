@@ -222,7 +222,7 @@ def _shell_apps() -> dict[str, AppEntry]:
                 continue
             found.setdefault(name.casefold(), entry)
     except OSError as error:
-        log.warning("apps.shell_folder_unreadable", error=str(error))
+        log.warning("apps.shell_folder_unreadable", error=error)
         return {}
     if skipped:
         log.debug("apps.not_applications", count=len(skipped))

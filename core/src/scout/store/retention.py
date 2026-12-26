@@ -325,5 +325,5 @@ class RetentionJob:
             try:
                 await self.run_once()
             except Exception as exc:  # noqa: BLE001 - housekeeping never stops the core
-                log.warning("store.retention_failed", problem=str(exc))
+                log.warning("store.retention_failed", problem=exc)
             await asyncio.sleep(self._interval.total_seconds())

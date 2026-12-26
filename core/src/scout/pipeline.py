@@ -1175,7 +1175,7 @@ async def _picture(path: Path | None) -> Image | None:
     try:
         data = await asyncio.to_thread(path.read_bytes)
     except OSError as error:
-        log.warning("disclosure.image_unreadable", error=str(error))
+        log.warning("disclosure.image_unreadable", error=error)
         return None
     return Image(media_type=MEDIA_TYPES.get(path.suffix.lower(), "image/png"), data=data)
 

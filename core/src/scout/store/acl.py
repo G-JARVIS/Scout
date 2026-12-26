@@ -70,7 +70,7 @@ def _icacls(*arguments: str) -> subprocess.CompletedProcess[str] | None:
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("store.acl_failed", problem=str(exc))
+        log.warning("store.acl_failed", problem=exc)
         return None
 
 
@@ -115,7 +115,7 @@ def restrict_to_user(folder: Path) -> bool:
 
     account = current_account()
     if account is None:
-        log.warning("store.acl_skipped", reason="no account in the environment")
+        log.warning("store.acl_skipped", reason="no_account")
         return False
 
     # /inheritance:r drops the entries inherited from the profile; /grant:r

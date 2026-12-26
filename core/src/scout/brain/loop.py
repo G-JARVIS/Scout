@@ -446,7 +446,7 @@ class AgentLoop:
 
     def _stop(self, turn: Turn, ending: Ending, why: str) -> Turn:
         turn.ending = ending
-        log.info("brain.turn_ended", reason=why, **turn.as_log_fields())
+        log.info("brain.turn_ended", reason=why.replace(" ", "_"), **turn.as_log_fields())
         return turn
 
     async def confirm(self, turn: Turn, *, accepted: bool, kind: str = "click") -> Turn:

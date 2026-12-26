@@ -291,5 +291,4 @@ class EventBus:
                 event_type=event.type,
                 event_id=event.id,
                 error=type(exc).__name__,
-                message=str(exc),
             )

@@ -395,7 +395,7 @@ class FallbackProvider:
             "brain.failed_over",
             from_provider=self._primary.name,
             to_provider=self._standby.name,
-            reason=str(failure),
+            reason=failure,
         )
 
         async for chunk in self._standby.stream(conversation, tools):
