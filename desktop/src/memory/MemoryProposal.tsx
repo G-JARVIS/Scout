@@ -30,6 +30,11 @@ export function MemoryProposal({ proposal, onAnswer }: MemoryProposalProps): JSX
       <p data-testid="proposal-content" className="mt-1 text-sm">
         {proposal.content}
       </p>
+      {proposal.source !== null && (
+        <p data-testid="proposal-source" className="mt-1 text-xs text-amber-300">
+          Suggested after reading: {proposal.source}
+        </p>
+      )}
       <div className="mt-2 flex gap-2 text-xs">
         <button
           type="button"

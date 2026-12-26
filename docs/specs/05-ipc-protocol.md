@@ -579,6 +579,7 @@ whole set, not the top five: the panel is where the user sees everything.
 | `proposal_id` | UUID | |
 | `content` | string | The line, in the words that would be saved. |
 | `kind` | enum | As above. |
+| `source` | string? | What Scout had read when it came to propose this, such as `clipboard`. Shown beside the line (F15 AC6). |
 
 Nothing is written until the answer comes back, and a proposal nobody answers
 is never saved (F15 §4.2). A line that may not be saved at all -- a credential

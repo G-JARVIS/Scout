@@ -45,6 +45,10 @@ an address, searching, starting an application. Its effect is outside Scout, and
 address carries out whatever is written into it, so in such a turn it needs a click
 or typed confirmation with the whole target shown (ADR 0010).
 
+Saving a memory is refused in such a turn, because a saved line returns in later
+turns that read nothing. The line is put to the user instead, with where it came
+from, and is saved only if they approve it (ADR 0011).
+
 Plugins cannot change Guard settings.
 
 ## 3. Threats and controls

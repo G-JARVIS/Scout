@@ -141,6 +141,7 @@ means infrastructure with no feature ID of its own.
 | T2.61 | A typed confirmation counts only when the word is `yes`: checked in the core, where the frame arrives, and mirrored in the panel, which takes "no" for a no | F9 | IP | Done |
 | T2.62 | A plugin runs from the source that was approved: the host compiles the bytes it checked and writes no cache, and a user plugin holding compiled Python is refused with the file named | F10 | SC | Done |
 | T2.63 | In a turn that has read untrusted content, a tool that reaches outside Scout (`open_url`, the searches, `open_app`) needs a click with the whole target shown, whatever its tier (ADR 0010) | F6 | SC | Done |
+| T2.64 | A turn that has read untrusted content cannot save a memory: `remember` is refused there and the line is put to the user with its source instead, and memories reach the model in a message of their own (ADR 0011) | F15 | SC | Done |
 | T2.65 | The test suite cannot act on the computer it runs on: launching, browsing, typing, sound, volume, brightness, power, the clipboard and the screen are refused in every suite, an attempt fails the test even where Scout caught the error, and the tests that build the core's own session run on a stand-in | - | SC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,

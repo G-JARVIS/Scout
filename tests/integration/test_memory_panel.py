@@ -244,6 +244,7 @@ async def test_a_proposal_is_offered_and_saves_nothing(
     assert proposal is not None
     offered = [frame for frame in session.sent if isinstance(frame, MemoryProposed)]
     assert [frame.payload.content for frame in offered] == ["they have an exam on friday"]
+    assert offered[0].payload.source == "screen", "AC6: its source is shown"
     assert connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 0
 
 

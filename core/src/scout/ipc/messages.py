@@ -749,6 +749,10 @@ class MemoryProposedPayload(Payload):
     proposal_id: UUID
     content: str
     kind: MemoryKind
+    source: str | None = None
+    """What Scout had read when it came to propose this, or None where nothing
+    was. Shown beside the line, because who wrote it is what the user is
+    deciding on (F15 AC6)."""
 
 
 class MemoryProposed(Frame):

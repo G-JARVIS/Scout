@@ -401,6 +401,7 @@ class _Session:
             speaker=self.speaker,
             provider=provider,
             memory=self.memory,
+            offer_memory=self._offer_memory,
             session_id=start_session(connection, channel="voice"),
             mask_sensitive=settings.mask_sensitive,
         )
@@ -550,6 +551,10 @@ class _Session:
             )
         )
 
+    async def _offer_memory(self, content: str, source: str) -> bool:
+        """The pipeline's way in: whether the user was asked."""
+        return await self.propose_memory(content, source=source) is not None
+
     async def propose_memory(
         self, content: str, *, kind: Kind = "fact", source: str | None = None
     ) -> Proposal | None:
@@ -578,6 +583,7 @@ class _Session:
                     proposal_id=UUID(proposal.id),
                     content=proposal.content,
                     kind=proposal.kind,
+                    source=proposal.source,
                 )
             )
         )

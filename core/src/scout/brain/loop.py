@@ -45,6 +45,7 @@ __all__ = [
     "Discloser",
     "Disclosure",
     "Ending",
+    "Referrer",
     "Turn",
 ]
 
@@ -102,6 +103,19 @@ class Discloser(Protocol):
     """
 
     async def __call__(self, disclosure: Disclosure) -> Allowed | None: ...
+
+
+class Referrer(Protocol):
+    """Puts a call the turn itself may not make to the user instead (ADR 0011).
+
+    Called only for a call refused because of what the turn had read. Returns
+    what to tell the model, or None where there is nothing to offer and the
+    refusal stands as it is.
+    """
+
+    async def __call__(
+        self, verdict: Verdict, arguments: dict[str, object], provenance: Provenance
+    ) -> str | None: ...
 
 
 MAX_STEPS: Final = 8
@@ -194,12 +208,14 @@ class AgentLoop:
         *,
         clock: object = time.monotonic,
         disclose: Discloser | None = None,
+        refer: Referrer | None = None,
     ) -> None:
         self._provider = provider
         self._host = host
         self._tools = tools
         self._clock = clock if callable(clock) else time.monotonic
         self._disclose = disclose
+        self._refer = refer
 
     async def run(self, turn: Turn) -> Turn:
         """Take a turn as far as it goes."""
@@ -298,7 +314,10 @@ class AgentLoop:
             if verdict.outcome is Outcome.REFUSED:
                 # The model is told, in the conversation, so it can say
                 # something sensible rather than silently trying again.
-                self._answer(turn, request, Result.failed(verdict.reason, code="refused"))
+                told = None
+                if verdict.refused_as_untrusted and self._refer is not None:
+                    told = await self._refer(verdict, dict(request.arguments), turn.provenance)
+                self._answer(turn, request, Result.failed(told or verdict.reason, code="refused"))
                 turn.failures += 1
                 continue
 

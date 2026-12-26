@@ -240,7 +240,12 @@ class Guard:
                 f"this turn read {', '.join(turn.untrusted_sources)}, "
                 f"so I will not let {call.intent} run on it"
             )
-            return self._refuse(call, turn, f"{why}. {call.instead}" if call.instead else why)
+            return self._refuse(
+                call,
+                turn,
+                f"{why}. {call.instead}" if call.instead else why,
+                as_untrusted=True,
+            )
 
         return None
 
@@ -280,6 +285,7 @@ class Guard:
         reason: str,
         *,
         problems: list[str] | None = None,
+        as_untrusted: bool = False,
     ) -> Verdict:
         return Verdict(
             outcome=Outcome.REFUSED,
@@ -290,6 +296,7 @@ class Guard:
             tool=call.tool,
             untrusted_turn=turn.untrusted,
             problems=tuple(problems or ()),
+            refused_as_untrusted=as_untrusted,
         )
 
 

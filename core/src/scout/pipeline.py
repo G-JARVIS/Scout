@@ -51,6 +51,7 @@ from scout.guard import (
     Guard,
     Outcome,
     Provenance,
+    Source,
     Tier,
     Verdict,
     accepts,
@@ -190,6 +191,8 @@ class Outcomes:
     reply: str = ""
     results: list[Result] = field(default_factory=list)
     refusals: list[str] = field(default_factory=list)
+    offered_memory: bool = False
+    """Whether this turn has asked its one question about a memory (F15 §12)."""
 
 
 @runtime_checkable
@@ -202,6 +205,26 @@ class Recollection(Protocol):
     """
 
     async def for_prompt(self, query: str) -> tuple[str, ...]: ...
+
+
+class MemoryOffer(Protocol):
+    """Asks the user whether to keep a line. False where it was not offered."""
+
+    async def __call__(self, content: str, source: str) -> bool: ...
+
+
+REMEMBER: Final = "memory.remember"
+"""The tool whose refusal becomes a question (ADR 0011, F15 §4.2)."""
+
+
+def _read_from(provenance: Provenance) -> str:
+    """Where a turn's content came from, as the user would name it.
+
+    Reading the clipboard is also a tool's answer, and saying both would only
+    make the useful one harder to find.
+    """
+    named = [source for source in provenance.untrusted_sources if source != str(Source.TOOL)]
+    return ", ".join(named) or "a tool's answer"
 
 
 class Pipeline:
@@ -228,6 +251,9 @@ class Pipeline:
             built per turn rather than held, because the tools it may call come
             from the mode, and a loop built once at start-up would keep the
             first turn's tool list forever.
+        offer_memory: How a line is put to the user when the turn that wanted
+            it saved had read something (ADR 0011). None offers nothing, and
+            the refusal is all there is.
         typist: Where dictated text goes, instead of the `dictation` plugin.
             None is the normal case and the guarded one.
         session_id: The session row these commands belong to.
@@ -245,6 +271,7 @@ class Pipeline:
         speaker: Speaker | None = None,
         provider: Provider | None = None,
         memory: Recollection | None = None,
+        offer_memory: MemoryOffer | None = None,
         typist: Typist | None = None,
         session_id: str | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -259,6 +286,7 @@ class Pipeline:
         self._speaker = speaker
         self._provider = provider
         self._memory = memory
+        self._offer_memory = offer_memory
         self._typist = typist
         self._session_id = session_id
         self._clock = clock
@@ -732,7 +760,11 @@ class Pipeline:
             )
         )
         brain = AgentLoop(
-            self._provider, self._host, tools, disclose=partial(self._disclose, command_id)
+            self._provider,
+            self._host,
+            tools,
+            disclose=partial(self._disclose, command_id),
+            refer=partial(self._refer, outcomes),
         )
         turn = Turn(request=text, conversation=conversation, provenance=Provenance())
 
@@ -866,6 +898,32 @@ class Pipeline:
                 )
             )
         )
+
+    async def _refer(
+        self,
+        outcomes: Outcomes,
+        verdict: Verdict,
+        arguments: dict[str, object],
+        provenance: Provenance,
+    ) -> str | None:
+        """Offer a memory the turn may not save itself (ADR 0011).
+
+        Only `remember`, and once a turn. The line is shown with where it came
+        from, and nothing is saved until the user says so: what decides is a
+        click on the exact words, not the turn that read them.
+        """
+        content = arguments.get("content")
+        if (
+            self._offer_memory is None
+            or outcomes.offered_memory
+            or f"{verdict.plugin}.{verdict.tool}" != REMEMBER
+            or not isinstance(content, str)
+        ):
+            return None
+        if not await self._offer_memory(content, _read_from(provenance)):
+            return None
+        outcomes.offered_memory = True
+        return "Not saved. The line is on the user's screen to decide; tell them so."
 
     async def _disclose(self, command_id: UUID, disclosure: Disclosure) -> Allowed | None:
         """Ask before content read off this machine is sent to the provider.

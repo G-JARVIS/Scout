@@ -416,6 +416,7 @@ export interface MemoryProposedPayload {
   proposal_id: string;
   content: string;
   kind: MemoryKind;
+  source: string | null;
 }
 
 export interface SuggestionOfferedPayload {

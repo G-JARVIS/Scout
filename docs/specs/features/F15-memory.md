@@ -57,10 +57,10 @@ transcript. Any memory written from untrusted content without the user's word.
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| Tool | `remember(content, kind, importance)` | Tier 0 per the design spec's feature table |
+| Tool | `remember(content, kind, importance)` | Tier 0 per the design spec's feature table; refused in an untrusted turn, and proposed instead (§6) |
 | Tool | `recall(query)` | Tier 0 |
 | Tool | `forget(id)` | Tier 1 — a delete, even a wanted one, is a write |
-| ← | `memory.proposed` | The line Scout would save, for the user to approve |
+| ← | `memory.proposed` | The line Scout would save and what it had read, for the user to approve |
 | → | `memory.approved` | Saves the proposal |
 | ← | `memories.listed` | Rows for the panel |
 | → | `memories.updated` | Edit, pin or delete from the panel |
@@ -77,9 +77,12 @@ Guard rules specific to this feature:
   the clipboard, a page — is marked with its source and needs the user's
   approval before it is saved, whatever its tier. Untrusted content that could
   write itself into the brain's prompt is prompt injection with persistence
-  (LLM01).
+  (LLM01). In the Guard's terms (ADR 0011): `remember` is refused in a turn that
+  involved untrusted content, and the line is sent as `memory.proposed` instead,
+  at most once a turn.
 - A memory never carries an instruction into the prompt. Content is inserted as
-  a statement about the user, under a heading that says so.
+  a statement about the user, in a message of its own that says so, never in the
+  system message with Scout's rules.
 - No tool reads another user's memories, because there is one user and no
   sharing; a plugin's `memory.read` scope is still required to see them.
 
@@ -216,6 +219,7 @@ Still open after T2.19:
 - **What is worth proposing, and when, is still undecided.** §4.2 names two
   paths in and only one of them is built: an explicit "remember ..." saves, and
   the proposal path has every piece except the judgement. `propose_memory` on
-  the core holds a line and asks; nothing calls it yet. A heuristic that
+  the core holds a line and asks; the only thing that calls it is a `remember`
+  refused in an untrusted turn (T2.64). A heuristic that
   proposes the wrong things is worse than a Scout that proposes nothing, so it
   is recorded as T3.30 rather than guessed at here.
