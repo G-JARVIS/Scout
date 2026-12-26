@@ -18,7 +18,7 @@
 //! environment: not a log line, not a command-line argument — every other
 //! process on the machine can read a command line.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -191,9 +191,17 @@ fn core_command(app: &AppHandle) -> (String, Vec<String>) {
     }
 
     if let Ok(dir) = app.path().resource_dir() {
-        let bundled = dir.join("scout-core.exe");
-        if bundled.is_file() {
-            return (bundled.to_string_lossy().into_owned(), Vec::new());
+        // Two places, because an installed Scout and a locally bundled one put
+        // it differently: `core/` is where the installer's resource mapping
+        // lands PyInstaller's folder (T2.41), and the resource root is where a
+        // single copied executable sits.
+        for candidate in [
+            dir.join("core").join("scout-core.exe"),
+            dir.join("scout-core.exe"),
+        ] {
+            if candidate.is_file() {
+                return (candidate.to_string_lossy().into_owned(), Vec::new());
+            }
         }
     }
 
@@ -201,4 +209,81 @@ fn core_command(app: &AppHandle) -> (String, Vec<String>) {
         "python".to_string(),
         vec!["-m".to_string(), "scout".to_string()],
     )
+}
+
+/// Store a provider key, through the core's own Credential Manager path (T2.41).
+///
+/// Onboarding's fourth step is "paste a free API key", and the key has to reach
+/// Windows Credential Manager without going anywhere else. Three routes were
+/// possible and two are wrong:
+///
+/// - **over IPC** — `05-ipc-protocol.md` §8: "Secrets are **never** sent over
+///   IPC." A frame is JSON on a socket, and the shell logs frames.
+/// - **as a command-line argument** — every other process on this machine can
+///   read another process's command line.
+/// - **on standard input**, which is what this does: the core is run as
+///   `scout keys set <provider> --stdin`, the key is written to its stdin and
+///   the pipe is closed.
+///
+/// So the key exists in this process for as long as it takes to write it, and
+/// is stored by exactly the code `scout keys set` already uses. Nothing here
+/// logs it, and the error messages carry the exit code, never the input.
+///
+/// # Errors
+///
+/// Returns a message when the core cannot be started, cannot be written to, or
+/// exits non-zero. The message is shown in the wizard, so it says what to do.
+#[tauri::command]
+pub fn store_provider_key(app: AppHandle, provider: String, key: String) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("no key was entered".to_string());
+    }
+    if !provider
+        .chars()
+        .all(|character| character.is_ascii_lowercase() || character == '_')
+    {
+        // The provider name is the one part of this that becomes an argument,
+        // so it is checked rather than trusted: the wizard offers a fixed list.
+        return Err(format!("{provider} is not a provider name"));
+    }
+
+    let (program, mut args) = core_command(&app);
+    args.extend([
+        "keys".to_string(),
+        "set".to_string(),
+        provider,
+        "--stdin".to_string(),
+    ]);
+
+    let mut child = Command::new(&program)
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("could not run the Scout core ({program}): {error}"))?;
+
+    let written = child
+        .stdin
+        .take()
+        .ok_or_else(|| "the core was started without a stdin pipe".to_string())
+        .and_then(|mut pipe| {
+            // One line, then the pipe closes with `pipe` going out of scope --
+            // which is what tells the core it has the whole key.
+            writeln!(pipe, "{key}").map_err(|error| format!("could not send the key: {error}"))
+        });
+    drop(key);
+
+    let status = child
+        .wait()
+        .map_err(|error| format!("the core did not finish: {error}"))?;
+    written?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the core could not store the key (exit {})",
+            status.code().unwrap_or(-1)
+        ))
+    }
 }

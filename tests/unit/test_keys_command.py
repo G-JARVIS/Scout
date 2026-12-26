@@ -17,6 +17,7 @@ the user's screen and in their shell history, and that edit fails here.
 from __future__ import annotations
 
 import getpass
+import io
 from pathlib import Path
 
 import pytest
@@ -284,5 +285,114 @@ async def test_status_takes_no_provider(credential_store: object) -> None:
     """It reports every kind, so naming one would be a second way to ask."""
     with pytest.raises(SystemExit) as refused:
         await main(["keys", "status", "gemini"])
+
+    assert refused.value.code == 2
+
+
+# Reading the key from standard input (T2.41)
+
+
+async def test_stdin_stores_the_key_the_shell_piped_in(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    """How onboarding stores a key.
+
+    The shell runs the core as a child process and writes the key to its
+    standard input: a secret may not go over IPC (`05-ipc-protocol.md` §8), and
+    a command-line argument is readable by every other process on the machine.
+    """
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TYPED_KEY}\n"))
+
+    assert await main(["keys", "set", "gemini", "--stdin"]) == 0
+
+    assert read_secret(GEMINI_REF) == TYPED_KEY
+
+
+async def test_stdin_does_not_ask_for_anything(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    """There is nobody at a terminal to ask.
+
+    `getpass` on Windows reads the console directly, so a wizard that spawned
+    this without `--stdin` would hang or fail rather than read the pipe.
+    """
+
+    def refuse(prompt: str = "") -> str:
+        raise AssertionError("--stdin must not reach getpass")
+
+    monkeypatch.setattr(getpass, "getpass", refuse)
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TYPED_KEY}\n"))
+
+    assert await main(["keys", "set", "gemini", "--stdin"]) == 0
+
+
+async def test_only_the_first_line_is_the_key(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    """A key is one line. Whatever follows is not part of the secret."""
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TYPED_KEY}\nand something else\n"))
+
+    await main(["keys", "set", "gemini", "--stdin"])
+
+    assert read_secret(GEMINI_REF) == TYPED_KEY
+
+
+async def test_an_empty_pipe_stores_nothing(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+
+    assert await main(["keys", "set", "gemini", "--stdin"]) == 1
+
+    with pytest.raises(SecretNotFoundError):
+        read_secret(GEMINI_REF)
+
+
+async def test_the_piped_key_is_never_printed(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TYPED_KEY}\n"))
+
+    await main(["keys", "set", "gemini", "--stdin"])
+
+    output = capsys.readouterr().out
+    assert TYPED_KEY not in output
+    for fragment in (TYPED_KEY[:6], TYPED_KEY[-6:]):
+        assert fragment not in output
+
+
+async def test_the_piped_key_is_never_logged(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TYPED_KEY}\n"))
+
+    with structlog.testing.capture_logs() as entries:
+        await main(["keys", "set", "gemini", "--stdin"])
+
+    for entry in entries:
+        assert TYPED_KEY not in repr(entry), entry["event"]
+
+
+async def test_no_standard_input_at_all_is_reported_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch, credential_store: object
+) -> None:
+    """The packaged core is a windowed build (T2.24).
+
+    Started without a pipe it has no standard input, and `sys.stdin` is None
+    rather than empty. The wizard shows the exit code, so this has to be a
+    failure it can explain and not an AttributeError.
+    """
+    monkeypatch.setattr("sys.stdin", None)
+
+    assert await main(["keys", "set", "gemini", "--stdin"]) == 1
+
+    with pytest.raises(SecretNotFoundError):
+        read_secret(GEMINI_REF)
+
+
+async def test_remove_takes_no_stdin_flag(credential_store: object) -> None:
+    """Only `set` reads a key, so only `set` has the flag."""
+    with pytest.raises(SystemExit) as refused:
+        await main(["keys", "remove", "gemini", "--stdin"])
 
     assert refused.value.code == 2

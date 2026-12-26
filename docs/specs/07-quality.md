@@ -143,6 +143,25 @@ Unsigned builds are fine for the friends beta but trigger a Windows SmartScreen
 warning. For public release: apply to SignPath Foundation (free for qualifying
 open-source projects) or buy a code-signing certificate.
 
+What the beta ships (T2.24), and what follows from being unsigned:
+
+- The core is packaged with PyInstaller as a folder (`packaging/scout-core.spec`)
+  and carried inside the installer as a Tauri resource; the shell finds it
+  beside its own resources, falling back to `python -m scout` in a checkout.
+- The installer is a per-user NSIS build: no administrator, nothing written
+  outside the user's own profile. `04-security-privacy.md` §2 rules out any
+  other kind, and that is in the executable's manifest as well as in the code.
+- A version tag builds it and drafts a GitHub Release with the installer and a
+  bill of materials attached. **Drafted, never published**: an unsigned
+  installer should be walked through §12's seven steps on a clean account by a
+  person before anyone else is handed the link.
+- **Updating is manual** until there is a certificate (T3.21) and a signed
+  manifest (T3.18): the release notes say so, the shell has no updater, and no
+  `latest.json` is published. §8 verifies a signature before anything is
+  installed, and an update channel nobody can verify is worse than none --
+  users stop looking for updates. `tests/safety/test_an_update_cannot_be_faked.py`
+  is what keeps that true.
+
 ## 12. First-run setup
 
 Target: **under 10 minutes**.
@@ -154,6 +173,23 @@ Target: **under 10 minutes**.
 5. Wait for the models to download.
 6. Read a short explanation of permissions and privacy.
 7. Try a demo command.
+
+Built in T2.41; `features/F18-settings-and-onboarding.md` is the spec. Three
+things about it are decisions rather than detail:
+
+- **The core says what is outstanding**, on every connection, and the shell
+  walks that list. The interface cannot see Credential Manager or the models
+  folder, so a wizard that worked it out itself would ask twice or skip a step.
+  Steps 3, 6 and 7 leave no trace anything could read, so the user's click is
+  what finishes those.
+- **The key in step 4 never travels over IPC** (`05-ipc-protocol.md` §8). The
+  shell runs `scout keys set <provider> --stdin` as a child process and writes
+  the key to its standard input -- not a command-line argument, which any other
+  process can read. Onboarding therefore stores a key through exactly the path
+  the command line already uses.
+- **Step 5 starts itself and reports at most a hundred times per model.** There
+  is nothing to decide, and 215 MB of weights take longer than everything else
+  here put together; a failure stops the run, says why, and offers to retry.
 
 Website on GitHub Pages: download link, setup guide, privacy notice, changelog.
 

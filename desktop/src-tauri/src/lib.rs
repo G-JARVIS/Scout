@@ -23,6 +23,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sidecar::start_core,
             sidecar::stop_core,
+            sidecar::store_provider_key,
             tray::quit_shell
         ])
         .setup(|app| {

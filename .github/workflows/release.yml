@@ -10,11 +10,15 @@ name: release
 #   5. it publishes a GitHub Release and a signed update manifest for beta
 #   6. a clean beta week promotes the same build to stable
 #
-# Steps 4 and 5 need code that does not exist yet. Each one names the task that
-# fills it and fails loudly rather than shipping something hollow, so a tag
-# pushed too early stops here instead of producing an installer that cannot
-# work. Run it by hand with dry_run (the default) to exercise everything that
-# is ready.
+# Steps 4 and 5 are here as far as the friends beta needs them (T2.24): the
+# core is built with PyInstaller, bundled into a per-user NSIS installer that
+# needs no administrator, and published as a **draft** release for a person to
+# look at and release themselves. Two things are deliberately still missing and
+# fail loudly rather than shipping something hollow -- the signing certificate
+# (T3.21) and the signed update manifest (T3.18). Section 11 is explicit that
+# an unsigned build is acceptable for the beta and that updates are manual
+# until both land. Run it by hand with dry_run (the default) to exercise the
+# whole thing without publishing.
 
 on:
   push:
@@ -71,6 +75,9 @@ jobs:
           $core = (Select-String -Path core/pyproject.toml -Pattern '^version = "(.+)"' |
             Select-Object -First 1).Matches[0].Groups[1].Value
           $shell = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          # The installer's file name comes from this one, so a tag that does
+          # not match it ships "Scout_0.0.1_x64-setup.exe" for v0.2.0.
+          $bundle = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
 
           if ($env:REF_TYPE -eq 'tag') {
             $version = $env:REF_NAME -replace '^v', ''
@@ -79,9 +86,9 @@ jobs:
             $version = $core
             $dryRun = $env:DRY_RUN_INPUT
           }
-          Write-Host "version: $version (core $core, shell $shell, dry run: $dryRun)"
-          if ($core -ne $version -or $shell -ne $version) {
-            Write-Host "::error::version mismatch — tag $version, core $core, shell $shell"
+          Write-Host "version: $version (core $core, shell $shell, bundle $bundle, dry run: $dryRun)"
+          if ($core -ne $version -or $shell -ne $version -or $bundle -ne $version) {
+            Write-Host "::error::version mismatch — tag $version, core $core, shell $shell, bundle $bundle"
             exit 1
           }
 
@@ -126,48 +133,61 @@ jobs:
       - name: Build the web assets
         run: pnpm --dir desktop run build
 
-      # Everything below belongs to T3.20, which turns this skeleton into a real
-      # release: a PyInstaller spec for the core, the sidecar wiring from T1.28,
-      # the NSIS bundle, the signing certificate from T3.21 and the SBOM. A tag
-      # stops here; a dry run only reports.
-      - name: Report what a release still needs
-        if: needs.version.outputs.dry_run == 'true'
-        shell: pwsh
-        run: |
-          Write-Host "::notice::toolchains and web assets build at this commit"
-          Write-Host "::notice::still to come — core executable, installer and SBOM (T3.20), sidecar (T1.28), certificate (T3.21), signed latest.json (T3.18)"
-
+      # The sidecar the installer ships. The shell looks for it beside its own
+      # resources, so it has to exist before the bundle is built.
       - name: Build the core executable
-        if: needs.version.outputs.dry_run == 'false'
-        shell: pwsh
-        run: |
-          Write-Host "::error::T3.20 has not landed: there is no PyInstaller spec for the core, and T1.28 has not wired it in as a sidecar, so there is no executable to bundle."
-          exit 1
+        run: uv run --project core --group package python scripts/build_core.py --clean
 
+      # `installMode: currentUser` in tauri.conf.json: no administrator, no
+      # Program Files, nothing written outside the user's own profile
+      # (section 11, and `04-security-privacy.md` section 2 -- Scout never
+      # elevates). Unsigned for the beta, which SmartScreen will warn about;
+      # the certificate is T3.21.
       - name: Build the installer
-        if: needs.version.outputs.dry_run == 'false'
-        shell: pwsh
-        run: |
-          Write-Host "::error::T3.20 has not landed: the Tauri bundle has no sidecar or updater endpoint, and T3.21 has not produced a certificate to sign it with."
-          exit 1
+        run: pnpm --dir desktop exec tauri build --bundles nsis
 
       # Section 7 step 4. A bill of materials is a supply-chain control
       # (LLM03), not paperwork: it is what makes a later advisory answerable.
       - name: Generate the software bill of materials
-        if: needs.version.outputs.dry_run == 'false'
         shell: pwsh
         run: |
-          Write-Host "::error::T3.20 has not landed: nothing yet writes an SBOM for the Python, Node and Rust trees."
-          exit 1
+          New-Item -ItemType Directory -Force sbom | Out-Null
+          uv export --project core --frozen --no-hashes |
+            Out-File sbom/python.txt -Encoding utf8
+          pnpm --dir desktop list --depth Infinity --json |
+            Out-File sbom/node.json -Encoding utf8
+          Push-Location desktop/src-tauri
+          cargo tree --edges normal --prefix none |
+            Out-File ../../sbom/rust.txt -Encoding utf8
+          Pop-Location
+          Get-ChildItem sbom | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+
+      # Checked rather than assumed: a bundle whose resources lost the core is
+      # an installer that installs a shell with nothing behind it, and that is
+      # not visible until somebody runs it.
+      - name: Check the installer carries the core
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe |
+            Select-Object -First 1
+          if ($null -eq $installer) {
+            Write-Host "::error::the bundle step produced no installer"
+            exit 1
+          }
+          $size = [math]::Round($installer.Length / 1MB)
+          Write-Host "::notice::$($installer.Name) is $size MB"
+          if ($size -lt 20) {
+            Write-Host "::error::$($installer.Name) is only $size MB — the core resource is missing"
+            exit 1
+          }
 
       - name: Upload the build
-        if: needs.version.outputs.dry_run == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scout-${{ needs.version.outputs.version }}
           path: |
-            desktop/src-tauri/target/release/bundle/nsis/*.exe
-            sbom/*.json
+            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            sbom/*
           if-no-files-found: error
 
   publish:
@@ -178,8 +198,47 @@ jobs:
     permissions:
       contents: write # creating a release writes a tag object and assets
     steps:
-      - name: Publish the release and the update manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scout-${{ needs.version.outputs.version }}
+          path: release
+
+      # A draft, always. The installer is unsigned until T3.21, so somebody has
+      # to install it on a clean account and walk the seven steps of
+      # `07-quality.md` section 12 before anyone else is handed the link. A
+      # workflow that published it outright would make that step optional.
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
         shell: bash
         run: |
-          echo "::error::T3.18 has not landed: there is no signed latest.json for the beta channel, and an unsigned update manifest must never be published — section 8 verifies the signature before anything is installed."
-          exit 1
+          set -euo pipefail
+          notes=$(mktemp)
+          {
+            echo "Scout v${VERSION} — beta."
+            echo
+            echo "Per-user install: no administrator, nothing outside your own profile."
+            echo "Windows will warn that the installer is unsigned; that is expected"
+            echo "until a certificate is in place."
+            echo
+            echo "First run walks setup: name, language, hotkey, microphone, a free"
+            echo "API key or a local model, the model download, what stays on the"
+            echo "laptop, and one command to try."
+            echo
+            echo "Updating is manual for now: download and run the new installer."
+          } > "$notes"
+          gh release create "v${VERSION}" \
+            --draft \
+            --title "Scout v${VERSION}" \
+            --notes-file "$notes" \
+            --repo "${GITHUB_REPOSITORY}" \
+            release/*-setup.exe release/python.txt release/node.json release/rust.txt
+
+      # The one thing that must not be guessed at. Section 8 verifies a
+      # signature before anything is installed, so until there is something to
+      # sign with, there is no update manifest -- and the release notes say so.
+      - name: The update manifest
+        shell: bash
+        run: |
+          echo "::notice::no latest.json was published: T3.18 (signed manifest) and T3.21 (certificate) have not landed, and section 11 makes updates manual for the beta."

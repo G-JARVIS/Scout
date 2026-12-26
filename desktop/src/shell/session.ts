@@ -12,9 +12,12 @@ import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
   DraftReadyPayload,
+  ModelsProgressPayload,
+  ModelsReadyPayload,
   PluginPermissionRequestedPayload,
   PluginRow,
   PluginsListedPayload,
+  SetupStatusPayload,
   StateChangedPayload,
   TaskRow,
   TasksListedPayload,
@@ -71,6 +74,19 @@ export interface SessionState {
    * has changed since.
    */
   pluginRequests: Record<string, string>;
+  /**
+   * What first-run setup still needs, as the core last said (T2.41).
+   *
+   * Null until the core answers, which is why the wizard does not open on a
+   * disconnected shell: "nothing is set up" and "nobody has told us yet" look
+   * the same from here, and only one of them is a reason to take over the
+   * window.
+   */
+  setup: SetupStatusPayload | null;
+  /** The model download, while one is running (step 5 of §12). */
+  download: ModelsProgressPayload | null;
+  /** How the last download run ended, or null if none has. */
+  models: ModelsReadyPayload | null;
   /** The open tasks, as the core last listed them (F14 §5, T2.16). */
   tasks: TaskRow[];
   /**
@@ -100,6 +116,9 @@ export const INITIAL: SessionState = {
   tasksOpen: false,
   sessionId: null,
   briefing: [],
+  setup: null,
+  download: null,
+  models: null,
 };
 
 export type Action =
@@ -263,6 +282,23 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       return { ...state, briefing: [...payload.lines] };
     }
 
+    case "setup.status": {
+      const payload = frame.payload as unknown as SetupStatusPayload;
+      return { ...state, setup: payload };
+    }
+
+    case "models.progress": {
+      const payload = frame.payload as unknown as ModelsProgressPayload;
+      return { ...state, download: payload };
+    }
+
+    case "models.ready": {
+      const payload = frame.payload as unknown as ModelsReadyPayload;
+      // The bar goes away with the run that filled it: a finished download
+      // that left a bar at 100% reads as still going.
+      return { ...state, download: null, models: payload };
+    }
+
     case "plugins.listed": {
       const payload = frame.payload as unknown as PluginsListedPayload;
       return { ...state, plugins: payload.plugins };
@@ -316,4 +352,34 @@ export function mayAnswer(state: SessionState, kind: ConfirmationKind): boolean 
   // offers what `accepts` names, and nothing else may be sent even if some
   // other part of the shell asks for it.
   return state.confirmation?.accepts.includes(kind) ?? false;
+}
+
+/**
+ * Whether the first-run wizard should be in front of everything (T2.41).
+ *
+ * Three conditions, and each one is a bug that happened to somebody:
+ *
+ * - the core has answered (`setup !== null`), so an unanswered shell does not
+ *   flash a wizard at a user who set Scout up months ago;
+ * - something is actually outstanding, which the core decides -- the shell
+ *   never works out for itself whether a key exists;
+ * - no confirmation is open, because a Guard question is the one thing that
+ *   outranks setup: it is about an action, and the action is waiting.
+ */
+export function setupIsOpen(state: SessionState): boolean {
+  if (state.setup === null || state.confirmation !== null) {
+    return false;
+  }
+  return state.setup.remaining.length > 0;
+}
+
+/** How far the current download has got, 0 to 1, across every model in the run. */
+export function downloadFraction(state: SessionState): number {
+  const progress = state.download;
+  if (progress === null || progress.of < 1) {
+    return 0;
+  }
+  const whole = progress.total_bytes > 0 ? progress.done_bytes / progress.total_bytes : 0;
+  const before = progress.index - 1;
+  return Math.min(1, (before + Math.min(1, whole)) / progress.of);
 }

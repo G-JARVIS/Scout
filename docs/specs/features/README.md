@@ -22,8 +22,11 @@ between four and ten acceptance criteria, and `Status: Draft`.
 | [F14](F14-tasks-and-reminders.md) | Tasks and reminders | v0.2 | IP |
 | [F15](F15-memory.md) | Memory | v0.2 | BD |
 | [F16](F16-startup-briefing.md) | Startup briefing | v0.2 | IP |
+| [F18](F18-settings-and-onboarding.md) | Settings and onboarding | v0.3 | IP |
 
-F17 to F23 are written when their release starts (T3.1).
+F17 and F19 to F23 are written when their release starts (T3.1). F18 is here
+early because the beta installer needs it: an installed Scout has to be set up
+before it can do anything, whichever release the settings screen lands in.
 
 Draft means the behaviour is agreed enough to build against and the open
 questions are listed, not that every question is answered. Promoting a spec past

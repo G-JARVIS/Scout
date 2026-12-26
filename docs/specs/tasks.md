@@ -110,7 +110,7 @@ means infrastructure with no feature ID of its own.
 | T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
 | T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Done |
 | T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Done |
-| T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
+| T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Done |
 | T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
 | T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
 | T2.27 | Store foundation: typed models and repositories per table, the audit log append-only in code, `--verify-audit`, retention on start and daily, export-all and delete-all, user-only ACLs on the data folder | F10–F16 | BD | Done |
@@ -127,7 +127,7 @@ means infrastructure with no feature ID of its own.
 | T2.38 | `draft.ready`, so that a draft whose argument is masked by T2.37 is still shown whole before it is delivered (F13 §6) | F13 | IP | Done |
 | T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
-| T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F16 | IP | Not started |
+| T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F18 | IP | Done |
 | T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
 | T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Not started |
 | T2.44 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus | F14 | SC | Not started |
@@ -139,6 +139,8 @@ means infrastructure with no feature ID of its own.
 | T2.50 | Replace the 18 golden commands T2.23 took from the feature specs with wordings from the team's own daily use, and the Hinglish clips they were spoken from; a set written by the people who built the router tests the router | INF | All | Not started |
 | T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Not started |
 | T2.51 | A mode with a duration: "run focus mode for an hour" starts the mode and drops the hour, which nothing records and nothing ends | F11 | BD | Not started |
+| T2.53 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point | F18 | IP | Not started |
+| T2.54 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them | F18 | IP | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
@@ -147,9 +149,9 @@ means infrastructure with no feature ID of its own.
 | T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Not started |
 | T3.2 | Action log panel listing every action with tier, confirmation and outcome | F17 | IP | Not started |
 | T3.3 | Undo for reversible actions from `undo_json` | F17 | BD | Not started |
-| T3.4 | Setup wizard, all seven steps, measured under 10 minutes | F18 | IP | Not started |
+| T3.4 | Time the seven setup steps on a clean Windows 11 account against the ten-minute target; the wizard itself landed in T2.41 | F18 | IP | Not started |
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
-| T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Not started |
+| T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
 | T3.8 | Export everything as a JSON zip and delete everything | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
@@ -163,7 +165,7 @@ means infrastructure with no feature ID of its own.
 | T3.17 | Usage stats dashboard | F23 | IP | Not started |
 | T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
 | T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
-| T3.20 | `release.yml`: build, bundle, sign, generate the SBOM, publish the release | INF | VC | Not started |
+| T3.20 | `release.yml` beyond the beta: sign the installer and publish the release outright instead of drafting it (build, bundle and SBOM landed in T2.24) | INF | VC | Not started |
 | T3.21 | Code signing: SignPath Foundation application or a purchased certificate | INF | VC | Not started |
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |

@@ -26,12 +26,14 @@ import getpass
 import platform
 import signal
 import sys
-from collections.abc import Coroutine, Sequence
+import time
+from asyncio import AbstractEventLoop
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from scout import __version__
+from scout import __version__, models, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.autostart import TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ensure_provider, provider_for
@@ -46,6 +48,7 @@ from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia
 from scout.capabilities.tasks import StoredTasks
 from scout.capabilities.web import WindowsBrowser
 from scout.config import (
+    ConfigError,
     SecretStoreError,
     Settings,
     app_paths,
@@ -194,7 +197,7 @@ async def _subcommand(
     if command == "keys":
         if options.action == "status":
             return _keys_status()
-        return _keys(options.action, options.provider)
+        return _keys(options.action, options.provider, from_stdin=getattr(options, "stdin", False))
     return None
 
 
@@ -309,6 +312,10 @@ class _Session:
         self._turns: set[asyncio.Task[object]] = set()
         self.briefing: Briefing | None = None
         self._briefed = False
+        #: Held for the setup screens, which read all three stores (T2.41).
+        self._connection: Connection | None = None
+        self._config_file: Path | None = None
+        self._downloading = False
 
     def build(self, settings: Settings, connection: Connection) -> None:
         """Assemble the pipeline from the settings. Called once, at start-up.
@@ -320,6 +327,8 @@ class _Session:
         """
         self._settings = settings
         paths = app_paths()
+        self._connection = connection
+        self._config_file = paths.config_file
 
         guard = Guard()
         host = PluginHost(guard, _capabilities(paths.cache_dir))
@@ -626,6 +635,12 @@ class _Session:
             # and only on the first of a run: a shell restart must not repeat
             # it (F16 AC3).
             self._start(self._brief())
+            # Unlike the briefing, this is sent on every connection: the shell
+            # cannot know what setup still needs until the core says, and a
+            # shell that restarted mid-wizard has to pick the step back up.
+            self._start(self._send_setup_status())
+            return True
+        if await self._setup_frame(frame):
             return True
         if isinstance(frame, BriefingDismissed):
             # AC5: a key, a click or a command stops the speech at once.
@@ -694,9 +709,195 @@ class _Session:
         if self._turns:
             await asyncio.gather(*self._turns, return_exceptions=True)
 
+    async def _setup_frame(self, frame: Frame) -> bool:
+        """First-run setup and the model download (T2.41). True if this was one.
+
+        Answered before the pipeline, like the briefing, and for the same
+        reason turned around: these are exactly the frames a core with no
+        provider, no name and no speech model has to be able to answer. A
+        wizard that needed a working Scout to set Scout up would never finish.
+        """
+        if isinstance(frame, m.SetupRefresh):
+            await self._send_setup_status()
+        elif isinstance(frame, m.SetupCompleted):
+            if self._connection is not None:
+                setup.complete(self._connection)
+            await self._send_setup_status()
+        elif isinstance(frame, m.SettingsSet):
+            await self._apply_setting(frame.payload.key, frame.payload.value)
+        elif isinstance(frame, m.ModelsEnsure):
+            self._start(self._download_models())
+        else:
+            return False
+        return True
+
+    async def _apply_setting(self, key: str, value: object) -> None:
+        """Write one setting and say what was written, or why it was not."""
+        if self._connection is None or self._settings is None:
+            return
+        try:
+            # On this thread, not in `to_thread`: the store connection belongs
+            # to the thread that opened it, and writing a small TOML file is
+            # not worth a thread anyway.
+            updated, stored = setup.apply_setting(
+                self._connection,
+                self._settings,
+                key,
+                value,
+                config_file=self._config_file,
+            )
+        except ConfigError as problem:
+            # Said as an error rather than silently dropped: a settings screen
+            # whose save failed quietly is the worst kind.
+            log.warning("setup.setting_refused", key=key, problem=str(problem))
+            await self._send(
+                m.Error(
+                    payload=m.ErrorPayload(
+                        code="internal", message=str(problem), command_id=None, retryable=False
+                    )
+                )
+            )
+            return
+
+        self._settings = updated
+        await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
+        await self._send_setup_status()
+
+    async def _send_setup_status(self) -> None:
+        """Say what first-run setup still needs (`07-quality.md` §12)."""
+        if self._connection is None or self._settings is None:
+            return
+        try:
+            # Two halves, deliberately: the digests of 215 MB of models are
+            # checked in a worker thread, and the store is read here, because a
+            # SQLite connection cannot be used from another thread.
+            absent = [model.name for model in await asyncio.to_thread(models.missing)]
+            state = setup.status(self._connection, self._settings, models_missing=absent)
+        except (OSError, StoreError) as problem:
+            log.warning("setup.status_failed", problem=str(problem))
+            return
+        await self._send(
+            m.SetupStatus(
+                payload=m.SetupStatusPayload(
+                    remaining=state.remaining,
+                    display_name=state.display_name,
+                    provider=state.provider,
+                    has_key=state.has_key,
+                    offline=state.offline,
+                    models_missing=state.models_missing,
+                    models_total=state.models_total,
+                    completed_version=state.completed_version,
+                )
+            )
+        )
+
+    async def _download_models(self) -> None:
+        """Fetch what `models.toml` pins and this machine does not have.
+
+        One run at a time: `models.ensure` arriving twice -- a double click, or
+        a shell that reconnected -- must not have two threads writing the same
+        `.part` file.
+        """
+        if self._downloading:
+            log.info("models.already_running")
+            return
+        self._downloading = True
+        try:
+            await self._fetch_missing()
+        finally:
+            self._downloading = False
+        await self._send_setup_status()
+
+    async def _fetch_missing(self) -> None:
+        wanted = await asyncio.to_thread(models.missing)
+        installed: list[str] = []
+        problem: str | None = None
+
+        for index, model in enumerate(wanted, start=1):
+            report = _Throttle(self._send, loop=asyncio.get_running_loop())
+            try:
+                await asyncio.to_thread(
+                    models.fetch,
+                    model,
+                    on_progress=report,
+                    index=index,
+                    of=len(wanted),
+                )
+            except models.DownloadError as error:
+                # Stop at the first failure rather than trying the rest: they
+                # share one cause more often than not (no network, a proxy),
+                # and a wizard reporting nine failures helps nobody.
+                problem = str(error)
+                log.warning("models.failed", model=model.name, problem=problem)
+                break
+            installed.append(model.name)
+
+        still = [model.name for model in await asyncio.to_thread(models.missing)]
+        await self._send(
+            m.ModelsReady(
+                payload=m.ModelsReadyPayload(
+                    installed=tuple(installed),
+                    still_missing=tuple(still),
+                    error=problem,
+                )
+            )
+        )
+
     async def _send(self, frame: Frame) -> None:
         if self.server is not None:
             await self.server.send(frame)
+
+
+class _Throttle:
+    """Turns a download's byte-by-byte progress into frames worth sending.
+
+    `models.fetch` reports every 64 KiB, which for the 145 MB speech model is
+    about 2,300 callbacks -- and it reports them from a worker thread, where
+    nothing may touch the event loop. So this does two things: it drops
+    anything that has not moved the bar by a percent or waited a quarter of a
+    second, and it hands what survives to the loop rather than sending it here.
+
+    The first and last report of each model always go through: a progress bar
+    that starts at 7% or stops at 99% looks broken in the one place where the
+    user is watching it.
+    """
+
+    #: A hundredth of the file, or a quarter of a second, whichever comes first.
+    STEP = 0.01
+    SECONDS = 0.25
+
+    def __init__(
+        self, send: Callable[[Frame], Coroutine[object, object, None]], *, loop: AbstractEventLoop
+    ) -> None:
+        self._send = send
+        self._loop = loop
+        self._at = -1.0
+        self._when = 0.0
+
+    def __call__(self, progress: models.Progress) -> None:
+        now = time.monotonic()
+        done = progress.done_bytes == progress.total_bytes
+        first = self._at < 0
+        moved = progress.fraction - self._at >= self.STEP
+        waited = now - self._when >= self.SECONDS
+        if not (first or done or (moved and waited)):
+            return
+        self._at = progress.fraction
+        self._when = now
+        frame = m.ModelsProgress(
+            payload=m.ModelsProgressPayload(
+                name=progress.name,
+                done_bytes=progress.done_bytes,
+                total_bytes=progress.total_bytes,
+                index=progress.index,
+                of=progress.of,
+            )
+        )
+        # From the worker thread to the loop. `run_coroutine_threadsafe` rather
+        # than `call_soon_threadsafe`: sending is a coroutine, and the future is
+        # dropped on purpose -- a progress frame that could not be sent is not
+        # worth stopping a download for.
+        asyncio.run_coroutine_threadsafe(self._send(frame), self._loop)
 
 
 def _shipped_plugins() -> Path:
@@ -775,7 +976,23 @@ def _keys_status() -> int:
     return 0
 
 
-def _keys(action: str, provider: str) -> int:
+def _read_key(kind: str, *, from_stdin: bool) -> str | None:
+    """The key itself, read without echoing it or logging it.
+
+    None means there was nothing to read: an empty pipe, or a windowed build
+    (T2.24) started with no standard input at all.
+    """
+    if not from_stdin:
+        return getpass.getpass(f"Paste the {kind} key (nothing is shown as you type): ").strip()
+    if sys.stdin is None:
+        sys.stdout.write("nothing was piped in: there is no standard input\n")
+        return None
+    # One line, and only the first: a key is one line, and reading the rest
+    # would turn a stray newline into part of the secret.
+    return sys.stdin.readline().strip()
+
+
+def _keys(action: str, provider: str, *, from_stdin: bool = False) -> int:
     """Store or remove a provider key, in Credential Manager and nowhere else.
 
     The value is read with `getpass`, so it is never echoed to the terminal,
@@ -783,6 +1000,14 @@ def _keys(action: str, provider: str) -> int:
     only things recorded are the reference and its length
     (`04-security-privacy.md` §2). Printed rather than logged, because somebody
     is watching the terminal for the answer.
+
+    `--stdin` is how onboarding stores a key (T2.41). The shell runs this as a
+    child process and writes the key to its standard input, because the two
+    other routes are both wrong: `05-ipc-protocol.md` §8 says a secret is never
+    sent over IPC, and a key passed as a command-line argument is readable by
+    every other process on the machine. Standard input is neither, and it means
+    the wizard stores a key through exactly the path `scout keys set` already
+    uses rather than through a second implementation in the shell.
     """
     kind = provider.strip().lower()
     if kind not in KINDS:
@@ -799,7 +1024,7 @@ def _keys(action: str, provider: str) -> int:
             )
             return 0
 
-        key = getpass.getpass(f"Paste the {kind} key (nothing is shown as you type): ").strip()
+        key = _read_key(kind, from_stdin=from_stdin)
         if not key:
             sys.stdout.write("Nothing was entered, so nothing was stored.\n")
             return 1
@@ -887,6 +1112,12 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     ):
         one = actions.add_parser(action, help=what)
         one.add_argument("provider", help=f"which provider: {', '.join(KINDS)}")
+        if action == "set":
+            one.add_argument(
+                "--stdin",
+                action="store_true",
+                help="read the key from standard input instead of asking for it",
+            )
 
     return parser.parse_args(argv)
 
