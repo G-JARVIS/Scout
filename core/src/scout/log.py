@@ -36,6 +36,7 @@ from structlog.typing import EventDict, WrappedLogger
 
 __all__ = [
     "REDACTED",
+    "close_log_file",
     "configure_logging",
     "get_logger",
     "mask_sensitive",
@@ -291,6 +292,16 @@ def configure_logging(
         logger_factory=factory,
         cache_logger_on_first_use=True,
     )
+
+
+def close_log_file() -> None:
+    """Let go of the log file, so that it can be deleted. Nothing more is
+    written to it; what is said after this goes to stderr."""
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.FileHandler):
+            root.removeHandler(handler)
+            handler.close()
 
 
 def get_logger(name: str) -> structlog.typing.FilteringBoundLogger:

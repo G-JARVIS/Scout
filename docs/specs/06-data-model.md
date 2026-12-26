@@ -34,6 +34,7 @@ The user can change these in settings.
 | Memories and tasks | Until the user deletes them |
 | Daily metrics | 1 year |
 | App logs | 14 days |
+| Copies of the database from before an upgrade | 14 days, or as long as conversations if that is less |
 
 Retention clean-up is the Store module's job: `scout.store.retention` runs it once
 at start-up and once a day after that (T2.1). The windows above are the defaults;
@@ -45,7 +46,14 @@ below.
 - View, edit and delete memories.
 - "Forget the last hour".
 - Export everything as a JSON zip.
-- Delete everything.
+- Delete everything: every row, the database file and its copies, the logs, the
+  screenshot cache and the key the database was encrypted with, and the provider
+  keys if the user says so. The speech models, the plugins the user added (which
+  are no longer approved) and `config.toml` stay (T2.72).
+
+"Forget the last hour" removes the messages, the memories and the commands of
+that hour. A command that did something keeps its row, without what was said,
+because the audit log is append-only and points at it.
 
 Exposed over IPC as `mutate`, `data.export` and `data.erase`
 (`05-ipc-protocol.md` §9).

@@ -151,6 +151,7 @@ means infrastructure with no feature ID of its own.
 | T2.69 | Card numbers, keys and labelled passwords are masked before anything is sent, more ways of saying a password are refused as memories, and the preview holds all that would be sent | F12, F15 | VC | Done |
 | T2.70 | Above DEBUG the log holds the type of an error and where it was raised, never its message, for Scout's own lines and for a library's | INF | VC | Done |
 | T2.71 | The audit log notices when its newest rows are removed, and rows ageing out or two commands at once are no longer reported as tampering | INF | VC | Done |
+| T2.72 | The core answers `data.export` and `data.erase`; deleting everything also removes the database file, its copies, the logs, the cache and the database key, and copies age out | F18 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the
@@ -175,7 +176,7 @@ for, not promises the beta is breaking.
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
 | T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
-| T3.8 | Export everything as a JSON zip and delete everything | F18 | BD | Not started |
+| T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only | F19 | BD | Not started |
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |

@@ -30,6 +30,7 @@ import time
 from asyncio import AbstractEventLoop
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -104,16 +105,29 @@ from scout.ipc.messages import (
     TasksUpdated,
     TasksUpdatedPayload,
 )
-from scout.log import configure_logging, get_logger
+from scout.log import close_log_file, configure_logging, get_logger
+from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
-from scout.memory import FastEmbedder, Keeper, Kind, Proposal
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
-from scout.store import Connection, RetentionJob, empty_cache, open_store
+from scout.store import (
+    ERASE_CONFIRMATION,
+    Connection,
+    DatabaseError,
+    RetentionJob,
+    Store,
+    delete_all,
+    empty_cache,
+    erase_files,
+    erase_keys,
+    erase_talk_since,
+    export_all,
+    open_store,
+)
 from scout.store.connection import StoreError
 from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
@@ -186,18 +200,23 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
         with open_store() as connection:
             session.build(settings, connection)
-            retention = RetentionJob(connection, logs_dir=paths.logs_dir)
+            retention = RetentionJob(connection, logs_dir=paths.logs_dir, data_dir=paths.data_dir)
             await retention.start()
             # In this order, so that a shell which connects at once is told
             # about plugins that have been looked for.
             await session.start()
             await session.server.start()
             try:
-                await _until_stopped()
+                await _until_stopped(session.stopped)
             finally:
                 await retention.stop()
                 await session.close()
                 await session.server.stop()
+        if session.erased:
+            # Nothing has the files open any more. The shell starts a new core
+            # when this one goes, and that is a first start.
+            close_log_file()
+            erase_files(paths, database_closed=True)
     return 0
 
 
@@ -338,6 +357,10 @@ class _Session:
         self._connection: Connection | None = None
         self._config_file: Path | None = None
         self._downloading = False
+        #: Set when the core should stop by itself.
+        self.stopped = asyncio.Event()
+        #: The rows are gone, and the files are to go once nothing has them open.
+        self.erased = False
 
     def build(self, settings: Settings, connection: Connection) -> None:
         """Assemble the pipeline from the settings. Called once, at start-up.
@@ -806,6 +829,10 @@ class _Session:
         the speech model is absent, which is exactly when the shell most needs
         an answer.
         """
+        if self.erased:
+            # The core is on its way out, and a turn now would write a row into
+            # what was just emptied.
+            return True
         if isinstance(frame, Ping) and self.server is not None:
             await self.server.send(Pong(corr_id=frame.id))
             return True
@@ -828,7 +855,80 @@ class _Session:
                 self.speaker.interrupt()
             log.info("briefing.dismissed")
             return True
-        return False
+        return await self._data_frame(frame)
+
+    async def _data_frame(self, frame: Frame) -> bool:
+        """Taking the data out, and taking it away. True if this was one.
+
+        Only a frame from the shell gets here: there is no tool for either, so
+        nothing the model or a page says can reach them. The word the user
+        typed was checked where the frame was parsed.
+        """
+        if self._connection is None:
+            return False
+        if isinstance(frame, m.DataExport):
+            await self._export(self._connection)
+        elif isinstance(frame, m.DataErase):
+            await self._erase(self._connection, frame.payload)
+        else:
+            return False
+        return True
+
+    async def _export(self, connection: Connection) -> None:
+        """Write the zip on this thread, which is the one the store belongs to."""
+        try:
+            export = export_all(connection, _exports_dir())
+        except OSError as error:
+            log.warning("store.export_failed", problem=error)
+            why = error.strerror or "no reason given"
+            await self._say_failed(f"The export could not be written: {why}")
+            return
+        await self._send(
+            m.DataExportReady(
+                payload=m.DataExportReadyPayload(path=str(export.path), bytes=export.bytes)
+            )
+        )
+
+    async def _erase(self, connection: Connection, payload: m.DataErasePayload) -> None:
+        left: list[str] = []
+        try:
+            if payload.scope == "all":
+                left = await self._erase_all(connection, keys=payload.keys)
+            elif self.memory is not None:
+                if payload.scope == "last_hour":
+                    erase_talk_since(connection, datetime.now(UTC) - AN_HOUR)
+                    await self.memory.forget_recent(AN_HOUR)
+                else:
+                    await self.memory.forget_all()
+        except (DatabaseError, SecretStoreError) as error:
+            # Said, because the one thing worse than data that will not go is a
+            # user who believes that it went.
+            log.exception("store.erase_failed", problem=error)
+            await self._say_failed("Not everything could be deleted. Try again.")
+            return
+        await self._send(m.DataErased(payload=m.DataErasedPayload(scope=payload.scope, left=left)))
+        if self.erased:
+            await self._send(m.Shutdown(payload=m.ShutdownPayload(reason="user")))
+            self.stopped.set()
+
+    async def _say_failed(self, message: str) -> None:
+        await self._send(
+            m.Error(
+                payload=m.ErrorPayload(
+                    code="internal", message=message, command_id=None, retryable=True
+                )
+            )
+        )
+
+    async def _erase_all(self, connection: Connection, *, keys: bool) -> list[str]:
+        """Empty the store now, and leave the open files for when it is closed."""
+        await self._stop_turns()
+        refs = [secret_ref_for("provider", kind) for kind in KINDS]
+        refs += [row.secret_ref for row in Store(connection).providers.all() if row.secret_ref]
+        delete_all(connection, confirmation=ERASE_CONFIRMATION)
+        self.erased = True
+        left = await asyncio.to_thread(erase_files, app_paths(), database_closed=False)
+        return left + (erase_keys(refs) if keys else [])
 
     async def _brief(self) -> None:
         """Say what is waiting, once, when the shell first connects (F16).
@@ -882,6 +982,9 @@ class _Session:
         """Stop anything still running, so shutdown does not leave a turn."""
         if self.reminders is not None:
             await self.reminders.stop()
+        await self._stop_turns()
+
+    async def _stop_turns(self) -> None:
         if self.pipeline is not None:
             self.pipeline.cancel(CancelledBy.SHELL)
         for task in list(self._turns):
@@ -1153,6 +1256,12 @@ def _provider(settings: Settings, connection: Connection) -> Provider | None:
         return None
 
 
+def _exports_dir() -> Path:
+    """Where an export goes: Downloads, where a user looks for a file."""
+    downloads = Path.home() / "Downloads"
+    return downloads if downloads.is_dir() else Path.home()
+
+
 def _keys_status() -> int:
     """Say which providers have a key stored, and never what any of them is.
 
@@ -1268,9 +1377,8 @@ def _speaker() -> Speaker | None:
         return None
 
 
-async def _until_stopped() -> None:
-    """Wait for Ctrl+C, or for the shell to close the process."""
-    stop = asyncio.Event()
+async def _until_stopped(stop: asyncio.Event) -> None:
+    """Wait for Ctrl+C, for the shell to close the process, or for `stop`."""
     loop = asyncio.get_running_loop()
     for name in ("SIGINT", "SIGTERM"):
         if (received := getattr(signal, name, None)) is not None:
