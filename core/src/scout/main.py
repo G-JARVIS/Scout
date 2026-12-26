@@ -570,14 +570,22 @@ class _Session:
     async def _update_task(self, payload: TasksUpdatedPayload) -> None:
         """The panel's Done and Cancel buttons.
 
-        Through the host, like every other way a tool runs: the Guard decides,
-        the active mode's list applies, and the panel gets no private path to
-        the database that the voice route does not have.
+        Through the pipeline, as a turn, like every other way a tool runs: the
+        Guard decides, the active mode's list applies, the turn opens a
+        `commands` row and the call is appended to the audit chain. It used to
+        call the host directly, which went through the Guard but outside a
+        turn -- so the click ran and nothing recorded that it had (T2.43).
         """
-        if self.host is None:
+        if self.pipeline is None:
             return
         tool = "complete_task" if payload.status == "done" else "cancel_task"
-        await self.host.call("tasks", tool, {"task_id": str(payload.task_id)})
+        await self.pipeline.panel_action(
+            "tasks",
+            tool,
+            {"task_id": str(payload.task_id)},
+            said=f"panel: {tool}",
+            risk_tier=1,
+        )
 
     async def handle(self, frame: Frame) -> None:
         if await self._before_the_pipeline(frame):

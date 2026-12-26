@@ -14,16 +14,24 @@ T2.22 found that it did not: `call_confirmed` took the confirmation kind as a
 label to record, and ran the call whatever the kind was. The shell showed
 "click" and "typed", and a frame saying `kind: voice` ran a shutdown. The fix
 is in `PluginHost.call_confirmed`, the one place every route passes through.
+
+T2.52 added the second half: the same check at the boundary the frame arrives
+at, so a spoken yes to a T3 question is dropped before any call is reached.
+Both read `guard.accepts`, which is why the list lives in one place.
 """
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 
-from scout.guard import Confirmation, Guard, Outcome, Tier, accepts
+from scout.guard import Confirmation, Guard, Outcome, Tier, Verdict, accepts
+from scout.ipc import messages as m
+from scout.pipeline import Pending, Pipeline
 from scout.plugins import PluginHost
 from scout.sdk import Capabilities
 
@@ -173,3 +181,77 @@ async def test_the_refused_answer_is_recorded_as_a_denial(host: PluginHost) -> N
     await host.call_confirmed(verdict, {}, kind="voice")
 
     assert ("shutdown", "denied") in seen
+
+
+# The boundary, which is the other place the same frame is checked (T2.52)
+
+
+async def test_the_pipeline_drops_a_spoken_yes_to_a_t3_question() -> None:
+    """Before any call: the frame does not reach `call_confirmed` at all.
+
+    Checked here as well as in the pipeline's own tests because this is the
+    threat, not the plumbing -- somebody in the room saying "yes" while a
+    shutdown is on screen.
+    """
+    verdict = Verdict(
+        outcome=Outcome.NEEDS_CONFIRMATION,
+        tier=Tier.DESTRUCTIVE,
+        confirmation=Confirmation.CLICK_OR_TYPED,
+        plugin="system",
+        tool="shutdown",
+        reason="shut the computer down",
+    )
+    answered: asyncio.Future[m.ConfirmationAnsweredPayload] = (
+        asyncio.get_running_loop().create_future()
+    )
+    confirmation_id = uuid4()
+    waiting = Pending(
+        confirmation_id=confirmation_id, verdict=verdict, arguments={}, answered=answered
+    )
+
+    spoken = m.ConfirmationAnsweredPayload(
+        confirmation_id=confirmation_id, granted=True, kind="voice", typed_text=None
+    )
+    clicked = m.ConfirmationAnsweredPayload(
+        confirmation_id=confirmation_id, granted=True, kind="click", typed_text=None
+    )
+
+    pipeline = cast("Any", object.__new__(Pipeline))
+    pipeline._pending = {confirmation_id: waiting}
+
+    assert pipeline.answer_confirmation(spoken) is False
+    assert not answered.done(), "nothing was delivered to the waiting call"
+    # And the question is still open: a dropped frame must not cancel it, or
+    # saying "yes" from across the room becomes a way to stop the owner's click.
+    assert pipeline.answer_confirmation(clicked) is True
+    assert answered.result().kind == "click"
+
+
+async def test_a_spoken_no_is_still_a_no() -> None:
+    """The refusal direction is always delivered. A "no" that was dropped for
+    naming the wrong kind leaves a T3 action waiting out its timeout."""
+    verdict = Verdict(
+        outcome=Outcome.NEEDS_CONFIRMATION,
+        tier=Tier.DESTRUCTIVE,
+        confirmation=Confirmation.CLICK_OR_TYPED,
+        plugin="system",
+        tool="shutdown",
+        reason="shut the computer down",
+    )
+    answered: asyncio.Future[m.ConfirmationAnsweredPayload] = (
+        asyncio.get_running_loop().create_future()
+    )
+    confirmation_id = uuid4()
+    pipeline = cast("Any", object.__new__(Pipeline))
+    pipeline._pending = {
+        confirmation_id: Pending(
+            confirmation_id=confirmation_id, verdict=verdict, arguments={}, answered=answered
+        )
+    }
+
+    refused = m.ConfirmationAnsweredPayload(
+        confirmation_id=confirmation_id, granted=False, kind="voice", typed_text=None
+    )
+
+    assert pipeline.answer_confirmation(refused) is True
+    assert answered.result().granted is False

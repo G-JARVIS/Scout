@@ -211,7 +211,7 @@ Silence and the 30 s limit are detected in the core, not the shell.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `command_id` | UUID | |
-| `route` | enum | `rule`, `llm`, `dictation`. |
+| `route` | enum | `rule`, `llm`, `dictation`, `panel`. `panel` is a click in one of Scout's screens, which runs as a turn like anything else (T2.43). |
 | `intent` | string or null | Matched intent for the rule route. |
 | `confidence` | number or null | Router confidence. |
 
@@ -284,7 +284,7 @@ One question only; the session stays open.
 | --- | --- | --- |
 | `confirmation_id` | UUID | |
 | `granted` | boolean | |
-| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the **core checks it** before the call runs: a kind the verdict does not accept is refused and recorded as a denial, however the panel was drawn (T2.22). |
+| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the core checks it **twice**: at this boundary, where a `granted` frame naming a kind the verdict does not accept is dropped and the confirmation stays open (T2.52), and again before the call runs, where it is refused and recorded as a denial (T2.22). A `granted: false` frame is honoured whatever kind it names -- a refusal is never the dangerous direction, and dropping it would leave the action waiting out its timeout. |
 | `typed_text` | string or null | Required when `kind` is `typed`. |
 
 ### `action.started` ←

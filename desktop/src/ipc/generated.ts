@@ -33,7 +33,7 @@ export type OrbState = "idle" | "listening" | "transcribing" | "thinking" | "con
 
 export type Language = "en-IN" | "hi-IN" | "hinglish";
 
-export type Route = "rule" | "llm" | "dictation";
+export type Route = "rule" | "llm" | "dictation" | "panel";
 
 export type ConfirmationKind = "voice" | "click" | "typed";
 

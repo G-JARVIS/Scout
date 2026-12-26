@@ -117,7 +117,7 @@ CREATE TABLE commands (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   transcript TEXT NOT NULL,
-  route TEXT NOT NULL CHECK (route IN ('rule','llm','dictation')),
+  route TEXT NOT NULL CHECK (route IN ('rule','llm','dictation','panel')),
   intent TEXT,
   status TEXT NOT NULL CHECK (status IN ('ok','failed','cancelled','refused')),
   stt_ms INTEGER, total_ms INTEGER,
@@ -217,7 +217,7 @@ CREATE INDEX idx_memories_kind ON memories(kind, last_used_at);
 | `modes` | Workspace modes (F11). `allowed_tools_json` narrows the tool set the brain may use. |
 | `sessions` | A conversation. `channel` is `voice` or `text`. |
 | `messages` | Turn history. **`is_untrusted` drives the Guard's untrusted-content rule.** |
-| `commands` | One row per request, with route, status and timings — the source for the latency metrics. |
+| `commands` | One row per request, with route, status and timings — the source for the latency metrics. `panel` is a click in one of Scout's own screens (T2.43): it runs the same tool through the same Guard, and stays distinguishable from the same thing said out loud. |
 | `actions` | **Append-only audit log.** One row per tool call. `args_json` has sensitive fields masked. `prev_hash`/`row_hash` form a tamper-evident chain. Rows are never updated: `row_hash` covers `status`, so an in-place change to `undone` would break the chain at that row. An undo is recorded by appending the undoing call (ADR 0009), and `ActionRepository` refuses every update and delete in code (T2.1). |
 | `plugins` | Installed plugins with the manifest, the granted subset of permissions, and the SHA-256 recorded at install. |
 | `memories` | Saved only on "remember" or user approval. `pinned` survives retention. `expires_at` supports temporary notes. |

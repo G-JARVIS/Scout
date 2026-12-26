@@ -304,14 +304,44 @@ class Pipeline:
     def answer_confirmation(self, payload: m.ConfirmationAnsweredPayload) -> bool:
         """Deliver the shell's answer to whichever call is waiting for it.
 
-        Returns False for an id nothing is waiting on -- a late answer to a
-        confirmation that already timed out, which is not an error and must not
-        be allowed to run the action.
+        Returns False when nothing was delivered, which happens two ways.
+
+        An id nothing is waiting on is a late answer to a confirmation that
+        already timed out: not an error, and not allowed to run the action.
+
+        A **yes** naming a kind the verdict does not accept is refused here, at
+        the boundary (T2.52). T2.22 put the same check in `PluginHost`, where
+        the call is made; this is the door the frame comes through, and the two
+        read the same `guard.accepts`. The shell cannot produce such a frame --
+        `mayAnswer` will not send one -- so it is either a bug or something
+        else talking to the socket. The pending confirmation is **kept**: a
+        rejected frame must not become a way to cancel a question the user is
+        still being asked, which is what popping it first would have allowed.
+
+        A **no** is delivered whatever kind it names. A refusal is never the
+        dangerous direction, and dropping it would leave the action waiting out
+        its timeout, which is a worse answer to "no" than accepting it.
         """
-        waiting = self._pending.pop(payload.confirmation_id, None)
+        waiting = self._pending.get(payload.confirmation_id)
         if waiting is None or waiting.answered.done():
             log.warning("confirmation.unexpected", confirmation_id=str(payload.confirmation_id))
             return False
+
+        allowed = accepts(waiting.verdict.confirmation)
+        if payload.granted and payload.kind not in allowed:
+            # The only record of the attempt: nothing is written to `actions`
+            # until the call resolves, and this one is not resolving.
+            log.warning(
+                "confirmation.wrong_kind",
+                confirmation_id=str(payload.confirmation_id),
+                tool=f"{waiting.verdict.plugin}.{waiting.verdict.tool}",
+                tier=waiting.verdict.tier.label,
+                kind=payload.kind,
+                accepts=" or ".join(allowed),
+            )
+            return False
+
+        del self._pending[payload.confirmation_id]
         waiting.answered.set_result(payload)
         return True
 
@@ -322,19 +352,61 @@ class Pipeline:
         A click in the shell and "study mode" out loud reach `modes.start_mode`
         the same way, which is what keeps one of them from being the path that
         skips the Guard or the `actions` row.
+
+        Recorded as the `panel` route since T2.43: it was `rule`, which made a
+        button press and a spoken command the same row afterwards.
         """
         tool = START_TOOL if mode is not None else "stop_mode"
-        decision = Decision(
-            route="rule",
-            intent=f"{MODES_PLUGIN}.{tool}",
-            tool=tool,
-            plugin=MODES_PLUGIN,
-            arguments={"name": mode} if mode is not None else {},
-            confidence=1.0,
+        said = f"{mode} mode" if mode is not None else "stop the mode"
+        return await self.panel_action(
+            MODES_PLUGIN,
+            tool,
+            {"name": mode} if mode is not None else {},
+            said=said,
             risk_tier=1,
-            reason="the shell asked for it",
         )
-        return await self._turn(self._from_mode(decision, mode))
+
+    async def panel_action(
+        self,
+        plugin: str,
+        tool: str,
+        arguments: Mapping[str, Any],
+        *,
+        said: str,
+        risk_tier: int = 0,
+    ) -> Outcomes:
+        """A click in one of Scout's screens, run as a turn (T2.43).
+
+        Every button that acts -- the task panel's tick and cross, the mode
+        buttons -- comes through here rather than calling the host directly.
+        Calling the host directly did go through the Guard, but outside a turn:
+        the pipeline arms the action observer for the length of one, so a click
+        left no `commands` row, and with no command row there was nothing for an
+        `actions` row to belong to. The one action a user takes with their own
+        hand was the one that left no trace.
+
+        Args:
+            plugin: Which plugin's tool the button runs.
+            tool: The tool.
+            arguments: Its arguments, from the button rather than from words.
+            said: What to write in `commands.transcript`. There is no
+                transcript for a click and the column is NOT NULL, so it holds
+                what the user did, in words, and the history reads as a history.
+            risk_tier: What the manifest declares, for the log. The Guard reads
+                the tier from the manifest itself; this is not a way to lower
+                it.
+        """
+        decision = Decision(
+            route="panel",
+            intent=f"{plugin}.{tool}",
+            tool=tool,
+            plugin=plugin,
+            arguments=dict(arguments),
+            confidence=1.0,
+            risk_tier=risk_tier,
+            reason="the user clicked it",
+        )
+        return await self._turn(self._from_decision(decision, said))
 
     def stop_capture(self) -> None:
         """End the recording and keep what was said (the hotkey was released).
@@ -405,10 +477,11 @@ class Pipeline:
 
         return run
 
-    def _from_mode(self, decision: Decision, mode: str | None) -> Callable[[], Awaitable[Outcomes]]:
+    def _from_decision(self, decision: Decision, said: str) -> Callable[[], Awaitable[Outcomes]]:
+        """A turn whose route is already decided: a click, or a mode button."""
+
         async def run() -> Outcomes:
             timeline = Timeline()
-            said = f"{mode} mode" if mode is not None else "stop the mode"
             return await self._route(
                 said, timeline, dictation=False, stt_ms=None, decision=decision
             )
@@ -507,7 +580,9 @@ class Pipeline:
         try:
             if decision.route == "dictation":
                 await self._dictate(text, outcomes, command_id)
-            elif decision.route == "rule":
+            elif decision.route in ("rule", "panel"):
+                # The same one-tool path: a click names its tool as exactly as
+                # a matched phrase does, and the Guard sees the same call.
                 await self._rule(decision, outcomes, command_id)
             else:
                 await self._think(text, outcomes, command_id)
