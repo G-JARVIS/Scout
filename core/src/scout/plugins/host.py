@@ -24,7 +24,7 @@ import importlib.abc
 import importlib.util
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import CodeType, ModuleType
 from typing import Any
@@ -33,7 +33,14 @@ from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict, accepts
 from scout.log import get_logger
 from scout.plugins.manifest import MANIFEST_NAME, Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
-from scout.sdk import Capabilities, Context, PermissionDeniedError, Result, context_for
+from scout.sdk import (
+    AimedKeyboard,
+    Capabilities,
+    Context,
+    PermissionDeniedError,
+    Result,
+    context_for,
+)
 
 __all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError"]
 
@@ -64,6 +71,17 @@ class LoadedPlugin:
     @property
     def rules(self) -> list[Rule]:
         return self.manifest.rules
+
+
+class _Aimed:
+    """The keyboard a confirmed tool is handed: one window, and no other."""
+
+    def __init__(self, keyboard: AimedKeyboard, window: int) -> None:
+        self._keyboard = keyboard
+        self._window = window
+
+    async def type_text(self, text: str) -> None:
+        await self._keyboard.type_into(self._window, text)
 
 
 class _FromSource(importlib.abc.InspectLoader):
@@ -264,7 +282,7 @@ class PluginHost:
             try:
                 loaded.append(self.load(folder))
             except PluginLoadError as error:
-                log.warning("plugins.skipped", plugin=folder.name, problem=str(error))
+                log.warning("plugins.skipped", plugin=folder.name, problem=error)
         return loaded
 
     def tool_call(self, plugin: str, tool: str, arguments: dict[str, Any]) -> ToolCall:
@@ -310,7 +328,8 @@ class PluginHost:
             # it does -- or records the denial if the user says no.
             if verdict.outcome is Outcome.REFUSED:
                 self._observed(verdict, call.arguments, None, "denied")
-            return verdict, None
+                return verdict, None
+            return await self._noting_the_window(call, verdict), None
         result = await self._run(call, provenance)
         self._observed(verdict, call.arguments, result, "none")
         return verdict, result
@@ -358,14 +377,28 @@ class PluginHost:
         if rechecked.outcome is Outcome.REFUSED:
             self._observed(rechecked, call.arguments, None, "denied")
             return Result.failed(rechecked.reason, code="refused")
-        result = await self._run(call, provenance)
+        result = await self._run(call, provenance, window=verdict.window)
         self._observed(verdict, call.arguments, result, kind)
         return result
 
-    async def _run(self, call: ToolCall, provenance: Provenance | None) -> Result:
+    async def _noting_the_window(self, call: ToolCall, verdict: Verdict) -> Verdict:
+        """Remember what is in front as the question is asked.
+
+        By the time it is answered something else may be, and "type this into
+        the window in front" was agreed to about the one the user was looking
+        at (F13 §4.3).
+        """
+        keyboard = self._capabilities.keyboard
+        if "keyboard.type" not in call.permissions or not isinstance(keyboard, AimedKeyboard):
+            return verdict
+        return replace(verdict, window=await keyboard.front())
+
+    async def _run(
+        self, call: ToolCall, provenance: Provenance | None, *, window: int | None = None
+    ) -> Result:
         loaded = self._plugins[call.plugin]
         function = loaded.functions[call.tool]
-        ctx = self._context_for(loaded, provenance)
+        ctx = self._context_for(loaded, provenance, window)
         try:
             result = await function(ctx, **call.arguments)
         except PermissionDeniedError as error:
@@ -413,11 +446,16 @@ class PluginHost:
         except Exception as error:  # noqa: BLE001 - recording is not the request
             log.warning("plugins.observer_failed", error=type(error).__name__)
 
-    def _context_for(self, loaded: LoadedPlugin, provenance: Provenance | None) -> Context:
+    def _context_for(
+        self, loaded: LoadedPlugin, provenance: Provenance | None, window: int | None
+    ) -> Context:
+        capabilities = self._capabilities
+        if window is not None and isinstance(capabilities.keyboard, AimedKeyboard):
+            capabilities = replace(capabilities, keyboard=_Aimed(capabilities.keyboard, window))
         return context_for(
             loaded.id,
             list(loaded.manifest.permissions),
-            self._capabilities,
+            capabilities,
             untrusted=bool(provenance and provenance.untrusted),
         )
 

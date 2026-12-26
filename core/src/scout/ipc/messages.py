@@ -405,6 +405,10 @@ class PluginRow(Payload):
         description="The same scopes in plain words; the shell shows these (T2.3)"
     )
     tools: int
+    declared: list[PluginTool] = Field(
+        default_factory=list,
+        description="What each tool is and the tier it runs at, for the approval screen",
+    )
     problem: str | None = Field(default=None, description="Why it is not loaded, for the user")
 
 
@@ -578,12 +582,29 @@ class DataErasePayload(Payload):
     confirm_text: Literal["DELETE"] = Field(
         description="Typed by the user; the one string that authorises erasure"
     )
+    keys: bool = Field(
+        default=False,
+        description="With `all`: the provider keys in Credential Manager too. The user is asked",
+    )
 
 
 class DataErase(Frame):
     direction: ClassVar[Direction] = "to_core"
     type: Literal["data.erase"] = "data.erase"
     payload: DataErasePayload
+
+
+class DataErasedPayload(Payload):
+    scope: Literal["all", "last_hour", "memories"]
+    left: list[str] = Field(
+        default_factory=list, description="Files and entries that could not be removed, by name"
+    )
+
+
+class DataErased(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["data.erased"] = "data.erased"
+    payload: DataErasedPayload
 
 
 # --- Notifications and errors (§10) ------------------------------------------
@@ -1034,6 +1055,7 @@ ToShellMessage = Annotated[
     | QueryResult
     | MutateResult
     | DataExportReady
+    | DataErased
     | ReminderFired
     | TasksListed
     | MemoriesListed
@@ -1100,6 +1122,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     DataExport,
     DataExportReady,
     DataErase,
+    DataErased,
     ReminderFired,
     BriefingReady,
     BriefingDismissed,

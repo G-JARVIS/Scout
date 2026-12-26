@@ -171,6 +171,11 @@ What the beta ships (T2.24), and what follows from being unsigned:
   bill of materials attached. **Drafted, never published**: an unsigned
   installer should be walked through §12's seven steps on a clean account by a
   person before anyone else is handed the link.
+- Every file attached to a release is listed in `SHA256SUMS`, and covered by a
+  build attestation: a statement signed through GitHub that this workflow built
+  it from this commit (T2.73). Windows shows the same warning for the real
+  installer and for a fake one, so the release notes say how to check both. The
+  job that signs it runs nothing that a dependency brought along.
 - **Updating is manual** until there is a certificate (T3.21) and a signed
   manifest (T3.18): the release notes say so, the shell has no updater, and no
   `latest.json` is published. §8 verifies a signature before anything is

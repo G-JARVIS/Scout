@@ -9,10 +9,11 @@ path in starts with the user saying so (§4.2).
 from __future__ import annotations
 
 from scout.memory.embed import DIMENSIONS, FOLDER, MODEL, Embedder, FastEmbedder, ModelMissingError
-from scout.memory.keeper import Keeper, Kind, Proposal, Remembered
+from scout.memory.keeper import AN_HOUR, Keeper, Kind, Proposal, Remembered
 from scout.memory.secrets import LooksLikeASecretError, looks_like_a_secret
 
 __all__ = [
+    "AN_HOUR",
     "DIMENSIONS",
     "FOLDER",
     "MODEL",

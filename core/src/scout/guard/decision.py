@@ -52,6 +52,12 @@ class Verdict:
     it may be put to the user in some other form, which a call refused for any
     other reason may not (ADR 0011)."""
 
+    window: int | None = None
+    """Which window was in front when the user was asked, for a call that types.
+
+    Put there by the host, not decided by the Guard: 0 when there was none, and
+    None when it was not noted."""
+
     @property
     def allowed(self) -> bool:
         return self.outcome is Outcome.ALLOWED

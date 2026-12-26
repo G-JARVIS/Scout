@@ -74,7 +74,7 @@ dictation. That tier rests on three limits, and the Guard enforces them:
   happen; it is refused.
 - No keystroke that is not a character: no Enter, no Tab, no shortcut. Dictation
   writes text, it does not operate the application. Sending a message is the
-  user's keypress.
+  user's keypress. The keyboard capability refuses text that holds one (T2.74).
 
 ## 7. Privacy
 

@@ -34,6 +34,7 @@ The user can change these in settings.
 | Memories and tasks | Until the user deletes them |
 | Daily metrics | 1 year |
 | App logs | 14 days |
+| Copies of the database from before an upgrade | 14 days, or as long as conversations if that is less |
 
 Retention clean-up is the Store module's job: `scout.store.retention` runs it once
 at start-up and once a day after that (T2.1). The windows above are the defaults;
@@ -45,7 +46,14 @@ below.
 - View, edit and delete memories.
 - "Forget the last hour".
 - Export everything as a JSON zip.
-- Delete everything.
+- Delete everything: every row, the database file and its copies, the logs, the
+  screenshot cache and the key the database was encrypted with, and the provider
+  keys if the user says so. The speech models, the plugins the user added (which
+  are no longer approved) and `config.toml` stay (T2.72).
+
+"Forget the last hour" removes the messages, the memories and the commands of
+that hour. A command that did something keeps its row, without what was said,
+because the audit log is append-only and points at it.
 
 Exposed over IPC as `mutate`, `data.export` and `data.erase`
 (`05-ipc-protocol.md` §9).
@@ -218,7 +226,7 @@ CREATE INDEX idx_memories_kind ON memories(kind, last_used_at);
 | `sessions` | A conversation. `channel` is `voice` or `text`. |
 | `messages` | Turn history. **`is_untrusted` drives the Guard's untrusted-content rule.** |
 | `commands` | One row per request, with route, status and timings — the source for the latency metrics. `panel` is a click in one of Scout's own screens (T2.43): it runs the same tool through the same Guard, and stays distinguishable from the same thing said out loud. |
-| `actions` | **Append-only audit log.** One row per tool call. `args_json` has sensitive fields masked. `prev_hash`/`row_hash` form a tamper-evident chain. Rows are never updated: `row_hash` covers `status`, so an in-place change to `undone` would break the chain at that row. An undo is recorded by appending the undoing call (ADR 0009), and `ActionRepository` refuses every update and delete in code (T2.1). |
+| `actions` | **Append-only audit log.** One row per tool call. `args_json` has sensitive fields masked. `prev_hash`/`row_hash` form a tamper-evident chain through every row in the order it was written; where it ends and where it was cut are kept in Credential Manager (ADR 0012). Rows are never updated: `row_hash` covers `status`, so an in-place change to `undone` would break the chain at that row. An undo is recorded by appending the undoing call (ADR 0009), and `ActionRepository` refuses every update and delete in code (T2.1). |
 | `plugins` | Installed plugins with the manifest, the granted subset of permissions, and the SHA-256 recorded at install. |
 | `memories` | Saved only on "remember" or user approval. `pinned` survives retention. `expires_at` supports temporary notes. |
 | `memory_vectors` | 384-dimension embeddings via sqlite-vec, matching the fastembed model. Keyed to `memories.id`. |

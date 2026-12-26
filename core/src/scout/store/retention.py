@@ -72,6 +72,8 @@ class Windows:
     tasks_days: None = None  # until deleted
     metrics_days: int | None = 365
     logs_days: int | None = 14
+    backups_days: int = 14
+    """Copies made before a migration. No setting: see `_expire_backups`."""
 
     def cutoff(self, days: int | None, now: datetime) -> datetime | None:
         return None if days is None else now - timedelta(days=days)
@@ -88,6 +90,7 @@ class CleanUp:
     memories: int = 0
     metrics: int = 0
     log_files: int = 0
+    backups: int = 0
     cache_files: int = 0
     at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -101,6 +104,7 @@ class CleanUp:
             + self.memories
             + self.metrics
             + self.log_files
+            + self.backups
             + self.cache_files
         )
 
@@ -146,6 +150,7 @@ def clean_up(
     *,
     windows: Windows | None = None,
     logs_dir: Path | None = None,
+    data_dir: Path | None = None,
     now: datetime | None = None,
 ) -> CleanUp:
     """Remove everything past its window, in foreign-key order.
@@ -154,6 +159,7 @@ def clean_up(
         connection: An open, migrated database.
         windows: The retention windows. Read from settings when omitted.
         logs_dir: Where the rotated log files are. Skipped when omitted.
+        data_dir: Where the copies of the database are. Skipped when omitted.
         now: The moment to measure from, for tests.
 
     Returns:
@@ -162,8 +168,7 @@ def clean_up(
     moment = now or datetime.now(UTC)
     limits = windows or windows_from_settings(connection)
     removed = _expire_rows(connection, limits, moment)
-    if logs_dir is not None and limits.logs_days is not None:
-        removed.log_files = _expire_logs(logs_dir, limits.logs_days, moment)
+    _expire_files(removed, limits, logs_dir, data_dir, moment)
     _report(removed)
     return removed
 
@@ -203,6 +208,45 @@ def _expire_rows(connection: Connection, limits: Windows, moment: datetime) -> C
     return removed
 
 
+def _expire_files(
+    removed: CleanUp,
+    limits: Windows,
+    logs_dir: Path | None,
+    data_dir: Path | None,
+    moment: datetime,
+) -> None:
+    """The half on disk, which any thread may do."""
+    if logs_dir is not None and limits.logs_days is not None:
+        removed.log_files = _expire_logs(logs_dir, limits.logs_days, moment)
+    if data_dir is not None:
+        removed.backups = _expire_backups(data_dir, limits, moment)
+
+
+def _expire_backups(data_dir: Path, limits: Windows, now: datetime) -> int:
+    """Delete copies of the database older than two weeks.
+
+    Or older than the conversations the user keeps, if that is sooner: a copy
+    holds every row that was there when it was made, so one kept for longer
+    would keep what the live file has already let go.
+    """
+    days = min(limits.backups_days, limits.conversations_days or limits.backups_days)
+    # The age is in the name. The file's own time is the database's, from
+    # before it was copied.
+    oldest = (now - timedelta(days=days)).strftime("%Y%m%dT%H%M%SZ")
+    removed = 0
+    for path in sorted(data_dir.glob("*.bak")):
+        stamp = path.name.split(".")[-2]
+        if stamp >= oldest:
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            log.debug("store.backup_kept", file=path.name, problem=exc)
+            continue
+        removed += 1
+    return removed
+
+
 def _report(removed: CleanUp) -> None:
     log.info(
         "store.retention_ran",
@@ -213,6 +257,7 @@ def _report(removed: CleanUp) -> None:
         memories=removed.memories,
         metrics=removed.metrics,
         log_files=removed.log_files,
+        backups=removed.backups,
     )
 
 
@@ -280,10 +325,12 @@ class RetentionJob:
         connection: Connection,
         *,
         logs_dir: Path | None = None,
+        data_dir: Path | None = None,
         interval: timedelta = CLEAN_UP_INTERVAL,
     ) -> None:
         self._connection = connection
         self._logs_dir = logs_dir
+        self._data_dir = data_dir
         self._interval = interval
         self._task: asyncio.Task[None] | None = None
         self.last: CleanUp | None = None
@@ -292,16 +339,15 @@ class RetentionJob:
         """Clean up now, and remember what happened.
 
         Two halves, deliberately: the rows go on this thread, because a SQLite
-        connection cannot be used from another one, and the log files go in a
+        connection cannot be used from another one, and the files go in a
         worker thread, because nothing ties them to this one.
         """
         moment = datetime.now(UTC)
         limits = windows_from_settings(self._connection)
         removed = _expire_rows(self._connection, limits, moment)
-        if self._logs_dir is not None and limits.logs_days is not None:
-            removed.log_files = await asyncio.to_thread(
-                _expire_logs, self._logs_dir, limits.logs_days, moment
-            )
+        await asyncio.to_thread(
+            _expire_files, removed, limits, self._logs_dir, self._data_dir, moment
+        )
         _report(removed)
         self.last = removed
         return removed
@@ -325,5 +371,5 @@ class RetentionJob:
             try:
                 await self.run_once()
             except Exception as exc:  # noqa: BLE001 - housekeeping never stops the core
-                log.warning("store.retention_failed", problem=str(exc))
+                log.warning("store.retention_failed", problem=exc)
             await asyncio.sleep(self._interval.total_seconds())

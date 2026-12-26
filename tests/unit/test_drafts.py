@@ -14,7 +14,7 @@ import pytest
 
 from scout.guard import Guard, Outcome, Tier
 from scout.plugins import PluginHost
-from scout.sdk import Capabilities
+from scout.sdk import Capabilities, WindowChangedError
 from scout.store.records import MASK, mask_arguments
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
@@ -24,6 +24,10 @@ MAIL = (
     "I am writing to ask for a week's extension on the assignment.\n\n"
     "Thank you,\nAarav"
 )
+
+
+LINE = "I will be ten minutes late, sorry."
+"""A draft that can be typed: nothing in it is a key."""
 
 
 class FakeClipboard:
@@ -146,7 +150,7 @@ async def test_the_reply_says_where_the_draft_went() -> None:
     """§4.2: "The user is told which, every time, in the spoken reply." """
     keyboard = FakeKeyboard()
     host = a_host(keyboard=keyboard)
-    arguments = {"text": MAIL, "destination": "window"}
+    arguments = {"text": LINE, "destination": "window"}
 
     verdict, _ = await host.call("drafts", "write_draft", arguments)
     result = await host.call_confirmed(verdict, arguments, kind="click")
@@ -193,27 +197,88 @@ async def test_a_draft_does_not_submit_itself(ending: str) -> None:
     """AC6 and §6: typed text is never followed by Enter or Tab."""
     keyboard = FakeKeyboard()
     host = a_host(keyboard=keyboard)
-    arguments = {"text": MAIL + ending, "destination": "window"}
+    arguments = {"text": LINE + ending, "destination": "window"}
 
     verdict, _ = await host.call("drafts", "write_draft", arguments)
     result = await host.call_confirmed(verdict, arguments, kind="click")
 
     assert result.succeeded
-    assert keyboard.typed == [MAIL]
+    assert keyboard.typed == [LINE]
 
 
 @pytest.mark.asyncio
-async def test_the_paragraphs_inside_a_mail_are_typed() -> None:
-    """The rule above is about the end of a draft. A mail's own line breaks are
-    the mail, and a draft typed as one paragraph is a draft Scout mangled."""
-    keyboard = FakeKeyboard()
-    host = a_host(keyboard=keyboard)
-    arguments = {"text": MAIL, "destination": "window"}
+@pytest.mark.parametrize("key", ["\n", "\r\n", "\t", "\x1b", "\u2028"])
+async def test_a_draft_that_would_press_a_key_goes_to_the_clipboard(key: str) -> None:
+    """§4.3. A line break inside a draft is the mail's own, so it is kept; but
+    typed, it is the Enter key, which sends a chat message or runs a command.
+    Pasted, it is a line break."""
+    clipboard, keyboard = FakeClipboard(), FakeKeyboard()
+    host = a_host(clipboard=clipboard, keyboard=keyboard)
+    arguments = {"text": f"hello{key}world", "destination": "window"}
 
     verdict, _ = await host.call("drafts", "write_draft", arguments)
-    await host.call_confirmed(verdict, arguments, kind="click")
+    result = await host.call_confirmed(verdict, arguments, kind="click")
 
-    assert keyboard.typed[0].count("\n") == MAIL.count("\n")
+    assert result.succeeded
+    assert keyboard.typed == []
+    assert clipboard.written == [f"hello{key}world"]
+    assert result.data["destination"] == "clipboard"
+    assert "clipboard" in result.message, "and the user is told where it went"
+
+
+# --- Only the window the user was asked about -------------------------------
+
+
+class AimedKeyboard(FakeKeyboard):
+    """A keyboard that knows which window is in front, as the real one does."""
+
+    def __init__(self, front: int) -> None:
+        super().__init__()
+        self.now = front
+        self.into: list[int] = []
+
+    async def front(self) -> int:
+        return self.now
+
+    async def type_into(self, window: int, text: str) -> None:
+        if window != self.now:
+            raise WindowChangedError
+        self.into.append(window)
+        self.typed.append(text)
+
+
+@pytest.mark.asyncio
+async def test_a_draft_goes_into_the_window_that_was_in_front_when_asked() -> None:
+    keyboard = AimedKeyboard(front=7)
+    host = a_host(keyboard=keyboard)
+    arguments = {"text": LINE, "destination": "window"}
+
+    verdict, _ = await host.call("drafts", "write_draft", arguments)
+    result = await host.call_confirmed(verdict, arguments, kind="click")
+
+    assert result.succeeded
+    assert keyboard.into == [7]
+    assert keyboard.typed == [LINE]
+
+
+@pytest.mark.asyncio
+async def test_a_draft_is_not_typed_into_some_other_window() -> None:
+    """The user agreed to it going into the window they were looking at. It is
+    not lost either: §3 wants a draft with nowhere to go on the clipboard."""
+    clipboard, keyboard = FakeClipboard(), AimedKeyboard(front=7)
+    host = a_host(clipboard=clipboard, keyboard=keyboard)
+    arguments = {"text": LINE, "destination": "window"}
+
+    verdict, _ = await host.call("drafts", "write_draft", arguments)
+    keyboard.now = 8
+    result = await host.call_confirmed(verdict, arguments, kind="click")
+
+    assert keyboard.typed == []
+    assert clipboard.written == [LINE]
+    assert result.succeeded
+    assert result.data["destination"] == "clipboard"
+    assert "window" in result.message
+    assert "clipboard" in result.message
 
 
 @pytest.mark.asyncio
@@ -221,7 +286,7 @@ async def test_an_elevated_window_is_reported_not_worked_around() -> None:
     """Windows refuses input to an elevated window from a normal process, and
     `04-security-privacy.md` says Scout never asks to be elevated."""
     host = a_host(keyboard=FakeKeyboard(elevated=True))
-    arguments = {"text": MAIL, "destination": "window"}
+    arguments = {"text": LINE, "destination": "window"}
 
     verdict, _ = await host.call("drafts", "write_draft", arguments)
     result = await host.call_confirmed(verdict, arguments, kind="click")
@@ -235,7 +300,7 @@ async def test_a_draft_longer_than_one_passage_says_so() -> None:
     """The schema stops this first; the capability's own limit is the second
     line, and a tool that let a `ValueError` out would read as a crash."""
     host = a_host(keyboard=FakeKeyboard(limit=10))
-    arguments = {"text": MAIL, "destination": "window"}
+    arguments = {"text": LINE, "destination": "window"}
 
     verdict, _ = await host.call("drafts", "write_draft", arguments)
     result = await host.call_confirmed(verdict, arguments, kind="click")

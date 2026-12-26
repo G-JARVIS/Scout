@@ -22,6 +22,10 @@ function plugin(overrides: Partial<PluginRow> = {}): PluginRow {
     permissions: ["browser.open"],
     permission_words: ["Open pages in your browser"],
     tools: 2,
+    declared: [
+      { name: "open_portal", description: "Open the college portal", risk_tier: 0 },
+      { name: "hand_in", description: "Hand in an assignment", risk_tier: 3 },
+    ],
     problem: null,
     ...overrides,
   };
@@ -50,6 +54,30 @@ describe("the approval screen", () => {
 
     expect(screen.getByText("Open pages in your browser")).toBeTruthy();
     expect(screen.queryByText("browser.open")).toBeNull();
+  });
+
+  it("says that a plugin the user installed can do anything they can", () => {
+    // The permissions are what it says it needs. It runs inside Scout, so they
+    // are not a wall around it, and the screen must not suggest that they are.
+    panel([plugin()]);
+
+    expect(screen.getByTestId("unconfined").textContent).toMatch(/anything you can/i);
+  });
+
+  it("does not say it of the ones Scout ships", () => {
+    panel([plugin({ source: "builtin", state: "loaded" })]);
+
+    expect(screen.queryByTestId("unconfined")).toBeNull();
+  });
+
+  it("lists each tool with what happens before it runs", () => {
+    panel([plugin()]);
+
+    const tools = screen.getByTestId("tools-portal").textContent;
+    expect(tools).toContain("Open the college portal");
+    expect(tools).toContain("runs without asking");
+    expect(tools).toContain("Hand in an assignment");
+    expect(tools).toContain("needs a click every time");
   });
 
   it("offers the whole set or none of it", () => {

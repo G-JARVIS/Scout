@@ -31,6 +31,8 @@ from scout.brain.provider import (
     ChunkKind,
     ProviderError,
     Usage,
+    reply_lines,
+    usage_or_estimate,
 )
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
@@ -134,6 +136,8 @@ class OpenAiCompatProvider:
         owned = self._client is None
         partials: dict[int, _PartialCall] = {}
         usage = Usage()
+        answered = False
+        received = 0
 
         try:
             async with client.stream(
@@ -143,18 +147,15 @@ class OpenAiCompatProvider:
                 headers={"authorization": f"Bearer {key}", "content-type": "application/json"},
             ) as response:
                 if response.status_code != httpx.codes.OK:
-                    await response.aread()
                     raise self._error_for(response)
-                async for line in response.aiter_lines():
+                answered = True
+                async for line in reply_lines(response):
                     event = _event_from(line)
                     if event is None:
                         continue
-                    if (counts := event.get("usage")) is not None:
-                        usage = Usage(
-                            prompt_tokens=int(counts.get("prompt_tokens", 0)),
-                            reply_tokens=int(counts.get("completion_tokens", 0)),
-                        )
+                    usage = _usage_in(event) or usage
                     for chunk in _text_chunks(event):
+                        received += len(chunk.text)
                         yield chunk
                     _collect_calls(event, partials)
         except httpx.TimeoutException as error:
@@ -166,6 +167,11 @@ class OpenAiCompatProvider:
                 f"{self._kind} could not be reached: {error}", retryable=True
             ) from error
         finally:
+            if answered:
+                # Here rather than after: a reply that was cancelled or cut off
+                # has still been paid for.
+                usage = usage_or_estimate(usage, conversation, tools, received)
+                self._budget.record(usage)
             if owned:
                 await client.aclose()
 
@@ -176,7 +182,6 @@ class OpenAiCompatProvider:
             if request is not None:
                 yield Chunk(kind=ChunkKind.TOOL_REQUEST, tool_request=request)
 
-        self._budget.record(usage)
         log.info(
             "brain.replied",
             provider=self.name,
@@ -235,6 +240,17 @@ def _event_from(line: str) -> dict[str, Any] | None:
         log.debug("brain.unreadable_chunk")
         return None
     return event
+
+
+def _usage_in(event: dict[str, Any]) -> Usage | None:
+    """The token counts, which come on the last event and on no other."""
+    counts = event.get("usage")
+    if counts is None:
+        return None
+    return Usage(
+        prompt_tokens=int(counts.get("prompt_tokens", 0)),
+        reply_tokens=int(counts.get("completion_tokens", 0)),
+    )
 
 
 def _text_chunks(event: dict[str, Any]) -> list[Chunk]:

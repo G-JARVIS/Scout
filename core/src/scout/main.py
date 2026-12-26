@@ -30,6 +30,7 @@ import time
 from asyncio import AbstractEventLoop
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -104,16 +105,29 @@ from scout.ipc.messages import (
     TasksUpdated,
     TasksUpdatedPayload,
 )
-from scout.log import configure_logging, get_logger
+from scout.log import close_log_file, configure_logging, get_logger
+from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
-from scout.memory import FastEmbedder, Keeper, Kind, Proposal
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
-from scout.store import Connection, RetentionJob, empty_cache, open_store
+from scout.store import (
+    ERASE_CONFIRMATION,
+    Connection,
+    DatabaseError,
+    RetentionJob,
+    Store,
+    delete_all,
+    empty_cache,
+    erase_files,
+    erase_keys,
+    erase_talk_since,
+    export_all,
+    open_store,
+)
 from scout.store.connection import StoreError
 from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
@@ -181,23 +195,28 @@ async def main(argv: Sequence[str] | None = None) -> int:
             # talk to should not be unlocking the user's data -- and because
             # the person running it by hand gets this answer either way. Not a
             # crash and not a silent fallback: the shell starts the core.
-            log.warning("core.no_token", problem=str(error))
+            log.warning("core.no_token", problem=error)
             return 2
 
         with open_store() as connection:
             session.build(settings, connection)
-            retention = RetentionJob(connection, logs_dir=paths.logs_dir)
+            retention = RetentionJob(connection, logs_dir=paths.logs_dir, data_dir=paths.data_dir)
             await retention.start()
             # In this order, so that a shell which connects at once is told
             # about plugins that have been looked for.
             await session.start()
             await session.server.start()
             try:
-                await _until_stopped()
+                await _until_stopped(session.stopped)
             finally:
                 await retention.stop()
                 await session.close()
                 await session.server.stop()
+        if session.erased:
+            # Nothing has the files open any more. The shell starts a new core
+            # when this one goes, and that is a first start.
+            close_log_file()
+            erase_files(paths, database_closed=True)
     return 0
 
 
@@ -262,7 +281,7 @@ async def _reconcile_autostart(settings: Settings) -> None:
         # Logged, not raised: Scout is already running, so the only thing lost
         # is the next start, and a core that refused to come up because of it
         # would lose this one too.
-        log.warning("autostart.not_applied", problem=str(error))
+        log.warning("autostart.not_applied", problem=error)
         return
     log.info("autostart.checked", state=state.value, wanted=settings.start_at_login)
 
@@ -301,7 +320,8 @@ def _verify_audit() -> int:
 
     sys.stdout.write(f"audit log ALTERED: {len(broken)} broken link(s) in {total} actions\n")
     for link in broken:
-        sys.stdout.write(f"  action {link.action_id} (seq {link.seq}): {link.problem}\n")
+        where = f"action {link.action_id} (seq {link.seq})" if link.action_id else "the log"
+        sys.stdout.write(f"  {where}: {link.problem}\n")
     return 1
 
 
@@ -337,6 +357,10 @@ class _Session:
         self._connection: Connection | None = None
         self._config_file: Path | None = None
         self._downloading = False
+        #: Set when the core should stop by itself.
+        self.stopped = asyncio.Event()
+        #: The rows are gone, and the files are to go once nothing has them open.
+        self.erased = False
 
     def build(self, settings: Settings, connection: Connection) -> None:
         """Assemble the pipeline from the settings. Called once, at start-up.
@@ -634,6 +658,7 @@ class _Session:
                             permissions=row.permissions,
                             permission_words=row.words,
                             tools=row.tools,
+                            declared=_plugin_tools(row),
                             problem=row.problem,
                         )
                         for row in listed
@@ -688,14 +713,7 @@ class _Session:
                     source=row.source,
                     permissions=row.permissions,
                     permission_words=row.words,
-                    tools=[
-                        PluginTool(
-                            name=tool.name,
-                            description=tool.description,
-                            risk_tier=int(tool.tier),
-                        )
-                        for tool in row.declared
-                    ],
+                    tools=_plugin_tools(row),
                 )
             )
         )
@@ -717,7 +735,7 @@ class _Session:
         except ValueError as error:
             # The manifest changed between the screen and the click, so the
             # user would be approving something they never read (F10 §4.3).
-            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=str(error))
+            log.warning("plugins.approval_mismatch", plugin=plugin_id, problem=error)
         await self._send_plugins(self.plugins.listed)
 
     async def _set_plugin_enabled(self, plugin_id: str, *, enabled: bool) -> None:
@@ -811,6 +829,10 @@ class _Session:
         the speech model is absent, which is exactly when the shell most needs
         an answer.
         """
+        if self.erased:
+            # The core is on its way out, and a turn now would write a row into
+            # what was just emptied.
+            return True
         if isinstance(frame, Ping) and self.server is not None:
             await self.server.send(Pong(corr_id=frame.id))
             return True
@@ -833,7 +855,80 @@ class _Session:
                 self.speaker.interrupt()
             log.info("briefing.dismissed")
             return True
-        return False
+        return await self._data_frame(frame)
+
+    async def _data_frame(self, frame: Frame) -> bool:
+        """Taking the data out, and taking it away. True if this was one.
+
+        Only a frame from the shell gets here: there is no tool for either, so
+        nothing the model or a page says can reach them. The word the user
+        typed was checked where the frame was parsed.
+        """
+        if self._connection is None:
+            return False
+        if isinstance(frame, m.DataExport):
+            await self._export(self._connection)
+        elif isinstance(frame, m.DataErase):
+            await self._erase(self._connection, frame.payload)
+        else:
+            return False
+        return True
+
+    async def _export(self, connection: Connection) -> None:
+        """Write the zip on this thread, which is the one the store belongs to."""
+        try:
+            export = export_all(connection, _exports_dir())
+        except OSError as error:
+            log.warning("store.export_failed", problem=error)
+            why = error.strerror or "no reason given"
+            await self._say_failed(f"The export could not be written: {why}")
+            return
+        await self._send(
+            m.DataExportReady(
+                payload=m.DataExportReadyPayload(path=str(export.path), bytes=export.bytes)
+            )
+        )
+
+    async def _erase(self, connection: Connection, payload: m.DataErasePayload) -> None:
+        left: list[str] = []
+        try:
+            if payload.scope == "all":
+                left = await self._erase_all(connection, keys=payload.keys)
+            elif self.memory is not None:
+                if payload.scope == "last_hour":
+                    erase_talk_since(connection, datetime.now(UTC) - AN_HOUR)
+                    await self.memory.forget_recent(AN_HOUR)
+                else:
+                    await self.memory.forget_all()
+        except (DatabaseError, SecretStoreError) as error:
+            # Said, because the one thing worse than data that will not go is a
+            # user who believes that it went.
+            log.exception("store.erase_failed", problem=error)
+            await self._say_failed("Not everything could be deleted. Try again.")
+            return
+        await self._send(m.DataErased(payload=m.DataErasedPayload(scope=payload.scope, left=left)))
+        if self.erased:
+            await self._send(m.Shutdown(payload=m.ShutdownPayload(reason="user")))
+            self.stopped.set()
+
+    async def _say_failed(self, message: str) -> None:
+        await self._send(
+            m.Error(
+                payload=m.ErrorPayload(
+                    code="internal", message=message, command_id=None, retryable=True
+                )
+            )
+        )
+
+    async def _erase_all(self, connection: Connection, *, keys: bool) -> list[str]:
+        """Empty the store now, and leave the open files for when it is closed."""
+        await self._stop_turns()
+        refs = [secret_ref_for("provider", kind) for kind in KINDS]
+        refs += [row.secret_ref for row in Store(connection).providers.all() if row.secret_ref]
+        delete_all(connection, confirmation=ERASE_CONFIRMATION)
+        self.erased = True
+        left = await asyncio.to_thread(erase_files, app_paths(), database_closed=False)
+        return left + (erase_keys(refs) if keys else [])
 
     async def _brief(self) -> None:
         """Say what is waiting, once, when the shell first connects (F16).
@@ -848,7 +943,7 @@ class _Session:
         try:
             lines = await self.briefing.compose()
         except (OSError, StoreError) as error:
-            log.warning("briefing.failed", problem=str(error))
+            log.warning("briefing.failed", problem=error)
             return
         if not lines:
             return
@@ -887,6 +982,9 @@ class _Session:
         """Stop anything still running, so shutdown does not leave a turn."""
         if self.reminders is not None:
             await self.reminders.stop()
+        await self._stop_turns()
+
+    async def _stop_turns(self) -> None:
         if self.pipeline is not None:
             self.pipeline.cancel(CancelledBy.SHELL)
         for task in list(self._turns):
@@ -934,7 +1032,7 @@ class _Session:
         except ConfigError as problem:
             # Said as an error rather than silently dropped: a settings screen
             # whose save failed quietly is the worst kind.
-            log.warning("setup.setting_refused", key=key, problem=str(problem))
+            log.warning("setup.setting_refused", key=key, problem=problem)
             await self._send(
                 m.Error(
                     payload=m.ErrorPayload(
@@ -959,7 +1057,7 @@ class _Session:
             absent = [model.name for model in await asyncio.to_thread(models.missing)]
             state = setup.status(self._connection, self._settings, models_missing=absent)
         except (OSError, StoreError) as problem:
-            log.warning("setup.status_failed", problem=str(problem))
+            log.warning("setup.status_failed", problem=problem)
             return
         await self._send(
             m.SetupStatus(
@@ -1013,7 +1111,7 @@ class _Session:
                 # share one cause more often than not (no network, a proxy),
                 # and a wizard reporting nine failures helps nobody.
                 problem = str(error)
-                log.warning("models.failed", model=model.name, problem=problem)
+                log.warning("models.failed", model=model.name, problem=error)
                 break
             installed.append(model.name)
 
@@ -1034,6 +1132,14 @@ class _Session:
     async def _deliver(self, frame: Frame) -> bool:
         """`_send`, for the one sender that has to know whether it arrived."""
         return self.server is not None and await self.server.send(frame)
+
+
+def _plugin_tools(row: PluginState) -> list[PluginTool]:
+    """A plugin's tools as the approval screen lists them."""
+    return [
+        PluginTool(name=tool.name, description=tool.description, risk_tier=int(tool.tier))
+        for tool in row.declared
+    ]
 
 
 class _Throttle:
@@ -1146,8 +1252,14 @@ def _provider(settings: Settings, connection: Connection) -> Provider | None:
     except SecretStoreError as error:
         # Credential Manager itself is unreachable. The core still starts; the
         # brain route says the model is unavailable until it is fixed.
-        log.warning("brain.unavailable", problem=str(error))
+        log.warning("brain.unavailable", problem=error)
         return None
+
+
+def _exports_dir() -> Path:
+    """Where an export goes: Downloads, where a user looks for a file."""
+    downloads = Path.home() / "Downloads"
+    return downloads if downloads.is_dir() else Path.home()
 
 
 def _keys_status() -> int:
@@ -1252,7 +1364,7 @@ def _transcriber(settings: Settings) -> Transcriber | None:
     try:
         return transcriber_for(settings)
     except TranscriptionError as error:
-        log.warning("stt.unavailable", problem=str(error))
+        log.warning("stt.unavailable", problem=error)
         return None
 
 
@@ -1261,13 +1373,12 @@ def _speaker() -> Speaker | None:
     try:
         return Speaker(PiperTts())
     except SpeechError as error:
-        log.warning("tts.unavailable", problem=str(error))
+        log.warning("tts.unavailable", problem=error)
         return None
 
 
-async def _until_stopped() -> None:
-    """Wait for Ctrl+C, or for the shell to close the process."""
-    stop = asyncio.Event()
+async def _until_stopped(stop: asyncio.Event) -> None:
+    """Wait for Ctrl+C, for the shell to close the process, or for `stop`."""
     loop = asyncio.get_running_loop()
     for name in ("SIGINT", "SIGTERM"):
         if (received := getattr(signal, name, None)) is not None:

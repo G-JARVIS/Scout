@@ -45,6 +45,7 @@ from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn
 from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
+from scout.capabilities.cleanup import presses_a_key
 from scout.guard import (
     MODES_PLUGIN,
     Confirmation,
@@ -103,13 +104,12 @@ and two spare: a provider is told the type because it has to decode the bytes,
 and guessing wrong there is a provider error rather than a wrong picture.
 """
 
-PREVIEW_CHARACTERS = 2000
-"""How much of the content the preview shows.
+MOST_SHARED = 100_000
+"""How much of the content one yes may send, and so how much the preview holds.
 
-Long enough to recognise a page or a message, short enough to read before
-deciding. What is *sent* is not truncated: the preview says how many characters
-there are in total, and a user who wants to see all of it can read it where
-they copied it from.
+The same figure for both, because a yes covers what the user could have read:
+the panel scrolls, and nothing is sent that is not in it (T2.69). It is as much
+as the clipboard is ever read (`capabilities/clipboard.py`).
 """
 
 CONFIRMATION_SECONDS = 60.0
@@ -888,13 +888,15 @@ class Pipeline:
             return
         # `clipboard` is the default in the manifest as well: a draft with
         # nowhere named goes where it can be edited rather than into a window.
-        where = arguments.get("destination")
+        # So does one with a line break in it, which the plugin will not type,
+        # and the panel has to say where it is really going.
+        typed = arguments.get("destination") == "window" and not presses_a_key(text.strip())
         await self._send(
             m.DraftReady(
                 payload=m.DraftReadyPayload(
                     confirmation_id=confirmation_id,
                     text=text,
-                    destination="window" if where == "window" else "clipboard",
+                    destination="window" if typed else "clipboard",
                 )
             )
         )
@@ -947,7 +949,7 @@ class Pipeline:
         facts and are deliberately not the same dict.
         """
         masked = mask(disclosure.text) if self._mask else None
-        shared = masked.text if masked is not None else disclosure.text
+        shared = (masked.text if masked is not None else disclosure.text)[:MOST_SHARED]
         where = self._provider.name if self._provider is not None else "nowhere"
         picture = await _picture(disclosure.image)
 
@@ -971,7 +973,7 @@ class Pipeline:
             # there to prevent.
             "image_bytes": 0 if picture is None else picture.size,
         }
-        shown = {**recorded, "preview": shared[:PREVIEW_CHARACTERS]}
+        shown = {**recorded, "preview": shared}
         if disclosure.image is not None:
             # The path, so the panel can show the user the picture they are
             # being asked about. Approving a picture nobody has seen is not
@@ -1176,7 +1178,7 @@ async def _picture(path: Path | None) -> Image | None:
     try:
         data = await asyncio.to_thread(path.read_bytes)
     except OSError as error:
-        log.warning("disclosure.image_unreadable", error=str(error))
+        log.warning("disclosure.image_unreadable", error=error)
         return None
     return Image(media_type=MEDIA_TYPES.get(path.suffix.lower(), "image/png"), data=data)
 

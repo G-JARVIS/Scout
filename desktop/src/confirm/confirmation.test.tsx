@@ -179,6 +179,18 @@ describe("safety: injected text in a summary", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("shows the whole of what would be sent, in a box that scrolls", () => {
+    // The yes covers all of it, so the end has to be reachable -- by keyboard
+    // too, which is what the tab stop is for.
+    const preview = `${"line\n".repeat(3000)}the last line`;
+    render(<ConfirmationPanel request={request({ args_preview: { preview } })} onAnswer={vi.fn()} />);
+
+    const box = screen.getByTestId("preview");
+    expect(box.textContent).toBe(preview);
+    expect(box.className).toContain("overflow-y-auto");
+    expect(box.tabIndex).toBe(0);
+  });
+
   it("shows a masked preview exactly as it arrived", () => {
     // The shell never asks for more than the mask, and never un-masks what it
     // was given.

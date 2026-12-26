@@ -376,7 +376,8 @@ so the settings screen never has to ask for it.
 
 Each row: `plugin_id`, `name`, `version`, `source` (`builtin`, `local`,
 `registry`), `state` (`loaded`, `pending`, `disabled`, `error`), `permissions`,
-`permission_words`, `tools` (a count), and `problem` — why it is not loaded, in
+`permission_words`, `tools` (a count), `declared` (each tool's name, description
+and tier, for the approval screen), and `problem` — why it is not loaded, in
 words meant for the user, or null.
 
 ### `plugins.rescan` →
@@ -538,9 +539,25 @@ installed).
 | --- | --- | --- |
 | `scope` | enum | `all` for export; `all`, `last_hour`, `memories` for erase. |
 | `confirm_text` | string | Required for `data.erase`, must equal `DELETE`. |
+| `keys` | boolean | `data.erase` with `all`: the provider keys in Credential Manager too. The shell asks the user; false when left out. |
 
 `data.export` answers with `data.export.ready` carrying `path` (the JSON zip) and
-`bytes`.
+`bytes`. The zip is written to the user's Downloads folder and is theirs from
+then on: Scout never deletes it.
+
+`data.erase` answers with `data.erased`.
+
+### `data.erased` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `scope` | enum | As asked. |
+| `left` | array of string | Files and entries that could not be removed, by name. |
+
+With `all` it is followed by `shutdown` (`reason: user`) and the core stops: a
+file that is open cannot be deleted on Windows, so the database and the log go
+as it closes. The shell starts a new core, and that is a first start. If the rows
+could not be deleted, `error` is sent instead and the core carries on (T2.72).
 
 ## 10. Notifications and errors
 
@@ -717,7 +734,7 @@ database, and never logged at any level: it is read once and dropped.
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
 | `mode.changed`, `settings.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
-| `query.result`, `mutate.result`, `data.export.ready` | ← |
+| `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
 | `memories.listed`, `memory.proposed` | ← |
 | `memory.approved`, `memories.updated`, `memories.forget_recent` | → |
@@ -748,4 +765,4 @@ database, and never logged at any level: it is read once and dropped.
 - **`protocol` versioning.** Minor-version compatibility rules (ignore unknown fields? reject?) are not stated.
 - **Headless core.** Nothing defines what the core does when no shell ever connects — does it refuse to act, since T2+ needs an on-screen click?
 - **Confirmation timeout.** `confirmation.requested` has no stated expiry; see also `03-command-pipeline.md`.
-- **Export path.** `data.export.ready` returns a path, but the spec does not say where the zip is written or who deletes it.
+- ~~**Export path.** `data.export.ready` returns a path, but the spec does not say where the zip is written or who deletes it.~~ **Answered in T2.72:** the Downloads folder, and nobody but the user.

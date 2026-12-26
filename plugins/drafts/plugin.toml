@@ -20,7 +20,8 @@ name = "write_draft"
 description = """Put a draft you have written where the user can read it, edit \
 it and send it themselves. Scout cannot send anything, so this is how a mail or \
 a message reaches them: on the clipboard, or typed into the window in front when \
-that is where they are already composing -- you are told its title. Leave \
+that is where they are already composing -- you are told its title. Only a draft \
+of one line can be typed; one with line breaks goes to the clipboard. Leave \
 `destination` out for the clipboard, which is where a draft goes when there is \
 nowhere better. Pass the whole draft as `text`: the user is shown all of it and \
 has to agree before it is delivered."""

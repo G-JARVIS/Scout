@@ -38,6 +38,7 @@ from scout.sdk.result import CONTENT, CONTENT_IMAGE, CONTENT_LABEL, CONTENT_SOUR
 __all__ = [
     "MAX_FAILURES",
     "MAX_STEPS",
+    "MAX_TOOL_CALLS",
     "REQUEST_SECONDS",
     "TOOL_SECONDS",
     "AgentLoop",
@@ -121,6 +122,14 @@ class Referrer(Protocol):
 MAX_STEPS: Final = 8
 """`03-command-pipeline.md` stage 9: "8 steps"."""
 
+MAX_TOOL_CALLS: Final = 8
+"""How many tools one request may call, however they are asked for.
+
+A step is one answer from the model and an answer may hold any number of calls,
+so eight steps alone bound nothing. The same number, because a request that
+takes one tool a step is the one the spec's figure describes.
+"""
+
 REQUEST_SECONDS: Final = 60.0
 """`03-command-pipeline.md` stage 9: "60 s per request"."""
 
@@ -160,6 +169,8 @@ class Turn:
     disclosed: list[str] = field(default_factory=list)
     """What the user allowed to be sent this turn, for the log and the reply."""
     steps: int = 0
+    calls: int = 0
+    """Tools asked for so far, whether or not they ran."""
     failures: int = 0
     usage: Usage = field(default_factory=Usage)
     reply: str = ""
@@ -183,6 +194,7 @@ class Turn:
         return {
             "ending": str(self.ending),
             "steps": self.steps,
+            "calls": self.calls,
             "failures": self.failures,
             "tokens": self.usage.total,
             "untrusted_turn": self.provenance.untrusted,
@@ -222,13 +234,22 @@ class AgentLoop:
         started = self._clock()
 
         while True:
-            exhausted = self._limit_reached(turn, started)
+            exhausted = (
+                Ending.OUT_OF_STEPS
+                if turn.steps >= MAX_STEPS
+                else self._limit_reached(turn, started)
+            )
             if exhausted is not None:
                 return self._stop(turn, exhausted, str(exhausted))
 
             turn.steps += 1
             try:
-                reply = await collect(self._provider.stream(turn.conversation, self._tools))
+                # The provider's own timeout is for a silence. This is for a
+                # reply that keeps coming and never ends.
+                async with asyncio.timeout(REQUEST_SECONDS - (self._clock() - started)):
+                    reply = await collect(self._provider.stream(turn.conversation, self._tools))
+            except TimeoutError:
+                return self._stop(turn, Ending.OUT_OF_TIME, str(Ending.OUT_OF_TIME))
             except ProviderError as error:
                 turn.reply = str(error)
                 return self._stop(turn, Ending.PROVIDER_FAILED, "the provider failed")
@@ -253,24 +274,38 @@ class AgentLoop:
                 turn.reply = reply.text
                 return self._stop(turn, Ending.ANSWERED, "answered")
 
-            paused = await self._run_tools(turn, reply.tool_requests)
-            if paused is not None:
+            stopped = await self._run_tools(turn, reply.tool_requests, started)
+            if stopped is not None:
                 turn.reply = reply.text
-                return paused
+                return stopped
 
     def _limit_reached(self, turn: Turn, started: float) -> Ending | None:
-        """Which of stage 9's limits, if any, this turn has reached."""
-        if turn.steps >= MAX_STEPS:
-            return Ending.OUT_OF_STEPS
+        """Which of stage 9's limits on time and failures this turn has reached."""
         if self._clock() - started >= REQUEST_SECONDS:
             return Ending.OUT_OF_TIME
         if turn.failures >= MAX_FAILURES:
             return Ending.TOO_MANY_FAILURES
         return None
 
-    async def _run_tools(self, turn: Turn, requests: tuple[ToolRequest, ...]) -> Turn | None:
-        """Run what the model asked for. Returns a paused turn, or None."""
+    async def _run_tools(
+        self, turn: Turn, requests: tuple[ToolRequest, ...], started: float
+    ) -> Turn | None:
+        """Run what the model asked for.
+
+        Returns the turn if it stopped here -- waiting for the user, or at one
+        of the limits, which are checked before every call -- and None if the
+        model is to be asked what comes next.
+        """
         for request in requests:
+            exhausted = (
+                Ending.OUT_OF_STEPS
+                if turn.calls >= MAX_TOOL_CALLS
+                else self._limit_reached(turn, started)
+            )
+            if exhausted is not None:
+                return self._stop(turn, exhausted, str(exhausted))
+            turn.calls += 1
+
             if not request.plugin:
                 self._answer(
                     turn,
@@ -411,7 +446,7 @@ class AgentLoop:
 
     def _stop(self, turn: Turn, ending: Ending, why: str) -> Turn:
         turn.ending = ending
-        log.info("brain.turn_ended", reason=why, **turn.as_log_fields())
+        log.info("brain.turn_ended", reason=why.replace(" ", "_"), **turn.as_log_fields())
         return turn
 
     async def confirm(self, turn: Turn, *, accepted: bool, kind: str = "click") -> Turn:

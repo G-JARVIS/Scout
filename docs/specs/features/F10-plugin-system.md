@@ -89,6 +89,23 @@ The permissions a plugin declares bound its tools for good: `02-architecture.md`
 §4 and ADR 0004 — plugins cannot change Guard settings, and a tool call outside
 the granted scopes is refused rather than queued for confirmation.
 
+A tier is the author's word for how much a tool can do, so a plugin the user
+installs may not go below what its permissions can do (T2.66):
+
+| Permission | Lowest tier for every tool in the plugin |
+| --- | --- |
+| `system.power` | T3 |
+| `keyboard.type`, `clipboard.read`, `screen.capture`, `browser.automate`, `fs.write` | T2 |
+
+A manifest below it is listed as an error that names the tool and the tier it
+needs. The plugins Scout ships are not held to the table: their tiers come from
+their own specs and are reviewed with them (`lock_screen` is T1 in F7).
+
+A local plugin runs inside Scout's own process, so its permissions say what it
+was written to need and do not confine it. The screen says so in plain words for
+every plugin Scout did not ship, and lists each tool with what happens before it
+runs.
+
 ## 7. Privacy
 
 - The manifest, the approval and the checksum are stored in the encrypted

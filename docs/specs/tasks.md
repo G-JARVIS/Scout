@@ -145,6 +145,15 @@ means infrastructure with no feature ID of its own.
 | T2.63 | In a turn that has read untrusted content, a tool that reaches outside Scout (`open_url`, the searches, `open_app`) needs a click with the whole target shown, whatever its tier (ADR 0010) | F6 | SC | Done |
 | T2.64 | A turn that has read untrusted content cannot save a memory: `remember` is refused there and the line is put to the user with its source instead, and memories reach the model in a message of their own (ADR 0011) | F15 | SC | Done |
 | T2.65 | The test suite cannot act on the computer it runs on: launching, browsing, typing, sound, volume, brightness, power, the clipboard and the screen are refused in every suite, an attempt fails the test even where Scout caught the error, and the tests that build the core's own session run on a stand-in | - | SC | Done |
+| T2.66 | A user's plugin cannot give a tool a lower tier than its permissions allow, and the approval screen lists the tools and says a plugin is not confined | F10 | VC | Done |
+| T2.67 | One request may call eight tools however they are asked for, and a reply is bounded in time and in size | F8 | VC | Done |
+| T2.68 | The daily token budget is kept in the database, starts again each day and always has a figure, and a minute holds 30 requests | F8 | VC | Done |
+| T2.69 | Card numbers, keys and labelled passwords are masked before anything is sent, more ways of saying a password are refused as memories, and the preview holds all that would be sent | F12, F15 | VC | Done |
+| T2.70 | Above DEBUG the log holds the type of an error and where it was raised, never its message, for Scout's own lines and for a library's | INF | VC | Done |
+| T2.71 | The audit log notices when its newest rows are removed, and rows ageing out or two commands at once are no longer reported as tampering | INF | VC | Done |
+| T2.72 | The core answers `data.export` and `data.erase`; deleting everything also removes the database file, its copies, the logs, the cache and the database key, and copies age out | F18 | VC | Done |
+| T2.73 | Every release carries `SHA256SUMS` and a build attestation, and the publish step finds the files it is given | INF | VC | Done |
+| T2.74 | A draft is typed only into the window that was in front when Scout asked, and one with a line break in it goes to the clipboard | F13 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the
@@ -169,7 +178,7 @@ for, not promises the beta is breaking.
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
 | T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
-| T3.8 | Export everything as a JSON zip and delete everything | F18 | BD | Not started |
+| T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only | F19 | BD | Not started |
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |

@@ -24,6 +24,7 @@ lets the value go; the adapters read it at the moment of use and never hold it.
 from __future__ import annotations
 
 import uuid
+from functools import partial
 from typing import Final, Literal
 
 import httpx
@@ -38,6 +39,7 @@ from scout.log import get_logger
 from scout.store.connection import Connection
 from scout.store.models import Provider as ProviderRow
 from scout.store.repositories import Store
+from scout.when import today_in
 
 __all__ = [
     "BASE_URLS",
@@ -97,11 +99,29 @@ def provider_for(
     row = _row_for(connection, settings)
     if row is None:
         return None
-    return provider_from(row, client=client)
+    return provider_from(
+        row,
+        budget=Budget(
+            # 0 in a row is one that was never filled in, not a way out of having
+            # a limit.
+            limit=row.daily_token_budget or settings.daily_token_budget,
+            ledger=Store(connection).metrics,
+            today=partial(today_in, settings.timezone),
+        ),
+        client=client,
+    )
 
 
-def provider_from(row: ProviderRow, *, client: httpx.AsyncClient | None = None) -> Provider | None:
-    """Build the adapter one row describes, or None when it cannot be built."""
+def provider_from(
+    row: ProviderRow, *, budget: Budget | None = None, client: httpx.AsyncClient | None = None
+) -> Provider | None:
+    """Build the adapter one row describes, or None when it cannot be built.
+
+    Args:
+        row: The provider to build.
+        budget: What it may cost. Without one, a budget that starts empty.
+        client: An HTTP client to share.
+    """
     if row.kind not in SUPPORTED:
         log.warning("brain.unsupported_provider", kind=row.kind, model=row.model)
         return None
@@ -113,7 +133,7 @@ def provider_from(row: ProviderRow, *, client: httpx.AsyncClient | None = None) 
         log.warning("brain.no_key", kind=row.kind, ref=ref)
         return None
 
-    budget = Budget(limit=row.daily_token_budget or 0)
+    budget = budget or Budget()
     provider = _adapter(row, ref=ref, budget=budget, client=client)
     if provider is None:
         return None
@@ -123,7 +143,7 @@ def provider_from(row: ProviderRow, *, client: httpx.AsyncClient | None = None) 
         kind=row.kind,
         model=row.model,
         ref=ref,
-        budget=budget.limit or None,
+        budget=budget.limit,
     )
     return provider
 
@@ -201,7 +221,7 @@ def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
     if named is None:
         row = providers.default()
         if row is None:
-            log.info("brain.no_provider", reason="no row is marked default")
+            log.info("brain.no_provider", reason="no_default_row")
         return row
 
     row = next((one for one in providers.all() if one.kind == named), None)
@@ -211,7 +231,7 @@ def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
     if named not in MODELS:
         # A kind Scout cannot describe on its own, named in settings with no row
         # to describe it. Saying so is more use than inventing a base URL.
-        log.warning("brain.no_provider", reason=f"settings name {named}, which has no row")
+        log.warning("brain.no_provider", reason="no_row_for_kind", kind=named)
         return None
 
     # A settings file alone is enough for the two kinds Scout knows by heart,

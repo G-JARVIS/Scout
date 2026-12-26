@@ -10,8 +10,8 @@ stopped being committed, a scan job somebody deleted to make a red build green,
 or a plugin directory that loads whatever it finds are all changes that no
 amount of unit testing would notice.
 
-Signed releases are the fifth, and they arrive with the installer (T2.24).
-`threats.py` records that as pending rather than pretending otherwise.
+The fifth is that a release can be checked against what built it, which is in
+`test_an_update_cannot_be_faked.py` (T2.73).
 """
 
 from __future__ import annotations

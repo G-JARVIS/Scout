@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from itertools import chain, repeat
 from pathlib import Path
 from typing import Any
 
@@ -193,7 +194,7 @@ async def test_the_loop_stops_after_eight_steps() -> None:
 
 async def test_the_loop_stops_after_sixty_seconds() -> None:
     """Proved with an injected clock rather than by waiting a minute."""
-    ticks = iter([0.0, 0.0, REQUEST_SECONDS + 1])
+    ticks = chain([0.0, 0.0], repeat(REQUEST_SECONDS + 1))
     loop = AgentLoop(
         ScriptedProvider(asks("apps.open_app", {"name": "chrome"}), says("hello")),
         host_with(apps=FakeApps()),

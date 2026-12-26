@@ -16,7 +16,7 @@ is to say what happened; F5 §4.4 names the code for it.
 from __future__ import annotations
 
 from scout.capabilities.cleanup import clean_up
-from scout.sdk import Context, Result
+from scout.sdk import Context, Result, WindowChangedError
 
 
 async def type_text(ctx: Context, text: str) -> Result:
@@ -27,6 +27,11 @@ async def type_text(ctx: Context, text: str) -> Result:
 
     try:
         await ctx.keyboard.type_text(cleaned)
+    except WindowChangedError:
+        return Result.failed(
+            "The window you were in is not in front any more, so I typed nothing",
+            code="window_changed",
+        )
     except RuntimeError:
         # F5 §4.4: Windows refuses input to an elevated window from a normal
         # process, and Scout does not ask to be elevated.

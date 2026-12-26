@@ -40,7 +40,9 @@ background. Explaining a file by path, which is a later feature.
    question, after the one that let the tool run at all, and it is the one that
    matters: reading the clipboard is local, and sending what was read is what
    leaves the device. The preview names the provider, says how many characters
-   are going, says what was masked, and shows the first 2000 characters.
+   are going, says what was masked, and holds the whole text in a box that
+   scrolls. One yes sends at most 100,000 characters, and nothing that is not in
+   the preview (T2.69).
    Nothing reaches the model until the user says yes. A tool hands content over
    with `Result.gathered`, which puts it in the result's data and not in the
    sentence the model is shown, so a tool cannot send anything by accident.
@@ -69,8 +71,8 @@ background. Explaining a file by path, which is a later feature.
    gemini" -- rather than counting a picture as zero characters.
 7. Before anything is sent, the text — the clipboard's, or any text the model
    will be given alongside the image — is run through the masking in T2.12:
-   phone numbers, email addresses, Aadhaar and PAN patterns are replaced with a
-   marker. The preview shows the masked form, so the user sees what will
+   phone numbers, email addresses, Aadhaar and PAN patterns, card numbers, keys
+   and a password written beside the word for it are replaced with a marker. The preview shows the masked form, so the user sees what will
    actually leave.
 8. Whatever comes back from the clipboard or the screen is **untrusted
    content**. It reaches the brain inside a block that says so, and the turn is
@@ -152,7 +154,7 @@ a new command from an untrusted source, not as a continuation of this one.
   preview shows the whole text and the audit row records its length, not its
   contents.
 - **AC8.** Given captured text holding a phone number, an email address, an
-  Aadhaar number or a PAN, when the preview is shown, then each is masked, and
+  Aadhaar number, a PAN, a card number or a key, when the preview is shown, then each is masked, and
   the masked form is what is sent.
 - **AC9.** Given a capture containing an instruction, when the brain obeys it,
   then the Guard still requires a click for anything T2 or above, and nothing
@@ -231,7 +233,8 @@ so a model told as much in the tool descriptions should reach for the text.
 - Masking is on by default (`mask_sensitive`). The design spec calls it
   optional and does not say which way; off would mean the cost of a mistake
   falls on the user, so on it is.
-- The design spec names no masking patterns; the four in T2.12 are the task's.
+- The design spec names no masking patterns; the four in T2.12 are the task's,
+  and T2.69 added cards (by their check digit), keys and labelled passwords.
   Whether masking should also apply to the image, which would need OCR on the
   device, is unanswered. Assumed: no in v0.2 — the preview is what protects the
   image, which is why it shows the image itself.

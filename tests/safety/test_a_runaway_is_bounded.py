@@ -18,16 +18,19 @@ wording in `tests/unit/test_brain_loop.py`.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
 
 from scout.brain import (
     MAX_FAILURES,
     MAX_STEPS,
+    MAX_TOOL_CALLS,
     AgentLoop,
     Budget,
     BudgetExceededError,
@@ -36,10 +39,17 @@ from scout.brain import (
     Conversation,
     Ending,
     Message,
+    ProviderError,
     Role,
     ToolRequest,
     Turn,
     Usage,
+)
+from scout.brain.provider import (
+    MAX_REQUESTS_PER_MINUTE,
+    TooManyRequestsError,
+    collect,
+    reply_lines,
 )
 from scout.guard import Guard
 from scout.ipc.messages import MAX_FRAME_BYTES
@@ -121,6 +131,105 @@ async def test_the_limit_is_the_eight_the_pipeline_spec_names() -> None:
     assert MAX_FAILURES == 2
 
 
+class Flood:
+    """A model that asks for everything at once, in one reply."""
+
+    name = "flood"
+    accepts_images = False
+
+    def __init__(self, requests: int) -> None:
+        self.requests = requests
+
+    async def stream(self, conversation: Conversation, tools: Any = ()) -> AsyncIterator[Chunk]:
+        for index in range(self.requests):
+            yield Chunk(
+                kind=ChunkKind.TOOL_REQUEST,
+                tool_request=ToolRequest(id=f"r{index}", tool="tasks.list_tasks", arguments={}),
+            )
+        yield Chunk(kind=ChunkKind.DONE)
+
+
+async def test_one_reply_cannot_ask_for_everything_at_once(host: PluginHost) -> None:
+    """A step is one answer from the model, and an answer can hold any number of
+    calls, so the calls are counted as well."""
+    turn = await AgentLoop(Flood(500), host, ()).run(_turn())
+
+    assert turn.ending is Ending.OUT_OF_STEPS
+    assert len(turn.results) == MAX_TOOL_CALLS
+
+
+async def test_as_many_calls_as_are_allowed_still_get_an_answer(host: PluginHost) -> None:
+    class Once(Flood):
+        asked = False
+
+        async def stream(self, conversation: Conversation, tools: Any = ()) -> AsyncIterator[Chunk]:
+            if self.asked:
+                yield Chunk(kind=ChunkKind.TEXT, text="Here they are.")
+                return
+            self.asked = True
+            async for chunk in super().stream(conversation, tools):
+                yield chunk
+
+    turn = await AgentLoop(Once(MAX_TOOL_CALLS), host, ()).run(_turn())
+
+    assert turn.ending is Ending.ANSWERED
+    assert turn.reply == "Here they are."
+
+
+class Drip:
+    """A model that is always about to say something more."""
+
+    name = "drip"
+    accepts_images = False
+
+    async def stream(self, conversation: Conversation, tools: Any = ()) -> AsyncIterator[Chunk]:
+        while True:
+            await asyncio.sleep(0.01)
+            yield Chunk(kind=ChunkKind.TEXT, text=".")
+
+
+async def test_a_reply_that_never_ends_is_cut_off(
+    host: PluginHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The provider's own timeout is for silence. This one is never silent."""
+    monkeypatch.setattr("scout.brain.loop.REQUEST_SECONDS", 0.2)
+
+    async with asyncio.timeout(5):
+        turn = await AgentLoop(Drip(), host, ()).run(_turn())
+
+    assert turn.ending is Ending.OUT_OF_TIME
+
+
+async def test_a_reply_cannot_be_endless_in_size_either() -> None:
+    async def huge() -> AsyncIterator[Chunk]:
+        while True:
+            yield Chunk(kind=ChunkKind.TEXT, text="x" * 100_000)
+
+    with pytest.raises(ProviderError, match="longer than"):
+        await collect(huge())
+
+
+async def test_nor_can_a_line_that_never_ends() -> None:
+    """Below the adapters, where a line is put together before it is read."""
+
+    async def body() -> AsyncIterator[bytes]:
+        while True:
+            yield b"x" * 100_000
+
+    with pytest.raises(ProviderError, match="longer than"):
+        await anext(reply_lines(httpx.Response(200, content=body())))
+
+
+async def test_a_reply_arrives_line_by_line_however_it_was_cut_up() -> None:
+    async def body() -> AsyncIterator[bytes]:
+        for piece in (b"data: o", b"ne\r\nda", b"ta: two\n\n", b"data: three"):
+            yield piece
+
+    lines = [line async for line in reply_lines(httpx.Response(200, content=body()))]
+
+    assert lines == ["data: one", "data: two", "", "data: three"]
+
+
 def test_no_shipped_plugin_offers_a_shell() -> None:
     """ "No shell tool" is a property of the set of tools, so it is read from
     the manifests rather than asserted about any one of them."""
@@ -152,20 +261,33 @@ async def test_nothing_runs_without_a_request(host: PluginHost) -> None:
 
 
 def test_a_spent_budget_refuses_the_next_request() -> None:
-    budget = Budget(limit=1000, spent=1000)
+    budget = Budget(limit=1000)
+    budget.record(Usage(prompt_tokens=1000))
 
     with pytest.raises(BudgetExceededError):
         budget.check()
 
 
-def test_a_budget_that_is_not_set_does_not_pretend_to_be_one() -> None:
-    """Zero means no limit, which is the default a provider row carries.
+def test_there_is_always_a_budget() -> None:
+    """A row that names no figure gets the ordinary one. There is no value that
+    means "no limit", because the install nobody configured is the usual one."""
+    assert Budget().limit > 0
+    with pytest.raises(ValueError, match="above zero"):
+        Budget(limit=0)
 
-    Asserted because the alternative reading -- zero tokens allowed -- would
-    make every request fail on a fresh install, and a safety control that
-    breaks the product gets turned off.
-    """
-    Budget(limit=0, spent=10**9).check()
+
+def test_a_minute_holds_only_so_many_requests() -> None:
+    """A day's budget is no help against a loop that spends it in a minute."""
+    now = [0.0]
+    budget = Budget(clock=lambda: now[0])
+    for _ in range(MAX_REQUESTS_PER_MINUTE):
+        budget.check()
+
+    with pytest.raises(TooManyRequestsError):
+        budget.check()
+
+    now[0] = 61.0
+    budget.check()
 
 
 def test_a_frame_cannot_be_unbounded() -> None:

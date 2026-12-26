@@ -28,6 +28,7 @@ from scout.plugins.manifest import (
     ManifestError,
     ToolDeclaration,
     read_manifest,
+    tier_problems,
 )
 from scout.plugins.wording import in_plain_words
 from scout.store import Connection
@@ -420,7 +421,8 @@ def _readable(folder: Path, source: Literal["builtin", "local"]) -> Manifest:
     by a developer's tools, and the host never looks at it.
 
     Raises:
-        ManifestError: The manifest is wrong, or the folder holds compiled code.
+        ManifestError: The manifest is wrong, the folder holds compiled code, or
+            a tool claims less risk than the plugin's permissions carry.
     """
     if source == "local":
         for path in sorted(folder.rglob("*")):
@@ -430,7 +432,10 @@ def _readable(folder: Path, source: Literal["builtin", "local"]) -> Manifest:
                     f"It contains compiled Python ({name.as_posix()}), which nobody can check. "
                     "Delete that and scan again."
                 )
-    return read_manifest(folder)
+    manifest = read_manifest(folder)
+    if source == "local" and (problems := tier_problems(manifest)):
+        raise ManifestError("; ".join(problems))
+    return manifest
 
 
 def _what_changed(before: dict[str, str], now: dict[str, str]) -> str:

@@ -20,10 +20,16 @@ end.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import math
+import time
+from collections import deque
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final, Protocol, runtime_checkable
+
+import httpx
 
 from scout.brain.messages import Conversation, ToolRequest, ToolSchema
 from scout.log import get_logger
@@ -37,7 +43,12 @@ __all__ = [
     "Provider",
     "ProviderError",
     "Reply",
+    "TokenLedger",
+    "TooManyRequestsError",
     "Usage",
+    "collect",
+    "reply_lines",
+    "usage_or_estimate",
 ]
 
 log = get_logger(__name__)
@@ -56,6 +67,30 @@ FIRST_TOKEN_TIMEOUT: Final = 10.0
 Well beyond the 800 ms budget, because this is the number that decides when to
 fail over rather than the number anybody is aiming at.
 """
+
+
+MAX_REPLY_CHARS: Final = 2_000_000
+"""How much of one reply Scout will read before giving up on it.
+
+Far beyond any answer worth having: it is there for an endpoint that never stops
+sending, which a timeout between two pieces never notices (LLM10).
+"""
+
+
+DAILY_TOKENS: Final = 1_000_000
+"""A day's budget when neither the row nor the settings name one.
+
+A question costs a few thousand tokens and a long tool turn some tens of
+thousands, so an ordinary day is far below this and a loop is not.
+"""
+
+MAX_REQUESTS_PER_MINUTE: Final = 30
+"""Several full turns' worth. A person does not reach it; a stuck key does."""
+
+MINUTE: Final = 60.0
+
+CHARS_PER_TOKEN: Final = 4
+"""Roughly, for English. It prices a reply whose provider named no figure."""
 
 
 class ChunkKind(StrEnum):
@@ -121,24 +156,111 @@ class BudgetExceededError(ProviderError):
     """
 
     def __init__(self, spent: int, budget: int) -> None:
-        super().__init__(f"today's token budget is spent ({spent} of {budget})", retryable=False)
+        super().__init__(
+            f"today's token budget is spent ({spent} of {budget}). It starts again tomorrow, "
+            "or you can raise daily_token_budget in the settings",
+            retryable=False,
+        )
+
+
+class TooManyRequestsError(ProviderError):
+    """`MAX_REQUESTS_PER_MINUTE` is reached. Scout's own limit, not the provider's."""
+
+    def __init__(self) -> None:
+        # Not retryable: what that asks for is the next provider in the list,
+        # and a loop that is out of hand is not a reason to try another one.
+        super().__init__(
+            "that is a lot of requests in one minute, so I have stopped for a moment",
+            retryable=False,
+        )
+
+
+class TokenLedger(Protocol):
+    """Where the day's tokens are written down, so a restart does not forget."""
+
+    def tokens_on(self, day: str) -> int: ...
+
+    def add_tokens(self, day: str, tokens: int) -> None: ...
+
+
+class InMemoryLedger:
+    """A ledger for a provider with no database behind it: scripts and tests."""
+
+    def __init__(self) -> None:
+        self._days: dict[str, int] = {}
+
+    def tokens_on(self, day: str) -> int:
+        return self._days.get(day, 0)
+
+    def add_tokens(self, day: str, tokens: int) -> None:
+        self._days[day] = self.tokens_on(day) + tokens
+
+
+def _today() -> str:
+    return datetime.now(UTC).date().isoformat()
 
 
 @dataclass(slots=True)
 class Budget:
-    """Tokens spent today, against what the provider row allows."""
+    """What the model may cost: tokens in a day, and requests in a minute.
 
-    limit: int = 0
-    """0 means no limit."""
+    Raises:
+        ValueError: The limit is zero or less. There is no value for "no limit".
+    """
 
-    spent: int = 0
+    limit: int = DAILY_TOKENS
+    ledger: TokenLedger = field(default_factory=InMemoryLedger)
+    today: Callable[[], str] = _today
+    """The day it is where the user is, as `YYYY-MM-DD`."""
+    clock: Callable[[], float] = time.monotonic
+    _asked: deque[float] = field(default_factory=deque)
+    """When each request of the last minute was made."""
+
+    def __post_init__(self) -> None:
+        if self.limit <= 0:
+            raise ValueError("a daily token budget has to be above zero")
+
+    @property
+    def spent(self) -> int:
+        """Tokens used so far today, whichever provider used them."""
+        return self.ledger.tokens_on(self.today())
 
     def check(self) -> None:
-        if self.limit and self.spent >= self.limit:
-            raise BudgetExceededError(self.spent, self.limit)
+        """Count one request, or refuse it.
+
+        Raises:
+            BudgetExceededError: Today's tokens are spent.
+            TooManyRequestsError: This minute's requests are.
+        """
+        if (spent := self.spent) >= self.limit:
+            raise BudgetExceededError(spent, self.limit)
+        now = self.clock()
+        while self._asked and now - self._asked[0] >= MINUTE:
+            self._asked.popleft()
+        if len(self._asked) >= MAX_REQUESTS_PER_MINUTE:
+            raise TooManyRequestsError
+        self._asked.append(now)
 
     def record(self, usage: Usage) -> None:
-        self.spent += usage.total
+        self.ledger.add_tokens(self.today(), usage.total)
+
+
+def usage_or_estimate(
+    usage: Usage, conversation: Conversation, tools: tuple[ToolSchema, ...], received: int
+) -> Usage:
+    """What a call cost, guessed from its length when the provider did not say.
+
+    An endpoint that reports no usage, or a reply that was cut off before the
+    figure arrived, would otherwise cost nothing. Pictures are left out: their
+    price is not a matter of their size.
+    """
+    if usage.total:
+        return usage
+    sent = sum(len(message.text) for message in conversation.messages)
+    sent += sum(len(tool.description) + len(str(tool.parameters)) for tool in tools)
+    return Usage(
+        prompt_tokens=sent // CHARS_PER_TOKEN, reply_tokens=math.ceil(received / CHARS_PER_TOKEN)
+    )
 
 
 @runtime_checkable
@@ -180,7 +302,13 @@ async def collect(stream: AsyncIterator[Chunk]) -> Reply:
     text: list[str] = []
     requests: list[ToolRequest] = []
     usage = Usage()
+    size = 0
     async for chunk in stream:
+        size += len(chunk.text)
+        if chunk.tool_request is not None:
+            size += len(chunk.tool_request.tool) + len(str(chunk.tool_request.arguments))
+        if size > MAX_REPLY_CHARS:
+            raise _too_long()
         if chunk.kind is ChunkKind.TEXT:
             text.append(chunk.text)
         elif chunk.kind is ChunkKind.TOOL_REQUEST and chunk.tool_request is not None:
@@ -188,6 +316,30 @@ async def collect(stream: AsyncIterator[Chunk]) -> Reply:
         elif chunk.kind is ChunkKind.DONE and chunk.usage is not None:
             usage = chunk.usage
     return Reply(text="".join(text), tool_requests=tuple(requests), usage=usage)
+
+
+async def reply_lines(response: httpx.Response) -> AsyncIterator[str]:
+    """A streamed response's lines, up to `MAX_REPLY_CHARS` of them.
+
+    In place of `aiter_lines`, which waits for the end of a line however long
+    that takes: a reply that is one endless line would be held in memory until
+    there was none left.
+    """
+    size = 0
+    pending = ""
+    async for piece in response.aiter_text():
+        size += len(piece)
+        if size > MAX_REPLY_CHARS:
+            raise _too_long()
+        *lines, pending = (pending + piece).split("\n")
+        for line in lines:
+            yield line.removesuffix("\r")
+    if pending:
+        yield pending
+
+
+def _too_long() -> ProviderError:
+    return ProviderError("the model's reply was longer than Scout will read", retryable=False)
 
 
 class FallbackProvider:
@@ -243,7 +395,7 @@ class FallbackProvider:
             "brain.failed_over",
             from_provider=self._primary.name,
             to_provider=self._standby.name,
-            reason=str(failure),
+            reason=failure,
         )
 
         async for chunk in self._standby.stream(conversation, tools):

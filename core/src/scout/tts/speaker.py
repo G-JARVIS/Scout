@@ -97,13 +97,13 @@ class Speaker:
             spoken = self._voice.speak(short)
         except SpeechError as error:
             # Once per reply, at INFO, with no reply text in it.
-            log.info("tts.unavailable", problem=str(error))
+            log.info("tts.unavailable", problem=error)
             return Reply(text=text, spoken=False)
 
         try:
             finished = await self._playback.play(spoken)
         except PlaybackError as error:
-            log.info("tts.no_device", problem=str(error))
+            log.info("tts.no_device", problem=error)
             return Reply(text=text, spoken=False)
 
         return Reply(text=text, spoken=True, spoken_text=short if finished else "")

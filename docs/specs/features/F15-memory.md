@@ -182,7 +182,9 @@ Settled in T2.17 to T2.19:
   redacted secret would still be a row saying the user has one, and the user
   would believe the fact was kept. `scout.memory.secrets` is deliberately
   noisy in one direction: a missed key ends up in a prompt, a wrongly refused
-  line costs one rephrase.
+  line costs one rephrase. The value need not follow the word directly ("the
+  password for my gmail is ..."), and digits after "OTP" or "PIN" are one; a six
+  digit PIN code is a postal address and is kept (T2.69).
 - **A machine with no model still remembers.** The embedding model is
   downloaded on first use; until it is there, memories are saved without
   vectors and recall matches words instead of meaning. Worse, and honestly

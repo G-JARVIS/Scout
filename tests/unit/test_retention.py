@@ -375,3 +375,44 @@ async def test_a_stopped_job_can_be_started_again(store: Store) -> None:
     await _first_run(job)
     await job.stop()
     assert store.commands.get("later") is None
+
+
+# --- Copies of the database (T2.72) ------------------------------------------
+
+
+def _backup_of(folder: Path, *, days_ago: int) -> Path:
+    stamp = (NOW - timedelta(days=days_ago)).strftime("%Y%m%dT%H%M%SZ")
+    path = folder / f"scout.{stamp}.bak"
+    path.write_text("a copy", encoding="utf-8")
+    return path
+
+
+def test_a_copy_from_before_an_upgrade_ages_out(store: Store, tmp_path: Path) -> None:
+    """It holds what the clean-up removes from the live file, so it cannot be
+    kept for longer than the live file keeps it."""
+    fresh = _backup_of(tmp_path, days_ago=13)
+    old = _backup_of(tmp_path, days_ago=15)
+
+    removed = clean_up(store.connection, data_dir=tmp_path, now=NOW)
+
+    assert fresh.exists()
+    assert not old.exists()
+    assert removed.backups == 1
+
+
+def test_a_copy_is_not_kept_longer_than_the_conversations_in_it(
+    store: Store, tmp_path: Path
+) -> None:
+    old = _backup_of(tmp_path, days_ago=8)
+
+    clean_up(store.connection, windows=Windows(conversations_days=7), data_dir=tmp_path, now=NOW)
+
+    assert not old.exists()
+
+
+async def test_the_running_job_removes_them_too(store: Store, tmp_path: Path) -> None:
+    old = _backup_of(tmp_path, days_ago=4000)
+
+    await RetentionJob(store.connection, data_dir=tmp_path).run_once()
+
+    assert not old.exists()

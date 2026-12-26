@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from scout.sdk.context import (
     SCOPES,
+    AimedKeyboard,
     Apps,
     Audio,
     Browser,
@@ -38,6 +39,7 @@ from scout.sdk.context import (
     Power,
     Screen,
     Shot,
+    WindowChangedError,
     context_for,
 )
 from scout.sdk.result import Result, ResultError
@@ -56,6 +58,7 @@ __all__ = [
     "KINDS",
     "MAX_STRING",
     "SCOPES",
+    "AimedKeyboard",
     "Apps",
     "Audio",
     "Browser",
@@ -78,6 +81,7 @@ __all__ = [
     "ToolSpec",
     "ToolSpecError",
     "ValidationError",
+    "WindowChangedError",
     "context_for",
     "tool",
     "tools_in",

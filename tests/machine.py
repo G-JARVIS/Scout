@@ -45,6 +45,8 @@ NATIVE = frozenset(
         "keybd_event",
         "mouse_event",
         "SetCursorPos",
+        # Moving the developer to another window.
+        "SetForegroundWindow",
         # The clipboard, read or written: what is on it belongs to the developer.
         "OpenClipboard",
         "SetClipboardData",

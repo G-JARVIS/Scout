@@ -93,7 +93,7 @@ class FallbackTranscriber:
                 "stt.fell_back",
                 primary=self._primary.name,
                 standby=self._standby.name,
-                reason=str(error),
+                reason=error,
             )
             return await self._standby.transcribe(audio, language=language)
 
@@ -108,7 +108,7 @@ def with_local_fallback(primary: Transcriber, settings: Settings) -> Transcriber
     try:
         standby = FasterWhisper(size=settings.stt_model)
     except TranscriptionError as error:
-        log.info("stt.no_fallback", reason=str(error))
+        log.info("stt.no_fallback", reason=error)
         return primary
     return FallbackTranscriber(primary, standby)
 

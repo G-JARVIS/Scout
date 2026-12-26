@@ -31,7 +31,8 @@ from __future__ import annotations
 
 from typing import Final
 
-from scout.sdk import Context, Result
+from scout.capabilities.cleanup import presses_a_key
+from scout.sdk import Context, Result, WindowChangedError
 
 CLIPBOARD: Final = "clipboard"
 WINDOW: Final = "window"
@@ -40,7 +41,8 @@ SUBMITTING: Final = "\r\n\t"
 """What a compose window reads as "send this now" or "move to the next field".
 
 F13 §6: "Typed text is never followed by Enter or Tab: a draft must not submit
-itself." Stripped from the end only -- the newlines inside a mail are the mail.
+itself." Stripped from the end only: the newlines inside a mail are the mail, and
+a draft that has any is delivered by the clipboard, where they stay newlines.
 """
 
 
@@ -52,6 +54,10 @@ async def write_draft(ctx: Context, text: str, destination: str | None = None) -
 
     where = destination or CLIPBOARD
     if where == WINDOW:
+        if presses_a_key(draft):
+            return await _onto_the_clipboard(
+                ctx, draft, why="Typing it would press Enter part way through, so I did not. "
+            )
         return await _into_the_window(ctx, draft)
     if where != CLIPBOARD:
         # The schema's enum rejects anything else before the tool is reached,
@@ -63,7 +69,7 @@ async def write_draft(ctx: Context, text: str, destination: str | None = None) -
     return await _onto_the_clipboard(ctx, draft)
 
 
-async def _onto_the_clipboard(ctx: Context, draft: str) -> Result:
+async def _onto_the_clipboard(ctx: Context, draft: str, *, why: str = "") -> Result:
     try:
         await ctx.clipboard.write(draft)
     except RuntimeError as error:
@@ -72,7 +78,7 @@ async def _onto_the_clipboard(ctx: Context, draft: str) -> Result:
     # The length and the destination, never the draft: a draft is the user's
     # own correspondence and §7 keeps it out of the logs and the database.
     return Result.ok(
-        "The draft is on your clipboard. Paste it where you want it and send it yourself.",
+        f"{why}The draft is on your clipboard. Paste it where you want it and send it yourself.",
         destination=CLIPBOARD,
         characters=len(draft),
     )
@@ -81,6 +87,11 @@ async def _onto_the_clipboard(ctx: Context, draft: str) -> Result:
 async def _into_the_window(ctx: Context, draft: str) -> Result:
     try:
         await ctx.keyboard.type_text(draft)
+    except WindowChangedError:
+        # §3: nothing is lost. The user agreed to have this draft delivered.
+        return await _onto_the_clipboard(
+            ctx, draft, why="The window you were in is not in front any more. "
+        )
     except RuntimeError:
         # The same answer dictation gives: Windows refuses input to an elevated
         # window from a normal process, and Scout does not ask to be elevated.

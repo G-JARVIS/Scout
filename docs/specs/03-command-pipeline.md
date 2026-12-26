@@ -111,7 +111,9 @@ instead (ADR 0011). Full model in `04-security-privacy.md`.
 | Limit | Value |
 | --- | --- |
 | Steps per request | 8 |
-| Wall clock per request | 60 s |
+| Tool calls per request | 8 — one answer from the model is one step, however many calls it holds |
+| Size of one model reply | 2,000,000 characters |
+| Wall clock per request | 60 s, a reply still arriving included |
 | Consecutive failures before stopping | 2 |
 | Plugin execution timeout | 10 s |
 | Capture limit | 30 s |

@@ -240,6 +240,8 @@ export interface PluginRow {
   /** The same scopes in plain words; the shell shows these (T2.3) */
   permission_words: string[];
   tools: number;
+  /** What each tool is and the tier it runs at, for the approval screen */
+  declared: PluginTool[];
   /** Why it is not loaded, for the user */
   problem: string | null;
 }
@@ -341,6 +343,14 @@ export interface DataErasePayload {
   scope: "all" | "last_hour" | "memories";
   /** Typed by the user; the one string that authorises erasure */
   confirm_text: "DELETE";
+  /** With `all`: the provider keys in Credential Manager too. The user is asked */
+  keys: boolean;
+}
+
+export interface DataErasedPayload {
+  scope: "all" | "last_hour" | "memories";
+  /** Files and entries that could not be removed, by name */
+  left: string[];
 }
 
 export interface ReminderFiredPayload {
@@ -686,6 +696,11 @@ export interface DataEraseMessage extends EnvelopeBase {
   payload: DataErasePayload;
 }
 
+export interface DataErasedMessage extends EnvelopeBase {
+  type: "data.erased";
+  payload: DataErasedPayload;
+}
+
 export interface ReminderFiredMessage extends EnvelopeBase {
   type: "reminder.fired";
   payload: ReminderFiredPayload;
@@ -818,6 +833,7 @@ export type ToShellMessage =
   | QueryResultMessage
   | MutateResultMessage
   | DataExportReadyMessage
+  | DataErasedMessage
   | ReminderFiredMessage
   | BriefingReadyMessage
   | DraftReadyMessage

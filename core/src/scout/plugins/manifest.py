@@ -137,6 +137,44 @@ class Manifest:
         return next((tool for tool in self.tools if tool.name == name), None)
 
 
+MINIMUM_TIERS: Final[dict[str, Tier]] = {
+    "system.power": Tier.DESTRUCTIVE,
+    "keyboard.type": Tier.SENSITIVE,
+    "clipboard.read": Tier.SENSITIVE,
+    "screen.capture": Tier.SENSITIVE,
+    "browser.automate": Tier.SENSITIVE,
+    "fs.write": Tier.SENSITIVE,
+}
+"""The lowest tier a user's plugin may declare while holding a scope (F10 §6).
+
+A tier is the author's word for how much a tool can do; the scope is what it can
+do. A shutdown declared T0 would run without a question.
+"""
+
+
+def tier_problems(manifest: Manifest) -> list[str]:
+    """Tools that call themselves safer than what their plugin may touch.
+
+    Every tool, not the ones that look as if they use the scope: any of a
+    plugin's tools can, so a plugin with one dangerous scope and one harmless
+    tool is two plugins.
+    """
+    held = {
+        scope: MINIMUM_TIERS[base]
+        for scope in manifest.permissions
+        if (base := scope.split(":", 1)[0]) in MINIMUM_TIERS
+    }
+    if not held:
+        return []
+    scope, least = max(held.items(), key=lambda item: item[1])
+    return [
+        f"{tool.name} says it is {tool.tier.label}, but this plugin may use {scope}, "
+        f"which needs {least.label} or above"
+        for tool in manifest.tools
+        if tool.tier < least
+    ]
+
+
 def _permission_problems(permissions: list[str]) -> list[str]:
     problems: list[str] = []
     for scope in permissions:

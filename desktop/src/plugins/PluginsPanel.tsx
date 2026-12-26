@@ -34,6 +34,15 @@ const WHAT_STATE_MEANS: Record<PluginRow["state"], string> = {
   error: "Will not load",
 };
 
+/** What the Guard does with each tier, in the words of `04-security-privacy.md`. */
+const WHAT_TIER_MEANS: Record<number, string> = {
+  0: "runs without asking",
+  1: "runs without asking",
+  2: "asks you first",
+  3: "needs a click every time",
+  4: "never runs",
+};
+
 export function PluginsPanel({
   plugins,
   onAnswer,
@@ -95,6 +104,26 @@ export function PluginsPanel({
                     ))}
                   </ul>
                 </>
+              )}
+
+              {plugin.declared.length === 0 ? null : (
+                <ul data-testid={`tools-${plugin.plugin_id}`} className="mt-2 text-xs">
+                  {plugin.declared.map((tool) => (
+                    <li key={tool.name}>
+                      {tool.description}{" "}
+                      <span className="text-neutral-400">
+                        ({WHAT_TIER_MEANS[tool.risk_tier] ?? "asks you first"})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {plugin.source === "builtin" ? null : (
+                <p data-testid="unconfined" className="mt-2 text-xs text-amber-300">
+                  This plugin runs inside Scout and can do anything you can on this computer, whatever
+                  it lists here. Approve it only if you trust who wrote it.
+                </p>
               )}
 
               <span className="mt-2 flex gap-2">

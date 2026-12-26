@@ -190,7 +190,7 @@ def rules_for(modes: list[Mode]) -> list[Rule]:
             except RuleError as error:
                 # One unusable phrase is not a broken mode: the others still
                 # start it, and the user is told which one Scout cannot use.
-                log.warning("modes.phrase_skipped", mode=mode.name, problem=str(error))
+                log.warning("modes.phrase_skipped", mode=mode.name, problem=error)
     return rules
 
 
@@ -261,7 +261,7 @@ class ModeRunner:
         try:
             steps = validate(mode, self._tiers())
         except ModeError as error:
-            log.warning("modes.invalid", mode=mode.name, problem=str(error))
+            log.warning("modes.invalid", mode=mode.name, problem=error)
             return False, str(error)
 
         # The ceiling goes on before the first step, not after the last: the

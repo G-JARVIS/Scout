@@ -206,6 +206,7 @@ describe("plugins (F10 §4.3, T2.3)", () => {
           permissions: ["browser.open"],
           permission_words: ["Open pages in your browser"],
           tools: 1,
+          declared: [{ name: "open_portal", description: "Open the portal", risk_tier: 2 }],
           problem: null,
         },
       ],

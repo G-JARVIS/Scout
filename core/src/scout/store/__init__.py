@@ -22,6 +22,7 @@ from scout.store.connection import (
     connect,
     open_database,
 )
+from scout.store.erase import erase_files, erase_keys, erase_talk_since
 from scout.store.keys import DATABASE_KEY_REF, ensure_database_key
 from scout.store.migrations import (
     Migration,
@@ -92,6 +93,9 @@ __all__ = [
     "delete_all",
     "empty_cache",
     "ensure_database_key",
+    "erase_files",
+    "erase_keys",
+    "erase_talk_since",
     "export_all",
     "open_database",
     "open_store",

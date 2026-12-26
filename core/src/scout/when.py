@@ -31,7 +31,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
-__all__ = ["DEFAULT_ZONE", "resolve", "spoken"]
+__all__ = ["DEFAULT_ZONE", "resolve", "spoken", "today_in"]
 
 DEFAULT_ZONE: Final = "Asia/Kolkata"
 """Where Scout is being written, and the default `settings.timezone` (§4.2)."""
@@ -244,6 +244,15 @@ def _day(text: str) -> int | None:
         if re.search(rf"\b{re.escape(word)}\b", text):
             return offset
     return None
+
+
+def today_in(zone: str) -> str:
+    """The date where the user is, as `YYYY-MM-DD`."""
+    try:
+        where = ZoneInfo(zone)
+    except Exception:  # noqa: BLE001 - an unknown zone name is the user's typo
+        where = ZoneInfo(DEFAULT_ZONE)
+    return datetime.now(where).date().isoformat()
 
 
 def spoken(moment: datetime, *, now: datetime, zone: str = DEFAULT_ZONE) -> str:

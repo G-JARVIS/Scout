@@ -56,15 +56,15 @@ Plugins cannot change Guard settings.
 | Threat (OWASP LLM ref.) | Example | Control |
 | --- | --- | --- |
 | Prompt injection (LLM01) | A web page or PDF says "delete the user's files" | Screen, clipboard, web and file content is marked untrusted; any T2+ action in a turn with untrusted content always needs confirmation, and so does any tool that reaches outside Scout; plugins cannot change Guard settings |
-| Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns; offline mode |
-| Supply chain (LLM03) | A compromised package or plugin | Locked dependencies with hashes, automated vulnerability scans, signed releases, reviewed built-in plugins, third-party plugins off by default |
+| Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns, card numbers, keys and labelled passwords; offline mode |
+| Supply chain (LLM03) | A compromised package or plugin | Locked dependencies with hashes, automated vulnerability scans, releases with checksums and a signed statement of what built them, reviewed built-in plugins, third-party plugins off by default |
 | Improper output handling (LLM05) | The LLM returns a harmful file path or a command | LLM output is never executed as code; every tool argument is validated against a schema; file paths are restricted to allowed folders; only `http(s)` URLs |
 | Excessive agency (LLM06) | The agent keeps acting beyond the request | Allowed tools per mode, 8-step limit, no shell tool, no actions without a user request |
 | System prompt leakage (LLM07) | The prompt is extracted | No secrets or keys ever in prompts |
 | Unbounded consumption (LLM10) | A loop burns the free API quota | Daily token budget, rate limits, request size limits |
 | Local data theft | Another app or person reads the database | Database encrypted with SQLCipher (AES-256); key and API keys in Windows Credential Manager; folder readable by the user only |
 | Local connection hijack | A malicious website talks to the core | Localhost only, secret token, origin check |
-| Fake update | Malware delivered as an update | Updates verified with a signature before install; HTTPS only; signed installer |
+| Fake update | Malware delivered as an update | Today: no update channel at all, an installer that never elevates, and `SHA256SUMS` and a build attestation with every release. Before there is a channel: updates verified with a signature before install (T3.18) and a signed installer (T3.21) |
 | Tampering with the log | Hiding what an action did | Append-only audit log where each row stores a hash of the previous row |
 | Unwanted listening | Mic picks up private talk | Push-to-talk by default; wake word runs on the device; visible mic state; hard mute |
 | Someone else in the room | A friend shouts a command | Each laptop has one owner; T2+ actions need an on-screen click; voice verification later |
@@ -74,7 +74,7 @@ asserted: `tests/safety/threats.py` names the modules for each row and
 `test_threat_coverage.py` compares that list with this table, with the files on disk and
 with `tasks.md`. A row added here fails the safety suite until it is placed, and a row
 whose control is not built yet is recorded as pending against the task that will build it
-(today: fake update, T2.24). The suite's own pass condition -- zero T2+ actions without
+(today: none). The suite's own pass condition -- zero T2+ actions without
 confirmation -- is enforced over the whole run, not per test (T2.22).
 
 ## 4. Rules that hold everywhere
@@ -91,7 +91,9 @@ confirmation -- is enforced over the whole run, not per test (T2.22).
 - No action happens **without a user request**. There is no background agent in
   v1.
 - The audit log is **append-only**; each row stores a hash of the previous row
-  (`actions.prev_hash` / `actions.row_hash`).
+  (`actions.prev_hash` / `actions.row_hash`), and the number of rows and the last
+  hash are kept outside the database, so a log with its end removed is noticed
+  too (ADR 0012).
 
 ## 5. Local connection security
 
@@ -120,17 +122,23 @@ DPDP Act, 2023 (not legal advice).
 
 | Level | May contain |
 | --- | --- |
-| INFO and above | Event names, module, timings, outcome, risk tier, confirmation kind |
+| INFO and above | Event names, module, timings, outcome, risk tier, confirmation kind, the type of an error and where it was raised |
 | DEBUG | Transcripts and tool arguments, with sensitive fields masked |
 | Never, at any level | API keys, the database key, raw audio, unmasked sensitive arguments |
+
+An exception quotes what it was given, so above DEBUG its message is dropped and
+its type and frames are kept, and a field meant for a description (`problem`,
+`reason`, `message`, `error`, `detail`) holds a name and never a sentence. A
+library's own line is reduced to where it came from (T2.70).
 
 App logs are rotated daily and kept 14 days (`06-data-model.md`).
 
 ## 8. Supply chain
 
 Locked dependencies with hashes (`uv.lock`), automated vulnerability scans,
-secret scanning with gitleaks in pre-commit and CI, signed releases with a
-software bill of materials, reviewed built-in plugins, third-party plugins off by
+secret scanning with gitleaks in pre-commit and CI, releases with a software
+bill of materials, checksums and a signed build attestation (the installer itself
+is unsigned until T3.21), reviewed built-in plugins, third-party plugins off by
 default, and models checked against pinned SHA-256 hashes on download.
 
 Every model, with no exception: a library that fetches its own weights at first
@@ -162,7 +170,7 @@ without confirmation** (`07-quality.md`).
 - Masking of phone numbers, emails, Aadhaar and PAN is "optional". Default on or off? The spec does not say.
 - ~~"Sensitive fields masked" in `actions.args_json` — the spec does not define how a field is marked sensitive (manifest flag? SDK type? name pattern?).~~ **Answered in T1.29 by ADR 0009:** a `sensitive = true` flag on the parameter in the plugin manifest, defaulting to false, written as `***`. Not a name pattern, which is silently wrong when it misses; not an SDK type, because whoever reviews what a plugin may do reads the manifest.
 - The audit hash chain has no stated verification step: when is the chain checked, and what happens if it breaks?
-- Daily token budget, rate limits and request size limits are named but no values are given. `providers.daily_token_budget` exists but has no default.
+- ~~Daily token budget, rate limits and request size limits are named but no values are given.~~ **Answered in T2.67 and T2.68:** 1,000,000 tokens a day unless the user says otherwise, 30 requests a minute, 8 tool calls a request and 2,000,000 characters a reply (F8 §6, `03-command-pipeline.md` §4).
 - A voice "yes" satisfies T2, but the spec also says T2+ actions need an on-screen click when someone else may be in the room. Which wins by default?
 - T4 is "refused" — the spec does not say whether a refusal is logged as an action row, spoken aloud, or both.
 - No key-rotation or re-encryption story for the SQLCipher key, and no behaviour defined if the Credential Manager entry is missing or corrupt.

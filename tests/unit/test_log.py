@@ -7,9 +7,13 @@ secret must not appear at any level, content must not appear above DEBUG.
 
 from __future__ import annotations
 
+import ast
+import asyncio
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from structlog.typing import EventDict
 
 from scout.log import REDACTED, configure_logging, get_logger, mask_sensitive
@@ -150,3 +154,119 @@ def test_a_log_line_reaches_the_file(tmp_path: Path) -> None:
     written = (log_dir / "scout.log").read_text(encoding="utf-8")
     assert "probe.event" in written
     assert "stt_ms=12.3" in written
+
+
+# --- Text that came from somewhere else (T2.70) ------------------------------
+
+CANARY = "canary-7431"
+
+
+def _raise_quoting(text: str) -> None:
+    empty: dict[str, str] = {}
+    try:
+        empty[text]
+    except KeyError as inner:
+        raise ValueError(f"input_value='{text}'") from inner
+
+
+@pytest.fixture
+def log_file(tmp_path: Path) -> Iterator[Path]:
+    """Scout's real log, in a folder of its own, and the handlers put back."""
+    root = logging.getLogger()
+    before = root.handlers, root.level
+    configure_logging(logging.INFO, log_dir=tmp_path, force=True)
+    yield tmp_path / "scout.log"
+    for handler in root.handlers:
+        handler.close()
+    root.handlers, root.level = before
+
+
+def test_an_exceptions_text_stays_out_of_the_log(log_file: Path) -> None:
+    """A validation error quotes its input, and the input is what the user said."""
+    try:
+        _raise_quoting(CANARY)
+    except ValueError as error:
+        get_logger("scout.bus").exception("bus.subscriber_failed", message=str(error), cause=error)
+
+    written = log_file.read_text(encoding="utf-8")
+    assert CANARY not in written
+    # What somebody mending it needs is all still there.
+    assert "bus.subscriber_failed" in written
+    assert "ValueError" in written
+    assert "KeyError" in written
+    assert "test_log.py" in written
+
+
+@pytest.mark.parametrize("name", ["message", "problem", "error", "reason", "detail"])
+def test_a_sentence_in_a_field_for_one_is_dropped(name: str) -> None:
+    assert CANARY not in str(mask("warning", **{name: f"could not read {CANARY} at all"})[name])
+    assert CANARY in str(mask("debug", **{name: f"could not read {CANARY} at all"})[name])
+
+
+@pytest.mark.parametrize("value", ["TimeoutError", "no_default_row", "utf-8", 5, None])
+def test_a_code_in_one_of_those_fields_is_kept(value: object) -> None:
+    assert mask("warning", reason=value)["reason"] == value
+
+
+def test_an_exception_is_logged_as_its_type() -> None:
+    assert mask("warning", problem=OSError(CANARY))["problem"] == "OSError"
+    assert mask("warning", tried=[OSError(CANARY)])["tried"] == ["OSError"]
+    assert CANARY in str(mask("debug", problem=OSError(CANARY))["problem"])
+
+
+def test_a_librarys_own_log_lines_carry_no_text_either(log_file: Path) -> None:
+    """Its words are not Scout's to vouch for: a URL, a frame, a task's repr."""
+    try:
+        _raise_quoting(CANARY)
+    except ValueError:
+        logging.getLogger("websockets.server").exception("bad frame %s", CANARY)
+    logging.getLogger("httpx").warning(f"POST https://x.invalid/?q={CANARY}")
+
+    written = log_file.read_text(encoding="utf-8")
+    assert CANARY not in written
+    assert "websockets.server" in written
+    assert "ValueError" in written
+    assert "httpx" in written
+
+
+async def test_a_task_nobody_waited_for_does_not_leak_either(log_file: Path) -> None:
+    async def fails() -> None:
+        raise ValueError(CANARY)
+
+    task = asyncio.ensure_future(fails())
+    await asyncio.wait([task])
+    asyncio.get_running_loop().call_exception_handler(
+        {"message": "Task exception was never retrieved", "exception": task.exception(), "f": task}
+    )
+
+    written = await asyncio.to_thread(log_file.read_text, encoding="utf-8")
+    assert "asyncio" in written
+    assert CANARY not in written
+
+
+def test_no_caller_turns_an_exception_into_text_to_log_it() -> None:
+    """The filter drops a sentence, so `problem=str(error)` logs nothing useful.
+    Passing the exception itself logs its type, and the whole of it at DEBUG."""
+    root = Path(__file__).resolve().parents[2]
+    sources = [*(root / "core" / "src").rglob("*.py"), *(root / "plugins").rglob("*.py")]
+    found = [
+        f"{path.relative_to(root)}:{call.lineno}"
+        for path in sources
+        for handler in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(handler, ast.ExceptHandler) and handler.name
+        for call in ast.walk(handler)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "log"
+        and call.func.attr != "debug"
+        for keyword in call.keywords
+        if isinstance(keyword.value, ast.Call)
+        and isinstance(keyword.value.func, ast.Name)
+        and keyword.value.func.id == "str"
+        and any(
+            isinstance(node, ast.Name) and node.id == handler.name
+            for node in ast.walk(keyword.value)
+        )
+    ]
+    assert found == []

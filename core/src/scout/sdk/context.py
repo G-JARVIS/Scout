@@ -27,6 +27,7 @@ from typing import Final, NoReturn, Protocol, runtime_checkable
 
 __all__ = [
     "SCOPES",
+    "AimedKeyboard",
     "Capabilities",
     "Context",
     "Memories",
@@ -37,6 +38,7 @@ __all__ = [
     "Shot",
     "TaskLine",
     "Tasks",
+    "WindowChangedError",
     "context_for",
 ]
 
@@ -110,6 +112,11 @@ class PermissionDeniedError(AttributeError):
     """
 
 
+class WindowChangedError(Exception):
+    """The window the user was asked about is not in front any more, so nothing
+    was typed. A plugin that types catches this and says so."""
+
+
 @runtime_checkable
 class Apps(Protocol):
     async def launch(self, name: str) -> str: ...
@@ -147,6 +154,18 @@ class Power(Protocol):
 @runtime_checkable
 class Keyboard(Protocol):
     async def type_text(self, text: str) -> None: ...
+
+
+@runtime_checkable
+class AimedKeyboard(Keyboard, Protocol):
+    """A keyboard that can type into one window and no other.
+
+    The host's to use, not a plugin's: when a question is put to the user it
+    notes which window was in front, and the answer types only there.
+    """
+
+    async def front(self) -> int: ...
+    async def type_into(self, window: int, text: str) -> None: ...
 
 
 @runtime_checkable

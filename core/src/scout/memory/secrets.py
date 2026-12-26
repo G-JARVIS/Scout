@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from typing import Final
 
+from scout.privacy import KEY_SHAPES, card_numbers
+
 __all__ = ["LooksLikeASecretError", "looks_like_a_secret"]
 
 
@@ -25,36 +27,43 @@ class LooksLikeASecretError(ValueError):
     """The content reads as a credential, so it is not saved."""
 
 
-NAMED: Final = re.compile(
-    r"\b(?:api[\s_-]?key|secret|password|passwd|pass(?:code|phrase)?|pin|otp|token|"
-    r"credential|private[\s_-]?key|ssh[\s_-]?key|licen[sc]e[\s_-]?key)\b"
-    r"\s*(?:is|=|:|hai)\s*\S+",
-    re.IGNORECASE,
+WORD: Final = (
+    r"\b(?:api[\s_-]?key|password|passwd|pass(?:code|phrase)|pin(?!\s*code)|otp|cvv|"
+    r"private[\s_-]?key|ssh[\s_-]?key)\b"
 )
-"""A word for a credential, with a value after it.
+"""Words that are about a credential and about nothing else.
 
-"my password is hunter2", "api_key = sk-...", "mera pin hai 4321". The copula
-is required: "what is my password" and "I changed my password" name no value
-and are not refused."""
+Not "pin code", which is as often a postal address: `NAMED` has a rule for it.
+"""
 
-SHAPED: Final = tuple(
-    re.compile(pattern)
+BETWEEN: Final = r"[^.?!\n]{0,40}?"
+"""What may stand between the word and the value: "... for my gmail"."""
+
+NAMED: Final = tuple(
+    re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        # Provider key prefixes, stable enough to match on.
-        r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}",
-        r"\bgh[pousr]_[A-Za-z0-9]{20,}",
-        r"\bAIza[A-Za-z0-9_-]{20,}",
-        r"\bxox[baprs]-[A-Za-z0-9-]{10,}",
-        r"\bAKIA[0-9A-Z]{16}\b",
-        # A JWT: three dot-separated base64 runs.
-        r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
-        # A PEM block, however it was pasted.
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        # Sixteen digits in four groups: a card number, spoken or typed.
-        r"\b(?:\d[ -]?){15}\d\b",
+        # "my password is hunter2", "api_key = sk-...", "mera pin hai 4321".
+        r"\b(?:api[\s_-]?key|secret|password|passwd|pass(?:code|phrase)?|pin|otp|token|"
+        r"credential|private[\s_-]?key|ssh[\s_-]?key|licen[sc]e[\s_-]?key)\b"
+        r"\s*(?:is|=|:|hai)\s*\S+",
+        # "the password for my gmail is hunter2", "wifi password - Tr0ub4dor".
+        WORD + BETWEEN + r"(?:\b(?:is|was|hai|tha)\b|=|:|\s[-\u2013\u2014])\s*\S+",
+        # "wifi password Tr0ub4dor": the next word has a digit in it.
+        WORD + r"\s+\S*\d\S*",
+        # "my ATM pin for HDFC, 4321": digits after a word that means digits.
+        r"\b(?:pin(?!\s*code)|otp|cvv)\b" + BETWEEN + r"\b\d{3,8}\b",
+        # Four digits are a card's PIN. Six are where somebody lives.
+        r"\bpin\s*code\b" + BETWEEN + r"\b\d{4}\b",
     )
 )
-"""Things that are a credential whatever the sentence around them says."""
+"""A word for a credential, with a value somewhere after it.
+
+A value is required: "what is my password" and "I changed my password" name
+none and are not refused."""
+
+SPOKEN_CARD: Final = re.compile(r"\b(?:\d[ -]?){15}\d\b")
+"""Sixteen digits, whether or not they pass a card's check: one misheard digit
+does not make the other fifteen safe to keep."""
 
 RANDOM_RUN: Final = re.compile(
     r"\b(?=[A-Za-z0-9_+/-]*\d)(?=[A-Za-z0-9_+/-]*[A-Za-z])[A-Za-z0-9_+/-]{24,}\b"
@@ -69,11 +78,11 @@ def looks_like_a_secret(content: str) -> str | None:
     A sentence rather than a boolean: being told "I will not keep a password"
     is something the user can act on, and "no" is not.
     """
-    if NAMED.search(content):
+    if any(pattern.search(content) for pattern in NAMED):
         return "that reads like a password or a key, and I will not keep one"
-    for pattern in SHAPED:
-        if pattern.search(content):
-            return "that reads like a key, a token or a card number, and I will not keep one"
+    shaped = any(pattern.search(content) for pattern in KEY_SHAPES)
+    if shaped or SPOKEN_CARD.search(content) or card_numbers(content):
+        return "that reads like a key, a token or a card number, and I will not keep one"
     if RANDOM_RUN.search(content):
         return (
             "that has a long random-looking string in it, which I will not keep in case it is a key"

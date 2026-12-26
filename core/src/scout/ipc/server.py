@@ -248,13 +248,13 @@ class IpcServer:
         except MessageError as error:
             # Not echoed: a rejected frame may hold a bad token.
             await connection.close(CloseCode.BAD_TOKEN, "")
-            log.warning("ipc.handshake_rejected", problem=str(error))
+            log.warning("ipc.handshake_rejected", problem=error)
             return None
 
         if not isinstance(frame, Hello):
             # §2 step 5: "Nothing else is accepted first."
             await connection.close(CloseCode.BAD_TOKEN, "")
-            log.warning("ipc.handshake_rejected", problem="first frame was not hello")
+            log.warning("ipc.handshake_rejected", problem="first_frame_not_hello")
             return None
 
         try:
@@ -305,7 +305,7 @@ class IpcServer:
                 # A frame that does not validate is reported and the connection
                 # stays open: one malformed message from the shell is a bug in
                 # the shell, not a reason to drop the session.
-                log.warning("ipc.bad_frame", problem=str(error))
+                log.warning("ipc.bad_frame", problem=error)
                 continue
             await self._on_frame(frame)
 

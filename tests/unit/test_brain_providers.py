@@ -30,6 +30,7 @@ from scout.brain import (
     Role,
     ToolRequest,
     ToolSchema,
+    Usage,
     collect,
 )
 from scout.brain.google import GEMINI_SECRET_REF, GeminiProvider
@@ -418,7 +419,9 @@ async def test_a_spent_budget_stops_the_call_before_it_is_made(stored_keys: None
     threat that actually happens."""
     transport, seen = transport_for(GEMINI_TEXT)
     async with httpx.AsyncClient(transport=transport) as client:
-        provider = GeminiProvider(client=client, budget=Budget(limit=1000, spent=1000))
+        budget = Budget(limit=1000)
+        budget.record(Usage(prompt_tokens=1000))
+        provider = GeminiProvider(client=client, budget=budget)
 
         with pytest.raises(BudgetExceededError):
             await collect(provider.stream(conversation()))
@@ -433,3 +436,35 @@ async def test_tokens_are_counted_against_the_budget(stored_keys: None) -> None:
         await collect(GeminiProvider(client=client, budget=budget).stream(conversation()))
 
     assert budget.spent == 128
+
+
+async def test_a_reply_that_reports_no_usage_still_counts(stored_keys: None) -> None:
+    """Not every endpoint says what a call cost, and one that does not would
+    otherwise have no budget at all."""
+    budget = Budget()
+    transport, _ = transport_for(sse({"choices": [{"delta": {"content": "x" * 400}}]}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        await collect(groq(client=client, budget=budget).stream(conversation()))
+
+    assert budget.spent >= 100
+
+
+async def test_a_reply_that_was_cut_off_still_counts(stored_keys: None) -> None:
+    budget = Budget()
+    transport, _ = transport_for(sse({"choices": [{"delta": {"content": "x" * 400}}]}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        stream = groq(client=client, budget=budget).stream(conversation())
+        await anext(stream)
+        await stream.aclose()  # type: ignore[attr-defined]  # an async generator
+
+    assert budget.spent >= 100
+
+
+async def test_a_refused_request_costs_nothing(stored_keys: None) -> None:
+    budget = Budget()
+    transport, _ = transport_for("", status=429)
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(ProviderError):
+            await collect(groq(client=client, budget=budget).stream(conversation()))
+
+    assert budget.spent == 0

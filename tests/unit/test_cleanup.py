@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from scout.capabilities.cleanup import FILLERS, clean_up
+from scout.capabilities.cleanup import FILLERS, clean_up, presses_a_key
 
 
 @pytest.mark.parametrize(
@@ -79,3 +79,9 @@ def test_the_fillers_are_words_people_actually_say() -> None:
     needed = {"the", "a", "is", "it", "this", "that", "and", "to", "be", "not", "do", "no"}
 
     assert FILLERS & needed == set()
+
+
+@pytest.mark.parametrize("heard", ["um\num", "um\tlike", "send it\nnow"])
+def test_what_is_typed_never_holds_a_key(heard: str) -> None:
+    """F5 AC8: no Enter and no Tab, whichever way the passage was tidied."""
+    assert not presses_a_key(clean_up(heard))
