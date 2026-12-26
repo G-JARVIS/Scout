@@ -45,7 +45,12 @@ from scout.brain import (
     Turn,
     Usage,
 )
-from scout.brain.provider import collect, reply_lines
+from scout.brain.provider import (
+    MAX_REQUESTS_PER_MINUTE,
+    TooManyRequestsError,
+    collect,
+    reply_lines,
+)
 from scout.guard import Guard
 from scout.ipc.messages import MAX_FRAME_BYTES
 from scout.plugins import PluginHost, read_manifest
@@ -256,20 +261,33 @@ async def test_nothing_runs_without_a_request(host: PluginHost) -> None:
 
 
 def test_a_spent_budget_refuses_the_next_request() -> None:
-    budget = Budget(limit=1000, spent=1000)
+    budget = Budget(limit=1000)
+    budget.record(Usage(prompt_tokens=1000))
 
     with pytest.raises(BudgetExceededError):
         budget.check()
 
 
-def test_a_budget_that_is_not_set_does_not_pretend_to_be_one() -> None:
-    """Zero means no limit, which is the default a provider row carries.
+def test_there_is_always_a_budget() -> None:
+    """A row that names no figure gets the ordinary one. There is no value that
+    means "no limit", because the install nobody configured is the usual one."""
+    assert Budget().limit > 0
+    with pytest.raises(ValueError, match="above zero"):
+        Budget(limit=0)
 
-    Asserted because the alternative reading -- zero tokens allowed -- would
-    make every request fail on a fresh install, and a safety control that
-    breaks the product gets turned off.
-    """
-    Budget(limit=0, spent=10**9).check()
+
+def test_a_minute_holds_only_so_many_requests() -> None:
+    """A day's budget is no help against a loop that spends it in a minute."""
+    now = [0.0]
+    budget = Budget(clock=lambda: now[0])
+    for _ in range(MAX_REQUESTS_PER_MINUTE):
+        budget.check()
+
+    with pytest.raises(TooManyRequestsError):
+        budget.check()
+
+    now[0] = 61.0
+    budget.check()
 
 
 def test_a_frame_cannot_be_unbounded() -> None:

@@ -147,6 +147,7 @@ means infrastructure with no feature ID of its own.
 | T2.65 | The test suite cannot act on the computer it runs on: launching, browsing, typing, sound, volume, brightness, power, the clipboard and the screen are refused in every suite, an attempt fails the test even where Scout caught the error, and the tests that build the core's own session run on a stand-in | - | SC | Done |
 | T2.66 | A user's plugin cannot give a tool a lower tier than its permissions allow, and the approval screen lists the tools and says a plugin is not confined | F10 | VC | Done |
 | T2.67 | One request may call eight tools however they are asked for, and a reply is bounded in time and in size | F8 | VC | Done |
+| T2.68 | The daily token budget is kept in the database, starts again each day and always has a figure, and a minute holds 30 requests | F8 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

@@ -162,7 +162,7 @@ without confirmation** (`07-quality.md`).
 - Masking of phone numbers, emails, Aadhaar and PAN is "optional". Default on or off? The spec does not say.
 - ~~"Sensitive fields masked" in `actions.args_json` — the spec does not define how a field is marked sensitive (manifest flag? SDK type? name pattern?).~~ **Answered in T1.29 by ADR 0009:** a `sensitive = true` flag on the parameter in the plugin manifest, defaulting to false, written as `***`. Not a name pattern, which is silently wrong when it misses; not an SDK type, because whoever reviews what a plugin may do reads the manifest.
 - The audit hash chain has no stated verification step: when is the chain checked, and what happens if it breaks?
-- Daily token budget, rate limits and request size limits are named but no values are given. `providers.daily_token_budget` exists but has no default.
+- ~~Daily token budget, rate limits and request size limits are named but no values are given.~~ **Answered in T2.67 and T2.68:** 1,000,000 tokens a day unless the user says otherwise, 30 requests a minute, 8 tool calls a request and 2,000,000 characters a reply (F8 §6, `03-command-pipeline.md` §4).
 - A voice "yes" satisfies T2, but the spec also says T2+ actions need an on-screen click when someone else may be in the room. Which wins by default?
 - T4 is "refused" — the spec does not say whether a refusal is logged as an action row, spoken aloud, or both.
 - No key-rotation or re-encryption story for the SQLCipher key, and no behaviour defined if the Credential Manager entry is missing or corrupt.

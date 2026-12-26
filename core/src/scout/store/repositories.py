@@ -417,6 +417,19 @@ class FeedbackRepository(Repository[Feedback]):
 class MetricsRepository(Repository[MetricsDay]):
     model = MetricsDay
 
+    def tokens_on(self, day: str) -> int:
+        """Tokens the model has cost on one day, `YYYY-MM-DD`."""
+        row = self.get(day)
+        return 0 if row is None else row.tokens or 0
+
+    def add_tokens(self, day: str, tokens: int) -> None:
+        """Add to a day's tokens, leaving its other counters as they are."""
+        self._connection.execute(
+            f"INSERT INTO {self.model.TABLE} (day, commands, ok, tokens) VALUES (?, 0, 0, ?) "
+            "ON CONFLICT (day) DO UPDATE SET tokens = coalesce(tokens, 0) + excluded.tokens",
+            (day, tokens),
+        )
+
     def expire(self, before_day: str) -> int:
         """Remove days older than the window. `06-data-model.md` §2: one year."""
         return self.delete_where("day < ?", (before_day,))

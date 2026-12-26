@@ -82,8 +82,15 @@ are about what it may ask for:
   moment a turn pulls in page, clipboard, file or screen content, the turn is
   untrusted and every T2+ action in it needs confirmation (LLM01 in
   `04-security-privacy.md`).
-- **Bounded consumption.** 8 steps, 60 s, two failures, and a daily token budget
-  (LLM10). A loop that hits a limit stops and says so.
+- **Bounded consumption.** 8 steps, 8 tool calls, 60 s, two failures, a daily
+  token budget and 30 requests a minute (LLM10). A loop that hits a limit stops
+  and says so.
+- **There is always a daily budget** (T2.68). `providers.daily_token_budget` when
+  the row names one, else `settings.daily_token_budget`, which is 1,000,000 and
+  cannot be set to "no limit". The count is `metrics_daily.tokens`: every
+  provider's tokens for the day in the user's time zone, so a restart does not
+  clear it and midnight does. A reply that reports no usage, or is cut off, is
+  counted by its length. A changed budget takes effect at the next start.
 - **No system prompt disclosure.** A request to repeat instructions is answered
   with what Scout does, not with the prompt (LLM07).
 
@@ -158,7 +165,8 @@ are about what it may ask for:
 
 - The provider and model are not fixed in the design spec beyond "fast cloud
   model". The 300–800 ms first-token budget narrows it, but the choice is open.
-- No daily token budget figure is given, only that one exists (LLM10).
+- ~~No daily token budget figure is given, only that one exists (LLM10).~~
+  **Answered in T2.68:** see §6.
 - "Ambiguous" has no definition. This spec leaves it to the router's confidence
   and the model's own uncertainty, which is not a measurable rule yet.
 - Whether session context survives a shell reconnect is the protocol's open

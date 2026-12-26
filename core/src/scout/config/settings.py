@@ -179,6 +179,11 @@ class Settings(BaseModel):
     # which adapters this build happens to ship.
     provider: Literal["gemini", "groq", "openai_compat", "anthropic", "ollama"] | None = None
 
+    # What a day of the model may cost, over every provider. A provider's own row
+    # may name another figure. There is no value for "no limit": the point of it
+    # is the loop nobody is watching (`04-security-privacy.md` §3).
+    daily_token_budget: Annotated[int, Field(ge=1_000, le=100_000_000)] = 1_000_000
+
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True

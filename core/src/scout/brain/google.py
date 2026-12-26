@@ -35,6 +35,7 @@ from scout.brain.provider import (
     ProviderError,
     Usage,
     reply_lines,
+    usage_or_estimate,
 )
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
@@ -100,14 +101,12 @@ class GeminiProvider:
         payload = _request_body(conversation, tools)
         url = f"{self._base_url}/models/{self._model}:streamGenerateContent?alt=sse"
 
-        async for chunk in self._stream(url, payload):
-            yield chunk
-
-    async def _stream(self, url: str, payload: dict[str, Any]) -> AsyncIterator[Chunk]:
         key = self._key()
         client = self._client or httpx.AsyncClient(timeout=REQUEST_TIMEOUT)
         owned = self._client is None
         usage = Usage()
+        answered = False
+        received = 0
         try:
             async with client.stream(
                 "POST",
@@ -118,10 +117,12 @@ class GeminiProvider:
             ) as response:
                 if response.status_code != httpx.codes.OK:
                     raise _error_for(response)
+                answered = True
                 async for line in reply_lines(response):
                     for chunk in _chunks_from(line):
                         if chunk.usage is not None:
                             usage = chunk.usage
+                        received += len(chunk.text)
                         yield chunk
         except httpx.TimeoutException as error:
             raise ProviderError(
@@ -130,10 +131,14 @@ class GeminiProvider:
         except httpx.HTTPError as error:
             raise ProviderError(f"Gemini could not be reached: {error}", retryable=True) from error
         finally:
+            if answered:
+                # Here rather than after: a reply that was cancelled or cut off
+                # has still been paid for.
+                usage = usage_or_estimate(usage, conversation, tools, received)
+                self._budget.record(usage)
             if owned:
                 await client.aclose()
 
-        self._budget.record(usage)
         log.info(
             "brain.replied",
             provider=self.name,

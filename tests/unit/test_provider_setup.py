@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 import structlog
+from pydantic import ValidationError
 
 from scout.brain.configure import (
     KINDS,
@@ -27,8 +28,10 @@ from scout.brain.configure import (
     provider_from,
 )
 from scout.brain.google import GEMINI_SECRET_REF
+from scout.brain.provider import Budget, BudgetExceededError, Usage
 from scout.config import Settings, secret_ref_for, write_secret
 from scout.store import Connection, Store, apply_migrations, open_database
+from scout.store.models import MetricsDay
 from scout.store.models import Provider as ProviderRow
 
 KEY = "c" * 64
@@ -257,3 +260,57 @@ def test_every_supported_kind_is_a_kind_the_table_allows() -> None:
 def test_every_kind_with_a_default_model_can_be_configured(store: Connection) -> None:
     for kind in MODELS:
         assert ensure_provider(store, kind) is not None, kind
+
+
+# What a day may cost (T2.68)
+
+
+def test_the_budget_survives_a_restart_and_starts_again_tomorrow(store: Connection) -> None:
+    today = ["2026-12-26"]
+
+    def after_a_restart() -> Budget:
+        return Budget(limit=100, ledger=Store(store).metrics, today=lambda: today[0])
+
+    after_a_restart().record(Usage(prompt_tokens=60, reply_tokens=40))
+
+    with pytest.raises(BudgetExceededError):
+        after_a_restart().check()
+
+    today[0] = "2026-12-27"
+    after_a_restart().check()
+
+
+def test_counting_tokens_leaves_the_days_other_counters_alone(store: Connection) -> None:
+    metrics = Store(store).metrics
+    metrics.add(MetricsDay(day="2026-12-26", commands=7, ok=6))
+
+    metrics.add_tokens("2026-12-26", 10)
+    metrics.add_tokens("2026-12-26", 5)
+
+    assert metrics.get("2026-12-26") == MetricsDay(day="2026-12-26", commands=7, ok=6, tokens=15)
+
+
+@pytest.mark.parametrize(
+    ("row", "settings", "expected"),
+    [
+        (None, Settings(), Settings().daily_token_budget),
+        (0, Settings(), Settings().daily_token_budget),
+        (None, Settings(daily_token_budget=5_000), 5_000),
+        (2_000, Settings(daily_token_budget=5_000), 2_000),
+    ],
+)
+def test_every_provider_has_a_daily_budget(
+    store: Connection, row: int | None, settings: Settings, expected: int
+) -> None:
+    write_secret(GEMINI_SECRET_REF, "AIza-test")
+    add_row(store, daily_token_budget=row)
+
+    with structlog.testing.capture_logs() as entries:
+        assert provider_for(store, settings) is not None
+
+    assert [e["budget"] for e in entries if e["event"] == "brain.provider"] == [expected]
+
+
+def test_the_budget_setting_cannot_be_no_limit() -> None:
+    with pytest.raises(ValidationError):
+        Settings(daily_token_budget=0)
