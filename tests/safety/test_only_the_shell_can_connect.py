@@ -14,7 +14,9 @@ frame is read.
 
 from __future__ import annotations
 
+import json
 import re
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -23,9 +25,17 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 from scout.ipc import server as server_module
-from scout.ipc.server import ALLOWED_ORIGIN, MIN_TOKEN_LENGTH, IpcServer, TokenMissingError
+from scout.ipc.server import (
+    DEV_SERVER_ORIGIN,
+    MIN_TOKEN_LENGTH,
+    SHELL_ORIGIN,
+    IpcServer,
+    TokenMissingError,
+    allowed_origins,
+)
 
-CORE = Path(__file__).resolve().parents[2] / "core" / "src" / "scout"
+ROOT = Path(__file__).resolve().parents[2]
+CORE = ROOT / "core" / "src" / "scout"
 TOKEN = "c" * 64
 
 
@@ -62,10 +72,51 @@ async def test_so_is_a_page_served_from_localhost(address: str) -> None:
             pass
 
 
-def test_the_origin_that_is_allowed_is_the_shell_s_own() -> None:
-    """`tauri://localhost` is a scheme no web page can claim."""
-    assert ALLOWED_ORIGIN == "tauri://localhost"
-    assert not ALLOWED_ORIGIN.startswith(("http://", "https://"))
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "null",
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:14200",
+        "https://tauri.localhost",
+        "http://tauri.localhost:8080",
+        "http://evil.localhost",
+        "http://tauri.localhost.evil.test",
+        "http://tauri.localhost, https://example.com",
+    ],
+)
+async def test_nor_is_anything_that_only_resembles_the_shell(address: str, origin: str) -> None:
+    """Compared whole. A prefix, a suffix or a wildcard would let one in."""
+    with pytest.raises(InvalidStatus) as refused:
+        async with connect(address, additional_headers={"Origin": origin}):
+            pass
+
+    assert refused.value.response.status_code == 403
+
+
+def test_an_installed_core_allows_the_shell_s_origin_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The development server is a developer's; no user has one."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    assert allowed_origins() == {"http://tauri.localhost"}
+
+
+def test_a_checkout_allows_the_development_server_as_well() -> None:
+    assert allowed_origins() == {SHELL_ORIGIN, DEV_SERVER_ORIGIN}
+
+
+def test_the_origins_are_the_ones_the_shell_is_configured_with() -> None:
+    """Both come from `tauri.conf.json`: the port of its development server, and
+    a scheme that is `http` for as long as no window asks for the other one."""
+    conf = json.loads(
+        (ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+    )
+
+    assert conf["build"]["devUrl"] == DEV_SERVER_ORIGIN
+    assert not any(window.get("useHttpsScheme") for window in conf["app"]["windows"])
 
 
 def test_a_core_with_no_token_refuses_to_start() -> None:

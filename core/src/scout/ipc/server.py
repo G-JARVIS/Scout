@@ -27,6 +27,7 @@ import asyncio
 import contextlib
 import hmac
 import os
+import sys
 from collections.abc import Awaitable, Callable
 from typing import Final
 
@@ -40,19 +41,26 @@ from scout.log import get_logger
 from scout.version import core_version
 
 __all__ = [
-    "ALLOWED_ORIGIN",
+    "DEV_SERVER_ORIGIN",
     "HANDSHAKE_SECONDS",
     "PORT_LINE",
+    "SHELL_ORIGIN",
     "TOKEN_VARIABLE",
     "IpcServer",
     "TokenMissingError",
+    "allowed_origins",
 ]
 
 log = get_logger(__name__)
 
 TOKEN_VARIABLE: Final = "SCOUT_IPC_TOKEN"  # noqa: S105 - the variable's name, not a token
 PORT_LINE: Final = "SCOUT_IPC_PORT"
-ALLOWED_ORIGIN: Final = "tauri://localhost"
+SHELL_ORIGIN: Final = "http://tauri.localhost"
+"""What the installed shell's web view sends on Windows, where Tauri serves the
+interface from this host. `tauri://localhost` is the same thing on macOS and
+Linux, which Scout does not run on."""
+DEV_SERVER_ORIGIN: Final = "http://localhost:1420"
+"""`build.devUrl` in `tauri.conf.json`: where `tauri dev` loads the interface."""
 HANDSHAKE_SECONDS: Final = 5.0
 """`05-ipc-protocol.md` §2: the handshake is accepted for 5 s."""
 
@@ -62,6 +70,18 @@ MIN_TOKEN_LENGTH: Final = 32
 the shell is starting the core."""
 
 Handler = Callable[[Frame], Awaitable[None]]
+
+
+def allowed_origins() -> frozenset[str]:
+    """Which origins may connect, compared whole and never as a pattern.
+
+    The development server's counts in a checkout only. An installed core has no
+    use for it, and on a user's machine that port belongs to whatever is running
+    there. The cost is that `tauri dev` cannot drive a *built* core.
+    """
+    if getattr(sys, "frozen", False):
+        return frozenset({SHELL_ORIGIN})
+    return frozenset({SHELL_ORIGIN, DEV_SERVER_ORIGIN})
 
 
 class TokenMissingError(RuntimeError):
@@ -76,7 +96,9 @@ class IpcServer:
     """One WebSocket server, for one shell.
 
     Args:
-        on_frame: What to do with each validated frame from the shell.
+        on_frame: What to do with each validated frame from the shell, the
+            accepted `hello` included: connecting is what the briefing and the
+            setup status wait for.
         token: The expected token. Taken from the environment when omitted,
             which is how the shell passes it.
         state: What `hello.ok` should report about the core.
@@ -165,13 +187,14 @@ class IpcServer:
         """Reject a bad origin before reading a frame.
 
         `05-ipc-protocol.md` §2: "The core rejects any connection whose `Origin`
-        header is present and is not `tauri://localhost`, before reading a
-        frame." A browser always sends one; the shell's own WebSocket client
-        does not, which is what makes an absent origin acceptable and a wrong
-        one fatal.
+        header is present and is not the shell's own, before reading a frame."
+        A browser always sends one, and the shell is a web view, so it does too.
+        Only a client that is not a browser leaves it out, and that one still
+        has to know the token.
         """
-        origin = request.headers.get("Origin")
-        if origin is not None and origin != ALLOWED_ORIGIN:
+        origins = request.headers.get_all("Origin")
+        if origins and (len(origins) > 1 or origins[0] not in allowed_origins()):
+            origin = ", ".join(origins)
             log.warning("ipc.origin_rejected", origin=origin)
             return connection.respond(403, "forbidden\n")
         if request.path != "/ipc":
@@ -188,7 +211,7 @@ class IpcServer:
             return
 
         try:
-            hello = await asyncio.wait_for(connection.recv(), timeout=HANDSHAKE_SECONDS)
+            first = await asyncio.wait_for(connection.recv(), timeout=HANDSHAKE_SECONDS)
         except TimeoutError:
             await connection.close(CloseCode.HANDSHAKE_TIMEOUT, "")
             log.warning("ipc.handshake_timed_out")
@@ -196,42 +219,46 @@ class IpcServer:
         except ConnectionClosed:
             return
 
-        if not await self._accept(connection, hello):
+        hello = await self._accept(connection, first)
+        if hello is None:
             return
 
         self._connection = connection
         log.info("ipc.connected")
         try:
+            # After `hello.ok` and with the connection in place, so whatever the
+            # core sends in answer reaches the shell, and reaches it second.
+            await self._on_frame(hello)
             await self._read(connection)
         finally:
             self._connection = None
             log.info("ipc.disconnected")
 
-    async def _accept(self, connection: ServerConnection, raw: str | bytes) -> bool:
-        """Check the first frame. Returns whether the connection may continue."""
+    async def _accept(self, connection: ServerConnection, raw: str | bytes) -> Hello | None:
+        """Check the first frame. Returns it, or None if the connection is over."""
         try:
             frame = parse_frame(raw, expect="to_core")
         except MessageError as error:
             # Not echoed: a rejected frame may hold a bad token.
             await connection.close(CloseCode.BAD_TOKEN, "")
             log.warning("ipc.handshake_rejected", problem=str(error))
-            return False
+            return None
 
         if not isinstance(frame, Hello):
             # §2 step 5: "Nothing else is accepted first."
             await connection.close(CloseCode.BAD_TOKEN, "")
             log.warning("ipc.handshake_rejected", problem="first frame was not hello")
-            return False
+            return None
 
         try:
             if protocol_major(frame.protocol) != protocol_major(PROTOCOL_VERSION):
                 await connection.close(CloseCode.PROTOCOL_MISMATCH, "")
                 log.warning("ipc.protocol_mismatch", theirs=frame.protocol)
-                return False
+                return None
         except ValueError:
             await connection.close(CloseCode.PROTOCOL_MISMATCH, "")
             log.warning("ipc.protocol_mismatch", theirs="malformed")
-            return False
+            return None
 
         # Constant time: a comparison that returns early tells an attacker how
         # much of a guessed token was right (§2 step 6).
@@ -239,10 +266,10 @@ class IpcServer:
             await connection.close(CloseCode.BAD_TOKEN, "")
             # The token itself is never logged, right or wrong.
             log.warning("ipc.bad_token", client=frame.payload.client)
-            return False
+            return None
 
         await connection.send(self._hello_ok(frame).model_dump_json())
-        return True
+        return frame
 
     def _hello_ok(self, hello: Hello) -> Frame:
         from scout.ipc.messages import HelloOk, HelloOkPayload  # noqa: PLC0415 - avoids a cycle

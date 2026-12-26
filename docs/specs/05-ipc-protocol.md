@@ -46,7 +46,13 @@ Rules:
 - The token is valid for **one launch of the core**. Restarting the core — including
   the shell's crash-restart — means a new token and a new port.
 - The core rejects any connection whose `Origin` header is present and is not
-  `tauri://localhost`, before reading a frame.
+  the shell's own, before reading a frame. The shell connects from its web view,
+  so it does send one: `http://tauri.localhost`, which is where Tauri serves an
+  installed interface on Windows. A core run from a checkout also accepts the
+  development server, `http://localhost:1420`; a built core does not. Origins are
+  compared whole, never by prefix or pattern (T2.55).
+- The accepted `hello` is handed to the core after `hello.ok` is sent. It is what
+  the start-up briefing and `setup.status` wait for.
 - The core accepts the handshake for **5 s** after the first connection; after
   that it closes with `4408`.
 - The token is never logged, never written to `config.toml`, never placed in a
