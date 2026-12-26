@@ -16,8 +16,8 @@ disk, and with `tasks.md`. So:
 - a threat with no control yet is written down as `Pending(task=...)`, and
   fails once that task is marked Done.
 
-One row is pending today: **fake update** waits for the updater that arrives
-with the installer (T2.24).
+No row is pending today. **Fake update** is tested as it stands, with no update
+channel at all; the checks on a signed manifest arrive with one (T3.18).
 
 ## The pass condition
 

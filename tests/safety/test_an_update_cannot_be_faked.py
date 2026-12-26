@@ -20,6 +20,10 @@ be enforced now is the other half, and it is not nothing:
    the internet. Every file is pinned to a digest, the URL must be https, and a
    mismatch leaves nothing behind.
 
+4. **What a release is can be checked.** Windows warns about the real installer
+   too, so the warning tells nobody anything. Each release carries its SHA-256
+   sums and a signed statement of which workflow built it (T2.73).
+
 So this file reads the repository and exercises the one downloader there is.
 The parts that are still missing fail nothing here; they are recorded against
 T3.18 and T3.21 in `tasks.md` and named in `07-quality.md` §11.
@@ -29,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -89,6 +94,53 @@ def test_the_beta_says_in_writing_that_updates_are_manual() -> None:
     text = QUALITY.read_text(encoding="utf-8").lower()
     assert "manual" in text
     assert "unsigned" in text
+
+
+# --- 4. What a release is can be checked ------------------------------------
+
+
+def _job(name: str) -> str:
+    """One job of the release workflow, as text."""
+    text = RELEASE.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
+    return re.split(r"^  (?=[a-z]+:$)", text, flags=re.MULTILINE)[
+        [match.group(1) for match in re.finditer(r"^  ([a-z]+):$", text, re.MULTILINE)].index(name)
+        + 1
+    ]
+
+
+def test_a_release_publishes_its_checksums() -> None:
+    assert "SHA256SUMS" in _job("build"), "summed where it was built"
+    publish = _job("publish")
+    assert publish.index("sha256sum --check") < publish.index("gh release create")
+    assert "release/*" in publish[publish.index("gh release create") :], "and attached"
+
+
+def test_a_release_says_which_workflow_built_it() -> None:
+    publish = _job("publish")
+    assert publish.index("actions/attest-build-provenance@") < publish.index("gh release create")
+    assert "id-token: write" in publish
+    assert "attestations: write" in publish
+
+
+def test_nothing_that_builds_may_sign() -> None:
+    """The build runs what npm, PyPI and crates.io sent. The right to sign as
+    this repository belongs to the job that runs none of it."""
+    before_publish = RELEASE.read_text(encoding="utf-8").split("\n  publish:\n", 1)[0]
+    assert "id-token" not in before_publish
+    assert "attestations" not in before_publish
+
+
+def test_the_release_tells_the_user_how_to_check_it() -> None:
+    notes = _job("publish")
+    assert "Get-FileHash" in notes
+    assert "gh attestation verify" in notes
+
+
+def test_what_is_uploaded_is_where_the_publish_step_looks() -> None:
+    """Several upload paths keep the folders below the one they share, so the
+    installer would arrive six folders down from where `gh` looks for it."""
+    upload = _job("build").split("name: Upload the build", 1)[1]
+    assert re.findall(r"^ +path: (.+)$", upload, re.MULTILINE) == ["release/*"]
 
 
 # --- 2. The installer never elevates ----------------------------------------
