@@ -3,7 +3,8 @@
 The evaluation suite itself is T1.30. Alongside it, this validates the file: a
 golden set with a duplicate id, a tier that does not match its tools, or a
 Hinglish command filed as English would make every later measurement wrong, and
-would do it quietly. T2.0 extended the set and the spec list to F10 to F16.
+would do it quietly. T2.0 extended the set and the spec list to F10 to F16, and
+T3.0 the spec list to F17 to F23.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ EXPECTED_HINGLISH = 40
 # The release each feature belongs to, from the design spec's feature table.
 V01_FEATURES = frozenset(f"F{number}" for number in range(1, 10))
 V02_FEATURES = frozenset(f"F{number}" for number in range(10, 17))
+V03_FEATURES = frozenset(f"F{number}" for number in range(17, 24))
 
 
 class GoldenCommand(BaseModel):
@@ -150,11 +152,34 @@ def test_every_feature_spec_is_a_draft() -> None:
         assert "Status: Draft" in header, path.name
 
 
-def test_every_v01_and_v02_feature_has_a_spec() -> None:
+def test_every_feature_up_to_v03_has_a_spec() -> None:
     specs = {path.name.split("-")[0] for path in FEATURES.glob("F*.md")}
 
-    assert specs >= V01_FEATURES
-    assert specs >= V02_FEATURES
+    missing = (V01_FEATURES | V02_FEATURES | V03_FEATURES) - specs
+    assert not missing, f"no spec for {sorted(missing)}"
+
+
+def test_the_settings_screen_has_a_spec_of_its_own() -> None:
+    """F18 is two files: setup's criteria are cited by number and are already ten."""
+    names = {path.name for path in FEATURES.glob("F18-*.md")}
+
+    assert names == {"F18-settings-and-onboarding.md", "F18-settings-screen.md"}
+
+
+def test_the_index_lists_every_spec() -> None:
+    index = (FEATURES / "README.md").read_text(encoding="utf-8")
+
+    unlisted = [path.name for path in FEATURES.glob("F*.md") if f"({path.name})" not in index]
+    assert not unlisted
+
+
+def test_every_v03_spec_says_what_is_still_open() -> None:
+    """T3.0: the design spec gives these a line each, so none can have no questions."""
+    for path in sorted(FEATURES.glob("F*.md")):
+        if path.name.split("-")[0] not in V03_FEATURES:
+            continue
+        questions = path.read_text(encoding="utf-8").split("## 12. Open questions")[1]
+        assert "\n- " in questions, path.name
 
 
 def test_every_spec_has_every_section() -> None:

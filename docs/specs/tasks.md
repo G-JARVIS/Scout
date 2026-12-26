@@ -171,7 +171,8 @@ for, not promises the beta is breaking.
 
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Not started |
+| T3.0 | Feature specs for F17 to F23 from the template, and the design system: tokens, type scale, motion, orb behaviour, sound, accessibility rules. The specs are written; the design system is waiting for its source text | F17–F23 | All | In progress |
+| T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Done in T1.29 and T2.71 |
 | T3.2 | Action log panel listing every action with tier, confirmation and outcome | F17 | IP | Not started |
 | T3.3 | Undo for reversible actions from `undo_json` | F17 | BD | Not started |
 | T3.4 | Time the seven setup steps on a clean Windows 11 account against the ten-minute target; the wizard itself landed in T2.41 | F18 | IP | Not started |
@@ -203,6 +204,7 @@ for, not promises the beta is breaking.
 | T3.31 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point (was T2.53). **Moved:** the wizard's microphone step works and names the device; a meter is reassurance, and it needs the capture path running before the wizard is done with it. | F18 | IP | Not started |
 | T3.32 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them (was T2.54). **Moved:** setup writes every setting the beta needs and the file is editable; a screen for changing them later is the next version's work, not this one's. | F18 | IP | Not started |
 | T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
+| T3.33 | The interface rebuilt on the design system: the orb as a shader that follows the microphone and the voice, a side panel with the conversation and the live action log, the confirmation card, the settings screen and the setup screens. Takes in the interface half of T3.2, T3.5, T3.8 and T3.32. Needs the core to send the microphone and voice levels, `action.started` and `action.finished`, none of which it does today | F9, F17, F18 | IP | Not started |
 
 ## Not scheduled
 

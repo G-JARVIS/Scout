@@ -22,15 +22,23 @@ between four and ten acceptance criteria, and `Status: Draft`.
 | [F14](F14-tasks-and-reminders.md) | Tasks and reminders | v0.2 | IP |
 | [F15](F15-memory.md) | Memory | v0.2 | BD |
 | [F16](F16-startup-briefing.md) | Startup briefing | v0.2 | IP |
-| [F18](F18-settings-and-onboarding.md) | Settings and onboarding | v0.3 | IP |
+| [F17](F17-action-log-and-undo.md) | Action log and undo | v0.3 | IP |
+| [F18](F18-settings-and-onboarding.md) | Settings and onboarding: setup and the installer | v0.3 | IP |
+| [F18](F18-settings-screen.md) | Settings and onboarding: the settings screen | v0.3 | IP |
+| [F19](F19-files.md) | Files | v0.3 | IP |
+| [F20](F20-browser-tasks.md) | Browser tasks | v0.3 | IP |
+| [F21](F21-suggestions.md) | Suggestions | v0.3 | BD |
+| [F22](F22-offline-mode.md) | Offline mode | v0.3 | BD |
+| [F23](F23-usage-stats.md) | Usage stats | v0.3 | BD |
 
-F17 and F19 to F23 are written when their release starts (T3.1). F18 is here
-early because the beta installer needs it: an installed Scout has to be set up
-before it can do anything, whichever release the settings screen lands in.
+F18 is two files. The beta installer needed setup before the rest of v0.3 (T2.41),
+and its criteria are cited by number, so the settings screen has its own (T3.0).
 
 Draft means the behaviour is agreed enough to build against and the open
 questions are listed, not that every question is answered. Promoting a spec past
 Draft is a deliberate edit, which is why a test checks the word.
 
 The evaluation commands in section 11 of each spec are collected in
-[`../../../tests/eval/commands.yaml`](../../../tests/eval/commands.yaml).
+[`../../../tests/eval/commands.yaml`](../../../tests/eval/commands.yaml), except
+those written in T3.0 for v0.3: that set is fixed at 100 (`07-quality.md` §1), and
+their tools do not exist yet.
