@@ -20,11 +20,16 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = REPOSITORY_ROOT / "tests" / "eval" / "commands.yaml"
 FEATURES = REPOSITORY_ROOT / "docs" / "specs" / "features"
 
-# `07-quality.md`: 60 English and 40 Hinglish, 100 in all. T0.18 wrote the first
-# 50 at that ratio and T2.0 added 30 for the v0.2 features; T2.23 writes the
-# last 20, ten of each, from the team's own use.
-EXPECTED_ENGLISH = 51
-EXPECTED_HINGLISH = 31
+# `07-quality.md`: 60 English and 40 Hinglish, 100 in all. T0.18 wrote the
+# first 50 at that ratio, T2.0 added 30 for the v0.2 features, T2.35 added the
+# two that caught a word-greedy slot, and T2.23 brought it to 100.
+#
+# The numbers are exact rather than a floor, both ways. A set that grew past
+# 100 without anyone deciding to would change what "90% task success" measures
+# between one release and the next, and a set that quietly lost a row would
+# hide the thing it stopped covering.
+EXPECTED_ENGLISH = 60
+EXPECTED_HINGLISH = 40
 # The release each feature belongs to, from the design spec's feature table.
 V01_FEATURES = frozenset(f"F{number}" for number in range(1, 10))
 V02_FEATURES = frozenset(f"F{number}" for number in range(10, 17))
@@ -53,7 +58,8 @@ def test_the_file_parses_and_every_field_is_valid(commands: list[GoldenCommand])
     assert commands
 
 
-def test_the_set_is_eighty_on_the_way_to_a_hundred(commands: list[GoldenCommand]) -> None:
+def test_the_set_is_the_hundred_the_spec_asks_for(commands: list[GoldenCommand]) -> None:
+    """`07-quality.md` §2: 100 golden commands, 60 English and 40 Hinglish."""
     english = [command for command in commands if command.language == "en-IN"]
     hinglish = [command for command in commands if command.language == "hinglish"]
 

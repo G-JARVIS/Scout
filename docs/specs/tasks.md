@@ -108,8 +108,8 @@ means infrastructure with no feature ID of its own.
 | T2.19 | Save rules: only on "remember ..." or an approved proposal; no credentials | F15 | BD | Done |
 | T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Not started |
 | T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
-| T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Not started |
-| T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Not started |
+| T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Done |
+| T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Done |
 | T2.24 | PyInstaller core exe bundled inside the Tauri NSIS installer | INF | VC | Not started |
 | T2.25 | Install and test on three friends' laptops; collect failures | INF | All | Not started |
 | T2.26 | Retention clean-up job for every data type in `06-data-model.md` §2 | INF | BD | Done |
@@ -136,6 +136,9 @@ means infrastructure with no feature ID of its own.
 | T2.47 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses | F15 | SC | Not started |
 | T2.48 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left | F12 | VC | Not started |
 | T2.49 | Look at a real screenshot in the confirmation panel on a running build: T2.29's asset-protocol scope (`$LOCALDATA/Scout/cache/*.png`) and the `protocol-asset` feature are checked by `cargo clippy`, which passes, but nothing has drawn an actual picture through it yet | F12 | IP | Not started |
+| T2.50 | Replace the 18 golden commands T2.23 took from the feature specs with wordings from the team's own daily use, and the Hinglish clips they were spoken from; a set written by the people who built the router tests the router | INF | All | Not started |
+| T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Not started |
+| T2.51 | A mode with a duration: "run focus mode for an hour" starts the mode and drops the hour, which nothing records and nothing ends | F11 | BD | Not started |
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 

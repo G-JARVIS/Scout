@@ -37,7 +37,7 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MutedError, StopReason
@@ -45,7 +45,16 @@ from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn
 from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
-from scout.guard import MODES_PLUGIN, Confirmation, Guard, Outcome, Provenance, Tier, Verdict
+from scout.guard import (
+    MODES_PLUGIN,
+    Confirmation,
+    Guard,
+    Outcome,
+    Provenance,
+    Tier,
+    Verdict,
+    accepts,
+)
 from scout.ipc import messages as m
 from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
 from scout.log import get_logger
@@ -1067,14 +1076,14 @@ def _status_for(ending: Ending) -> str:
 def _accepts_for(confirmation: Confirmation) -> list[ConfirmationKind]:
     """What the panel's buttons may be, from the Guard's own mapping.
 
-    `05-ipc-protocol.md` says the shell shows exactly what `accepts` names, so
-    this is the one place that turns a `Confirmation` into those names -- and
-    it is derived from the enum rather than written out per tier, because two
-    lists of the same thing drift.
+    `05-ipc-protocol.md` says the shell shows exactly what `accepts` names, and
+    the core refuses an answer of any other kind (`PluginHost.call_confirmed`,
+    T2.22). Both read `guard.accepts`, so the buttons the user is shown and the
+    answers the core will take are the same list rather than two copies of it.
     """
-    if confirmation is Confirmation.VOICE_OR_CLICK:
-        return ["voice", "click"]
-    if confirmation is Confirmation.CLICK_OR_TYPED:
-        return ["click", "typed"]
-    # Only T2 and T3 reach a panel at all: T0 and T1 run, T4 is refused.
+    allowed = accepts(confirmation)
+    if allowed:
+        return [cast("ConfirmationKind", kind) for kind in allowed]
+    # Only T2 and T3 reach a panel at all: T0 and T1 run, T4 is refused. A
+    # panel for anything else is a bug, and one button is the least it can do.
     return ["click"]

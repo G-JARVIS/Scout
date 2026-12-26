@@ -27,7 +27,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict
+from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict, accepts
 from scout.log import get_logger
 from scout.plugins.manifest import Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
@@ -290,6 +290,25 @@ class PluginHost:
         """
         if not verdict.needs_confirmation:
             raise PluginLoadError("that verdict did not ask for a confirmation")
+        allowed = accepts(verdict.confirmation)
+        if kind not in allowed:
+            # The answer does not answer the question that was asked. A T3
+            # action confirmed by a spoken yes is the "someone else in the
+            # room" threat (`04-security-privacy.md` §3), and the panel showing
+            # the right two buttons is a drawing: the frame carries whatever it
+            # likes, so the check belongs here, where every route passes.
+            log.warning(
+                "plugins.wrong_confirmation",
+                plugin=verdict.plugin,
+                tool=verdict.tool,
+                tier=int(verdict.tier),
+                kind=kind,
+            )
+            self._observed(verdict, dict(arguments), None, "denied")
+            return Result.failed(
+                f"a {verdict.tier.label} action needs {' or '.join(allowed)}, not {kind}",
+                code="wrong_confirmation",
+            )
         call = self.tool_call(verdict.plugin, verdict.tool, arguments)
         # Checked again, because the arguments are passed again: a confirmation
         # flow that trusts the first check is a flow where the user confirms
