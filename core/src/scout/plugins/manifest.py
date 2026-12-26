@@ -77,6 +77,14 @@ class ToolDeclaration:
     The Guard explains the rule; the plugin that got refused says where the
     user can go instead, so the Guard needs to know nothing about `drafts`.
     """
+    outside_effect: bool = False
+    """Whether the call sends something out of Scout or starts something there.
+
+    Opening an address sends whatever is written in it, and starting a program
+    hands the machine to it, so in a turn that has read untrusted content the
+    user is asked first whatever the tier (ADR 0010). Like the flag above it
+    only tightens.
+    """
     ask: str | None = None
     """What the confirmation asks, without the question mark: "Open {url}".
 
@@ -254,6 +262,7 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
             params=params,
             refuse_when_untrusted=bool(entry.get("refuse_when_untrusted", False)),
             instead=str(entry["instead"]).strip() if entry.get("instead") else None,
+            outside_effect=bool(entry.get("outside_effect", False)),
             ask=ask or None,
         ),
         problems,

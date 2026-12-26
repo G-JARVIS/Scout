@@ -273,7 +273,7 @@ class ConfirmationRequestedPayload(Payload):
     plugin_id: str
     tool: str
     summary: str = Field(description='One line the user reads: "Move 3 files to Archive"')
-    risk_tier: Annotated[int, Field(ge=2, le=3)]
+    risk_tier: Annotated[int, Field(ge=0, le=3)]
     accepts: list[ConfirmationKind] = Field(min_length=1)
     args_preview: dict[str, Any] = Field(description="Masked arguments, for the panel")
     untrusted: bool

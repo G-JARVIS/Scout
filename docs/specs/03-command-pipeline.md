@@ -101,7 +101,8 @@ Checked for every tool call, on every route:
 | T4 | Refused |
 
 Any T2+ action in a turn that involved untrusted content **always** needs
-confirmation. Full model in `04-security-privacy.md`.
+confirmation, and so does a tool of any tier that declares `outside_effect`
+(ADR 0010). Full model in `04-security-privacy.md`.
 
 ## 4. Agent loop limits
 

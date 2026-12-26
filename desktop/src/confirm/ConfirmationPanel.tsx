@@ -41,8 +41,6 @@ function pictureIn(preview: Record<string, unknown>): string | null {
 }
 
 const TIER_LABELS: Record<number, string> = {
-  0: "reads something",
-  1: "can be undone",
   2: "changes something",
   3: "cannot be undone",
   4: "not allowed",
@@ -71,9 +69,14 @@ export function ConfirmationPanel({
         {request.plugin_id}.{request.tool}
       </p>
 
-      <p data-testid="tier">
-        Risk {String(request.risk_tier)}: {TIER_LABELS[request.risk_tier] ?? "unknown"}
-      </p>
+      {/* T0 and T1 are asked about only because of what the turn read (ADR
+          0010). "Reads something" is the wrong thing to say about opening an
+          address, and the reason below says the right one. */}
+      {request.risk_tier >= 2 ? (
+        <p data-testid="tier">
+          Risk {String(request.risk_tier)}: {TIER_LABELS[request.risk_tier] ?? "unknown"}
+        </p>
+      ) : null}
 
       {request.reason !== null ? <p data-testid="reason">{request.reason}</p> : null}
 

@@ -284,6 +284,7 @@ class PluginHost:
             params=declared.params,
             refuse_when_untrusted=declared.refuse_when_untrusted,
             instead=declared.instead,
+            outside_effect=declared.outside_effect,
         )
 
     async def call(

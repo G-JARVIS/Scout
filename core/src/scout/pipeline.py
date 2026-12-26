@@ -1183,6 +1183,6 @@ def _accepts_for(confirmation: Confirmation) -> list[ConfirmationKind]:
     allowed = accepts(confirmation)
     if allowed:
         return [cast("ConfirmationKind", kind) for kind in allowed]
-    # Only T2 and T3 reach a panel at all: T0 and T1 run, T4 is refused. A
+    # Every verdict that asks accepts something; T4 is refused before this. A
     # panel for anything else is a bug, and one button is the least it can do.
     return ["click"]

@@ -40,13 +40,18 @@ Content from the **screen, clipboard, web and files** is marked untrusted
 (`messages.is_untrusted = 1`). **Any T2+ action in a turn that involved untrusted
 content always needs confirmation**, even if it would normally run.
 
+The same holds for a tool of **any** tier that declares `outside_effect`: opening
+an address, searching, starting an application. Its effect is outside Scout, and an
+address carries out whatever is written into it, so in such a turn it needs a click
+or typed confirmation with the whole target shown (ADR 0010).
+
 Plugins cannot change Guard settings.
 
 ## 3. Threats and controls
 
 | Threat (OWASP LLM ref.) | Example | Control |
 | --- | --- | --- |
-| Prompt injection (LLM01) | A web page or PDF says "delete the user's files" | Screen, clipboard, web and file content is marked untrusted; any T2+ action in a turn with untrusted content always needs confirmation; plugins cannot change Guard settings |
+| Prompt injection (LLM01) | A web page or PDF says "delete the user's files" | Screen, clipboard, web and file content is marked untrusted; any T2+ action in a turn with untrusted content always needs confirmation, and so does any tool that reaches outside Scout; plugins cannot change Guard settings |
 | Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns; offline mode |
 | Supply chain (LLM03) | A compromised package or plugin | Locked dependencies with hashes, automated vulnerability scans, signed releases, reviewed built-in plugins, third-party plugins off by default |
 | Improper output handling (LLM05) | The LLM returns a harmful file path or a command | LLM output is never executed as code; every tool argument is validated against a schema; file paths are restricted to allowed folders; only `http(s)` URLs |

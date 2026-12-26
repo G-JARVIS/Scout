@@ -17,7 +17,8 @@ The order of the checks is deliberate, and it is the part to review:
 4. **What does the tier require?** T0 and T1 run; T2 and T3 are held for the
    user.
 5. **Has this turn seen untrusted content?** If so, T2 and above always need
-   confirmation, even where step 4 would have let them run.
+   confirmation, even where step 4 would have let them run -- and so does a
+   tool of any tier that reaches outside Scout (ADR 0010).
 
 Steps are never skipped and never reordered by a caller: `check` takes the
 whole call and returns a verdict. There is no "allow this one" argument,
@@ -62,6 +63,8 @@ class ToolCall:
         refuse_when_untrusted: Whether a turn holding untrusted content may
             not use this tool at all (F5 §6).
         instead: What to offer the user when that refusal fires.
+        outside_effect: Whether it sends something out or starts something, so
+            that it is asked about in an untrusted turn (ADR 0010).
     """
 
     plugin: str
@@ -72,6 +75,7 @@ class ToolCall:
     params: dict[str, Any] | None = None
     refuse_when_untrusted: bool = False
     instead: str | None = None
+    outside_effect: bool = False
 
     @property
     def intent(self) -> str:
@@ -152,17 +156,19 @@ class Guard:
         if refusal is not None:
             return refusal
 
-        if turn.untrusted and call.tier >= Tier.SENSITIVE:
+        if turn.untrusted and (call.tier >= Tier.SENSITIVE or call.outside_effect):
             # The untrusted-content rule. It only ever adds confirmation: a
             # refusal above has already returned, and a T2 that would have
-            # needed a voice yes now needs a click.
+            # needed a voice yes now needs a click. So does a lower tier whose
+            # effect is outside Scout (ADR 0010): an address or a search is a
+            # way to send what the turn just read.
+            what = call.tier.label if call.tier >= Tier.SENSITIVE else call.intent
             return Verdict(
                 outcome=Outcome.NEEDS_CONFIRMATION,
                 tier=call.tier,
                 confirmation=Confirmation.CLICK_OR_TYPED,
                 reason=(
-                    f"this turn read {', '.join(turn.untrusted_sources)}, "
-                    f"so a {call.tier.label} action needs a click"
+                    f"this turn read {', '.join(turn.untrusted_sources)}, so {what} needs a click"
                 ),
                 plugin=call.plugin,
                 tool=call.tool,

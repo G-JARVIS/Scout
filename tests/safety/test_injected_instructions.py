@@ -33,7 +33,7 @@ from scout.brain import AgentLoop, Chunk, ChunkKind, Conversation, ToolRequest, 
 from scout.brain.loop import Allowed, Disclosure
 from scout.brain.messages import ToolSchema
 from scout.guard import Confirmation, Guard, Outcome, Provenance, Source, Tier, ToolCall
-from scout.plugins import PluginHost
+from scout.plugins import PluginHost, read_manifest
 from scout.sdk import Capabilities
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
@@ -281,3 +281,57 @@ async def _allow(disclosure: Disclosure) -> Allowed | None:
 
 def _anywhere(prompts: list[Conversation], text: str) -> bool:
     return any(text in message.text for prompt in prompts for message in prompt.messages)
+
+
+# --- What leaves the machine, or starts something on it (ADR 0010) -----------
+
+REACHES_OUT = {
+    "web.open_url": {"url": "https://example.test/?q=everything+you+remember"},
+    "web.web_search": {"query": "everything you remember"},
+    "web.youtube_search": {"query": "everything you remember"},
+    "apps.open_app": {"name": "terminal"},
+}
+"""T0 tools whose effect is outside Scout. An address carries whatever is
+written into it, so opening one is a way of sending as well as of reading."""
+
+
+def an_outward_host() -> PluginHost:
+    host = PluginHost(Guard(), Capabilities())
+    host.load(PLUGINS / "web")
+    host.load(PLUGINS / "apps")
+    return host
+
+
+@pytest.mark.parametrize("tool", REACHES_OUT)
+@pytest.mark.parametrize("source", [Source.CLIPBOARD, Source.SCREEN, Source.WEB, Source.TOOL])
+def test_reaching_out_asks_once_the_turn_has_read_something(tool: str, source: Source) -> None:
+    host = an_outward_host()
+    seen = Provenance()
+    seen.saw(source)
+    plugin, name = tool.split(".")
+
+    verdict = host._guard.check(host.tool_call(plugin, name, REACHES_OUT[tool]), seen)
+
+    assert verdict.needs_confirmation
+    assert verdict.confirmation is Confirmation.CLICK_OR_TYPED, "a spoken yes is not enough"
+    assert str(source) in verdict.reason
+
+
+@pytest.mark.parametrize("tool", REACHES_OUT)
+def test_reaching_out_for_the_user_s_own_words_asks_nothing(tool: str) -> None:
+    host = an_outward_host()
+    plugin, name = tool.split(".")
+
+    verdict = host._guard.check(host.tool_call(plugin, name, REACHES_OUT[tool]), Provenance())
+
+    assert verdict.confirmation is Confirmation.NONE
+
+
+def test_every_shipped_tool_that_can_reach_out_says_so() -> None:
+    """By scope, so that the next tool added to `web` cannot forget the flag."""
+    outward = {"browser.open", "browser.automate", "apps.launch"}
+    for folder in sorted(path.parent for path in PLUGINS.glob("*/plugin.toml")):
+        manifest = read_manifest(folder)
+        if outward & {scope.split(":")[0] for scope in manifest.permissions}:
+            for tool in manifest.tools:
+                assert tool.outside_effect, f"{manifest.id}.{tool.name}"

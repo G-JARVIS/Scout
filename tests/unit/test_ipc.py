@@ -135,9 +135,10 @@ def test_a_short_token_is_refused() -> None:
         )
 
 
-def test_a_confirmation_outside_tiers_two_and_three_is_refused() -> None:
-    """T0 and T1 run without asking; T4 is refused outright, never confirmed."""
-    for tier in (0, 1, 4):
+def test_a_confirmation_for_a_forbidden_tier_is_refused() -> None:
+    """T4 is refused outright, never confirmed. T0 and T1 usually run without
+    asking, and may be asked about in a turn that read something (ADR 0010)."""
+    for tier in (-1, 4):
         with pytest.raises(ValueError, match="risk_tier"):
             ConfirmationRequestedPayload(
                 confirmation_id=uuid4(),

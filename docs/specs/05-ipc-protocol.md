@@ -272,7 +272,7 @@ One question only; the session stays open.
 | `plugin_id` | string | |
 | `tool` | string | |
 | `summary` | string | The question, naming the action: "Open https://example.com?". Built by the core from the tool's `ask` line in its manifest, with slots filled from the masked arguments; a tool with no `ask` is named by plugin and tool. Never the Guard's rule, which reads the same for every action. The panel also shows `plugin_id` and `tool`, so a plugin's own wording is never the only account of what will run. |
-| `risk_tier` | integer | 2 or 3. |
+| `risk_tier` | integer | 0–3. Below 2 only for a tool that reaches outside Scout, in a turn that involved untrusted content (ADR 0010). |
 | `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
 | `args_preview` | object | The arguments, with every parameter the manifest marks `sensitive` replaced by `***` (ADR 0009, T2.37). A disclosure's preview carries `to`, `source`, `characters`, `masked`, `preview`, and for a picture `image` (its path in the cache folder) and `image_bytes`. |
 | `untrusted` | boolean | True when this turn involved untrusted content. |

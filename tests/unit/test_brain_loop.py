@@ -105,6 +105,14 @@ class FakeApps:
         return "Google Chrome"
 
 
+class FakeAudio:
+    async def volume(self) -> int:
+        return 50
+
+    async def set_volume(self, percent: int) -> None:
+        pass
+
+
 class SlowApps:
     async def launch(self, name: str) -> str:
         await asyncio.sleep(30)
@@ -169,10 +177,13 @@ async def test_a_tool_call_runs_and_the_model_gets_the_result() -> None:
 
 
 async def test_the_loop_stops_after_eight_steps() -> None:
-    """A model that keeps asking for tools forever."""
-    apps = FakeApps()
-    provider = ScriptedProvider(*[asks("apps.open_app", {"name": "chrome"}) for _ in range(20)])
-    loop = AgentLoop(provider, host_with(apps=apps))
+    """A model that keeps asking for tools forever.
+
+    The volume rather than an application: a second application in one turn is
+    asked about (ADR 0010), and what stops the loop here has to be the limit.
+    """
+    provider = ScriptedProvider(*[asks("system.set_volume", {"percent": 30}) for _ in range(20)])
+    loop = AgentLoop(provider, host_with(audio=FakeAudio()))
 
     turn = await loop.run(turn_for())
 
@@ -195,8 +206,8 @@ async def test_the_loop_stops_after_sixty_seconds() -> None:
 
 
 async def test_the_loop_stops_after_two_failures() -> None:
-    provider = ScriptedProvider(*[asks("apps.open_app", {"name": "nothing"}) for _ in range(6)])
-    loop = AgentLoop(provider, host_with(apps=FakeApps()))
+    provider = ScriptedProvider(*[asks("system.set_volume", {}) for _ in range(6)])
+    loop = AgentLoop(provider, host_with(audio=FakeAudio()))
 
     turn = await loop.run(turn_for())
 

@@ -137,6 +137,20 @@ describe("typing the answer", () => {
   });
 });
 
+describe("a low tier that is asked about anyway (ADR 0010)", () => {
+  it("does not call opening an address reading something", () => {
+    render(
+      <ConfirmationPanel
+        request={request({ tool: "open_url", risk_tier: 0, untrusted: true })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("tier")).toBeNull();
+    expect(screen.getByTestId("yes")).toBeDefined();
+  });
+});
+
 describe("AC7: an untrusted turn", () => {
   it("says so", () => {
     render(<ConfirmationPanel request={request({ untrusted: true })} onAnswer={vi.fn()} />);
