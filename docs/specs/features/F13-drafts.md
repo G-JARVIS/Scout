@@ -39,7 +39,11 @@ picking recipients, attachments, and threading or replying in context.
    time, in the spoken reply.
 3. Typing into a window is `keyboard.type` and is **T2** — a click or typed
    confirmation, with the full draft shown first. Scout types what the user
-   approved, nothing after it, and never a newline that would submit a form.
+   approved, nothing after it, and never a key: a draft with a line break or a tab
+   in it goes to the clipboard instead, because typed, a line break is Enter. It is
+   typed only into the window that was in front when Scout asked. Answering in
+   Scout's own panel does not count as leaving it; if the user has gone to another
+   window, the draft goes to the clipboard and Scout says so (T2.74).
 4. The clipboard path is **T1** per `clipboard.write` and is confirmed by voice
    or click.
 5. The draft is shown in full before either path. A draft the user has not read
@@ -70,7 +74,8 @@ Guard rules specific to this feature:
 
 - **No tool may send a message, in any plugin, at any tier.** Sending is the
   one thing a mistaken draft cannot be taken back from.
-- Typed text is never followed by Enter or Tab: a draft must not submit itself.
+- Typed text never holds or is followed by Enter, Tab or any other key: a draft
+  must not submit itself. The keyboard capability refuses such text as well.
 - The confirmation shows the whole draft, not a summary of it.
 
 ## 7. Privacy
@@ -100,6 +105,10 @@ Guard rules specific to this feature:
   newline is dropped.
 - **AC7.** Given a delivered draft, when the command finishes, then no copy of
   the text is in the database or the logs.
+- **AC8.** Given a draft with a line break inside it, when it was meant for a
+  window, then it goes to the clipboard and the reply says so.
+- **AC9.** Given a draft agreed to for one window, when another is in front by the
+  time it is delivered, then nothing is typed and it goes to the clipboard.
 
 ## 9. Test plan
 

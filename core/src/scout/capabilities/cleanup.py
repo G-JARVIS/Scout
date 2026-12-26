@@ -20,6 +20,7 @@ behind the setting, reported as a round trip.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Final
 
 __all__ = ["FILLERS", "clean_up"]
@@ -91,6 +92,16 @@ _QUESTION_WORDS: Final = frozenset(
 )
 
 
+def presses_a_key(text: str) -> bool:
+    """Whether typing this would do more than write it.
+
+    A line break typed is the Enter key and a tab moves to the next field;
+    escape and backspace are keys as well. Every control character counts, and
+    so do the two Unicode line separators.
+    """
+    return any(unicodedata.category(character) in {"Cc", "Zl", "Zp"} for character in text)
+
+
 def clean_up(text: str) -> str:
     """Tidy a dictated passage without changing its words.
 
@@ -109,7 +120,7 @@ def clean_up(text: str) -> str:
         # The whole passage was "um, like, um". Return it unchanged rather than
         # a tidied version of nothing: a person who sees their words vanish
         # cannot tell whether dictation failed or heard something else.
-        return stripped
+        return " ".join(stripped.split())
 
     kept = _without_fillers(stripped)
     if not kept:  # pragma: no cover - the check above has already returned

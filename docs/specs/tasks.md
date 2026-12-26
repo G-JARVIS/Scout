@@ -153,6 +153,7 @@ means infrastructure with no feature ID of its own.
 | T2.71 | The audit log notices when its newest rows are removed, and rows ageing out or two commands at once are no longer reported as tampering | INF | VC | Done |
 | T2.72 | The core answers `data.export` and `data.erase`; deleting everything also removes the database file, its copies, the logs, the cache and the database key, and copies age out | F18 | VC | Done |
 | T2.73 | Every release carries `SHA256SUMS` and a build attestation, and the publish step finds the files it is given | INF | VC | Done |
+| T2.74 | A draft is typed only into the window that was in front when Scout asked, and one with a line break in it goes to the clipboard | F13 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

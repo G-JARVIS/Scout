@@ -45,6 +45,7 @@ from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn
 from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
+from scout.capabilities.cleanup import presses_a_key
 from scout.guard import (
     MODES_PLUGIN,
     Confirmation,
@@ -887,13 +888,15 @@ class Pipeline:
             return
         # `clipboard` is the default in the manifest as well: a draft with
         # nowhere named goes where it can be edited rather than into a window.
-        where = arguments.get("destination")
+        # So does one with a line break in it, which the plugin will not type,
+        # and the panel has to say where it is really going.
+        typed = arguments.get("destination") == "window" and not presses_a_key(text.strip())
         await self._send(
             m.DraftReady(
                 payload=m.DraftReadyPayload(
                     confirmation_id=confirmation_id,
                     text=text,
-                    destination="window" if where == "window" else "clipboard",
+                    destination="window" if typed else "clipboard",
                 )
             )
         )

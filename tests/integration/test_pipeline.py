@@ -1681,6 +1681,9 @@ async def test_the_wait_for_an_answer_is_measured_on_its_own(built: dict[str, An
 
 # Drafts, the F13 feature
 
+SHORT_DRAFT = "I will be ten minutes late, sorry."
+"""One line, so it can be typed (F13 §4.3)."""
+
 DRAFT = "Dear Professor Rao,\n\nMay I have a week's extension?\n\nThank you,\nAarav"
 
 
@@ -1755,7 +1758,7 @@ async def test_a_draft_is_offered_whole_and_only_to_the_open_question(
 ) -> None:
     """F13 AC3 and §5. One `draft.ready` per draft, tied to the confirmation it
     belongs to, so the panel can drop it the moment the question is answered."""
-    _writes_a_draft(built, {"text": DRAFT, "destination": "window"})
+    _writes_a_draft(built, {"text": SHORT_DRAFT, "destination": "window"})
 
     turn = asyncio.ensure_future(built["pipeline"].typed("type that email into this window"))
     await answer_the_confirmation(built, granted=True)
@@ -1765,7 +1768,7 @@ async def test_a_draft_is_offered_whole_and_only_to_the_open_question(
     assert len(drafts) == 1
     asked = built["sent"].of("confirmation.requested")[-1].payload
     assert drafts[0].payload.confirmation_id == asked.confirmation_id
-    assert drafts[0].payload.text == DRAFT
+    assert drafts[0].payload.text == SHORT_DRAFT
     assert drafts[0].payload.destination == "window"
 
 
@@ -1820,14 +1823,14 @@ async def test_a_draft_for_the_window_is_typed_once_it_is_allowed(
 ) -> None:
     """AC2, and AC6 with it: the draft ends in a newline and is not sent by
     one. `type_text` is reached through the Guard, as every tool is."""
-    _writes_a_draft(built, {"text": DRAFT + "\n", "destination": "window"})
+    _writes_a_draft(built, {"text": SHORT_DRAFT + "\n", "destination": "window"})
 
     turn = asyncio.ensure_future(built["pipeline"].typed("draft a reply thanking them"))
     await answer_the_confirmation(built, granted=True)
     outcomes = await turn
 
     assert outcomes.status == "ok"
-    assert keyboard.typed == [DRAFT]
+    assert keyboard.typed == [SHORT_DRAFT]
     action = built["store"].execute("SELECT plugin_id, tool, confirmation FROM actions").fetchone()
     assert tuple(action) == ("drafts", "write_draft", "click")
 
@@ -1926,3 +1929,18 @@ async def test_every_route_leaves_a_chain_that_verifies(
 
     assert [row[1] for row in _actions(built)] == ["denied", "click"]
     assert verify_chain(built["store"]) == []
+
+
+async def test_a_draft_with_a_line_break_is_shown_as_going_to_the_clipboard(
+    built: dict[str, Any], keyboard: FakeKeyboard
+) -> None:
+    """F13 AC8. It will not be typed, and the panel is where the user agrees to
+    where it goes."""
+    _writes_a_draft(built, {"text": DRAFT, "destination": "window"})
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("type that email into this window"))
+    await answer_the_confirmation(built, granted=True)
+    await turn
+
+    assert built["sent"].of("draft.ready")[-1].payload.destination == "clipboard"
+    assert keyboard.typed == []
