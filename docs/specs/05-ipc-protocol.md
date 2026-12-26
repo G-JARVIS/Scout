@@ -376,7 +376,8 @@ so the settings screen never has to ask for it.
 
 Each row: `plugin_id`, `name`, `version`, `source` (`builtin`, `local`,
 `registry`), `state` (`loaded`, `pending`, `disabled`, `error`), `permissions`,
-`permission_words`, `tools` (a count), and `problem` — why it is not loaded, in
+`permission_words`, `tools` (a count), `declared` (each tool's name, description
+and tier, for the approval screen), and `problem` — why it is not loaded, in
 words meant for the user, or null.
 
 ### `plugins.rescan` →

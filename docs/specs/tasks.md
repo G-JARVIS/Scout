@@ -145,6 +145,7 @@ means infrastructure with no feature ID of its own.
 | T2.63 | In a turn that has read untrusted content, a tool that reaches outside Scout (`open_url`, the searches, `open_app`) needs a click with the whole target shown, whatever its tier (ADR 0010) | F6 | SC | Done |
 | T2.64 | A turn that has read untrusted content cannot save a memory: `remember` is refused there and the line is put to the user with its source instead, and memories reach the model in a message of their own (ADR 0011) | F15 | SC | Done |
 | T2.65 | The test suite cannot act on the computer it runs on: launching, browsing, typing, sound, volume, brightness, power, the clipboard and the screen are refused in every suite, an attempt fails the test even where Scout caught the error, and the tests that build the core's own session run on a stand-in | - | SC | Done |
+| T2.66 | A user's plugin cannot give a tool a lower tier than its permissions allow, and the approval screen lists the tools and says a plugin is not confined | F10 | VC | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

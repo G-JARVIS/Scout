@@ -634,6 +634,7 @@ class _Session:
                             permissions=row.permissions,
                             permission_words=row.words,
                             tools=row.tools,
+                            declared=_plugin_tools(row),
                             problem=row.problem,
                         )
                         for row in listed
@@ -688,14 +689,7 @@ class _Session:
                     source=row.source,
                     permissions=row.permissions,
                     permission_words=row.words,
-                    tools=[
-                        PluginTool(
-                            name=tool.name,
-                            description=tool.description,
-                            risk_tier=int(tool.tier),
-                        )
-                        for tool in row.declared
-                    ],
+                    tools=_plugin_tools(row),
                 )
             )
         )
@@ -1034,6 +1028,14 @@ class _Session:
     async def _deliver(self, frame: Frame) -> bool:
         """`_send`, for the one sender that has to know whether it arrived."""
         return self.server is not None and await self.server.send(frame)
+
+
+def _plugin_tools(row: PluginState) -> list[PluginTool]:
+    """A plugin's tools as the approval screen lists them."""
+    return [
+        PluginTool(name=tool.name, description=tool.description, risk_tier=int(tool.tier))
+        for tool in row.declared
+    ]
 
 
 class _Throttle:

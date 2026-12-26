@@ -405,6 +405,10 @@ class PluginRow(Payload):
         description="The same scopes in plain words; the shell shows these (T2.3)"
     )
     tools: int
+    declared: list[PluginTool] = Field(
+        default_factory=list,
+        description="What each tool is and the tier it runs at, for the approval screen",
+    )
     problem: str | None = Field(default=None, description="Why it is not loaded, for the user")
 
 

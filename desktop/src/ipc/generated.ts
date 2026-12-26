@@ -240,6 +240,8 @@ export interface PluginRow {
   /** The same scopes in plain words; the shell shows these (T2.3) */
   permission_words: string[];
   tools: number;
+  /** What each tool is and the tier it runs at, for the approval screen */
+  declared: PluginTool[];
   /** Why it is not loaded, for the user */
   problem: string | null;
 }

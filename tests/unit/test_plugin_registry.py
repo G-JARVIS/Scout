@@ -17,7 +17,7 @@ import pytest
 
 from scout.guard import Guard
 from scout.plugins import PluginHost, PluginRegistry
-from scout.plugins.manifest import ManifestError, read_manifest
+from scout.plugins.manifest import MINIMUM_TIERS, ManifestError, read_manifest
 from scout.plugins.wording import in_plain_words
 from scout.sdk import Capabilities
 from scout.sdk.context import SCOPES
@@ -199,7 +199,7 @@ def test_half_the_permissions_is_not_an_approval(
 ) -> None:
     """§4.3: the user approves the whole set or none of it."""
     registry = a_registry(host, connection, tmp_path)
-    a_plugin(tmp_path / "user", permissions='["apps.launch", "clipboard.read"]')
+    a_plugin(tmp_path / "user", permissions='["apps.launch", "clipboard.write"]')
     registry.discover()
 
     with pytest.raises(ValueError, match="not the permissions"):
@@ -298,14 +298,14 @@ def test_what_the_approval_screen_is_shown(
 ) -> None:
     """The list carries the words, so the shell cannot show scope strings."""
     registry = a_registry(host, connection, tmp_path)
-    a_plugin(tmp_path / "user", permissions='["apps.launch", "clipboard.read"]')
+    a_plugin(tmp_path / "user", permissions='["apps.launch", "clipboard.write"]')
 
     listed = registry.discover()
 
     assert listed[0].name == "College portal"
     assert listed[0].tools == 1
-    assert listed[0].permissions == ["apps.launch", "clipboard.read"]
-    assert listed[0].words == [in_plain_words("apps.launch"), in_plain_words("clipboard.read")]
+    assert listed[0].permissions == ["apps.launch", "clipboard.write"]
+    assert listed[0].words == [in_plain_words("apps.launch"), in_plain_words("clipboard.write")]
 
 
 def test_a_first_run_loads_every_shipped_plugin_and_no_user_one(
@@ -331,3 +331,48 @@ def test_a_first_run_loads_every_shipped_plugin_and_no_user_one(
     assert {row.state for row in listed} == {"loaded"}
     assert {row.source for row in listed} == {"builtin"}
     assert host.rules, "the shipped phrases reach the router"
+
+
+# --- What a tool may say about its own risk (T2.66) -------------------------
+
+
+@pytest.mark.parametrize(
+    ("scope", "least"),
+    [("system.power", 3), ("keyboard.type", 2), ("clipboard.read", 2), ("screen.capture", 2)],
+)
+def test_a_users_plugin_cannot_call_a_dangerous_scope_harmless(
+    scope: str, least: int, host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    """The tier is the author's word, and the scope is what the tool can do."""
+    registry = a_registry(host, connection, tmp_path)
+    folder = a_plugin(tmp_path / "user", permissions=f'["{scope}"]')
+
+    [row] = registry.discover()
+    assert row.state == "error"
+    assert "do_something" in str(row.problem)
+    assert f"T{least}" in str(row.problem)
+
+    toml = folder / "plugin.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("risk_tier = 0", f"risk_tier = {least}"),
+        encoding="utf-8",
+    )
+    [row] = registry.discover()
+    assert row.state == "pending", "at the minimum it is a plugin like any other"
+
+
+def test_every_minimum_is_for_a_scope_that_exists() -> None:
+    assert set(MINIMUM_TIERS) <= set(SCOPES) | {"fs.write"}
+
+
+def test_a_shipped_plugin_keeps_the_tier_its_spec_gives_it(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    """`lock_screen` holds `system.power` and is T1 in F7. The shipped set is
+    reviewed here; the minimum is for a manifest nobody but its author read."""
+    shipped = Path(__file__).resolve().parents[2] / "plugins"
+    registry = PluginRegistry(host, connection, shipped=shipped, user=tmp_path / "user")
+
+    states = {row.id: row.state for row in registry.discover()}
+
+    assert states["system"] == "loaded"
