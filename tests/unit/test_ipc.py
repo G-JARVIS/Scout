@@ -149,6 +149,7 @@ def test_a_confirmation_outside_tiers_two_and_three_is_refused() -> None:
                 accepts=["click"],
                 args_preview={},
                 untrusted=True,
+                reason=None,
             )
 
 
@@ -164,6 +165,7 @@ def test_a_confirmation_must_accept_at_least_one_kind() -> None:
             accepts=[],
             args_preview={},
             untrusted=False,
+            reason=None,
         )
 
 
@@ -186,6 +188,7 @@ def test_a_frame_serialises_to_the_shape_in_the_spec() -> None:
             accepts=["click", "voice"],
             args_preview={"count": 3, "destination": "D:\\Archive"},
             untrusted=True,
+            reason="this turn read web, so a T2 action needs a click",
         )
     )
 

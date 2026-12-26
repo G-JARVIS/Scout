@@ -271,17 +271,19 @@ One question only; the session stays open.
 | `command_id` | UUID | |
 | `plugin_id` | string | |
 | `tool` | string | |
-| `summary` | string | One line the user reads: "Move 3 files to Archive". |
+| `summary` | string | The question, naming the action: "Open https://example.com?". Built by the core from the tool's `ask` line in its manifest, with slots filled from the masked arguments; a tool with no `ask` is named by plugin and tool. Never the Guard's rule, which reads the same for every action. The panel also shows `plugin_id` and `tool`, so a plugin's own wording is never the only account of what will run. |
 | `risk_tier` | integer | 2 or 3. |
 | `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
 | `args_preview` | object | The arguments, with every parameter the manifest marks `sensitive` replaced by `***` (ADR 0009, T2.37). A disclosure's preview carries `to`, `source`, `characters`, `masked`, `preview`, and for a picture `image` (its path in the cache folder) and `image_bytes`. |
 | `untrusted` | boolean | True when this turn involved untrusted content. |
+| `reason` | string or null | Why the Guard asked: "T3 needs click_or_typed". A second line under the question. Null for a disclosure, whose summary already says it. |
 
 ```json
 {"protocol":"1.0","id":"e02...","ts":"2026-12-21T09:14:05.110Z","type":"confirmation.requested","corr_id":null,
  "payload":{"confirmation_id":"f77...","command_id":"c90...","plugin_id":"files","tool":"move",
             "summary":"Move 3 files to D:\\Archive","risk_tier":2,"accepts":["click","voice"],
-            "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true}}
+            "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true,
+            "reason":"this turn read web, so a T2 action needs a click"}}
 ```
 
 ### `confirmation.answered` →

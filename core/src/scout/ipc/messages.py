@@ -277,6 +277,7 @@ class ConfirmationRequestedPayload(Payload):
     accepts: list[ConfirmationKind] = Field(min_length=1)
     args_preview: dict[str, Any] = Field(description="Masked arguments, for the panel")
     untrusted: bool
+    reason: str | None = Field(description="Why the Guard asked, under the question itself")
 
 
 class ConfirmationRequested(Frame):

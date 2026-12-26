@@ -60,6 +60,7 @@ from scout.ipc.protocol import ConfirmationKind, Frame, OrbState
 from scout.log import get_logger
 from scout.modes import START_TOOL
 from scout.plugins import PluginHost
+from scout.plugins.wording import question
 from scout.privacy import mask
 from scout.router import Decision, RuleRouter
 from scout.sdk import Result
@@ -784,6 +785,13 @@ class Pipeline:
         # dictated passage -- a password, a one-time code -- was shown in full
         # to whoever was in front of the screen.
         declared = self._declaration(verdict.plugin, verdict.tool)
+        shown = mask_arguments(arguments, declared)
+        loaded = self._host.plugins.get(verdict.plugin)
+        # The question names the action, from the manifest. The Guard's reason
+        # is the rule that made Scout ask, and on its own it reads the same for
+        # every action there is. A disclosure is the core's own question, with
+        # no manifest behind it, and its reason is already the whole of it.
+        asked = verdict.reason if loaded is None else question(loaded.manifest, verdict.tool, shown)
         await self._send(
             m.ConfirmationRequested(
                 payload=m.ConfirmationRequestedPayload(
@@ -791,11 +799,12 @@ class Pipeline:
                     command_id=command_id,
                     plugin_id=verdict.plugin,
                     tool=verdict.tool,
-                    summary=verdict.reason or f"{verdict.tool} in {verdict.plugin}",
+                    summary=asked,
                     risk_tier=int(verdict.tier),
                     accepts=_accepts_for(verdict.confirmation),
-                    args_preview=mask_arguments(arguments, declared),
+                    args_preview=shown,
                     untrusted=verdict.untrusted_turn,
+                    reason=None if loaded is None else verdict.reason,
                 )
             )
         )

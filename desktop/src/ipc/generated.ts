@@ -161,6 +161,8 @@ export interface ConfirmationRequestedPayload {
   /** Masked arguments, for the panel */
   args_preview: Record<string, unknown>;
   untrusted: boolean;
+  /** Why the Guard asked, under the question itself */
+  reason: string | null;
 }
 
 export interface ConfirmationAnsweredPayload {

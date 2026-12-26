@@ -61,10 +61,17 @@ export function ConfirmationPanel({
   return (
     <section className="scout-confirmation" aria-label="Scout needs your answer">
       <p data-testid="summary">{request.summary}</p>
+      {/* The tool the core will run, from its own fields: the sentence above
+          is the plugin's wording, and this line is not. */}
+      <p data-testid="action">
+        {request.plugin_id}.{request.tool}
+      </p>
 
       <p data-testid="tier">
         Risk {String(request.risk_tier)}: {TIER_LABELS[request.risk_tier] ?? "unknown"}
       </p>
+
+      {request.reason !== null ? <p data-testid="reason">{request.reason}</p> : null}
 
       {request.untrusted ? (
         <p data-testid="untrusted" role="note">

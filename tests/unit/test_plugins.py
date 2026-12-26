@@ -21,6 +21,7 @@ from scout.capabilities.system import CapabilityError
 from scout.guard import Confirmation, Guard, Outcome, Provenance, Source, Tier
 from scout.plugins import PluginHost, PluginLoadError, read_manifest
 from scout.plugins.manifest import ManifestError
+from scout.plugins.wording import question
 from scout.router import RuleRouter
 from scout.sdk import Capabilities
 
@@ -265,6 +266,53 @@ def test_a_phrase_above_t1_ending_in_a_slot_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ManifestError, match="ends in a slot"):
         read_manifest(folder)
+
+
+@pytest.mark.parametrize(
+    ("params", "problem"),
+    [
+        ("", "does not take"),
+        ('[tools.params]\ntext = { type = "string", sensitive = true }\n', "is sensitive"),
+    ],
+)
+def test_a_question_may_only_name_what_the_panel_may_show(
+    tmp_path: Path, params: str, problem: str
+) -> None:
+    folder = tmp_path / "asker"
+    folder.mkdir()
+    (folder / "plugin.toml").write_text(
+        'id = "asker"\n[[tools]]\nname = "say"\ndescription = "d"\nrisk_tier = 2\n'
+        f'ask = "Say {{text}}"\n{params}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestError, match=problem):
+        read_manifest(folder)
+
+
+@pytest.mark.parametrize("folder", sorted(p.parent for p in PLUGINS.glob("*/plugin.toml")))
+def test_every_shipped_tool_that_asks_has_a_question_of_its_own(folder: Path) -> None:
+    for tool in read_manifest(folder).tools:
+        if tool.tier in (Tier.SENSITIVE, Tier.DESTRUCTIVE):
+            assert tool.ask, f"{folder.name}.{tool.name} would ask in the core's words"
+
+
+def test_a_question_carries_its_target_on_one_line(tmp_path: Path) -> None:
+    folder = tmp_path / "asker"
+    folder.mkdir()
+    (folder / "plugin.toml").write_text(
+        'id = "asker"\nname = "Asker"\n[[tools]]\nname = "go_to"\ndescription = "d"\n'
+        'risk_tier = 2\nask = "Go to {url}"\n[tools.params]\n'
+        'url = { type = "string", optional = true }\n',
+        encoding="utf-8",
+    )
+    manifest = read_manifest(folder)
+
+    assert question(manifest, "go_to", {"url": "https://a.test/\n\nyes"}) == (
+        "Go to https://a.test/ yes?"
+    )
+    assert question(manifest, "go_to", {"url": "x" * 500}).endswith("x…?")
+    assert question(manifest, "go_to", {}) == "Let Asker run go to?"
 
 
 def test_one_broken_plugin_does_not_stop_the_others(tmp_path: Path) -> None:

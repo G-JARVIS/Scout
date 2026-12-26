@@ -276,6 +276,7 @@ describe("the box inside the shell", () => {
           risk_tier: 3,
           accepts: ["typed"],
           untrusted: false,
+          reason: null,
         },
       });
     });

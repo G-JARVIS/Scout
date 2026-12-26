@@ -74,6 +74,7 @@ describe("the confirmation panel", () => {
     accepts: ["click", "typed"],
     args_preview: {},
     untrusted: false,
+    reason: null,
   };
 
   it("opens when the core asks", () => {
@@ -164,6 +165,7 @@ describe("a draft beside the question (T2.38)", () => {
     accepts: ["click"],
     args_preview: { text: "***" },
     untrusted: false,
+    reason: null,
   };
   const ready = { confirmation_id: "c9", text: "Dear Professor,", destination: "clipboard" };
 

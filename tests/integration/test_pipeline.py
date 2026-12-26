@@ -698,6 +698,32 @@ async def test_the_panel_is_told_what_it_may_offer(built: dict[str, Any], tmp_pa
     assert list(payload.accepts) == ["voice", "click"]
 
 
+async def test_the_question_names_the_action(built: dict[str, Any]) -> None:
+    """F9 §4.4: a user who cannot tell which action is waiting cannot answer."""
+    turn = asyncio.ensure_future(built["pipeline"].typed("shut down the computer"))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    payload = built["sent"].of("confirmation.requested")[0].payload
+    assert payload.summary == "Shut this computer down?"
+    assert payload.reason == "T3 needs click_or_typed", "the rule is a second line, not the first"
+
+
+async def test_a_question_with_no_wording_of_its_own_still_names_the_tool(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """A plugin that wrote no `ask` gets the core's words, never the rule's."""
+    install_t2(built["host"], tmp_path)
+    built["pipeline"]._router = RuleRouter(built["host"].rules)
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("send it"))
+    await answer_the_confirmation(built, granted=False)
+    await turn
+
+    payload = built["sent"].of("confirmation.requested")[0].payload
+    assert payload.summary == "Let Sensitive run send it?"
+
+
 async def test_a_refused_confirmation_does_not_run_the_tool(
     built: dict[str, Any], tmp_path: Path
 ) -> None:

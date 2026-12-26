@@ -137,6 +137,7 @@ means infrastructure with no feature ID of its own.
 | T2.55 | Make the installed app start: shipped plugins read from the bundle and never from the user's folder, the installed shell's origin accepted, `hello` handed on so the briefing and setup status are sent, a logon entry that starts the shell and needs no administrator, the files the build left out, and a release step that runs the built core | F9, F10, F16 | VC | Done |
 | T2.56 | What the core sends as it starts is sent before the shell has connected, and dropped: the open tasks, the plugin list with its approval requests, and any reminder that came due while Scout was off. Send them when the shell says `hello`, as the briefing is | F10, F14 | VC | Not started |
 | T2.57 | Decide what an update does to the shipped plugins: their files change with the release, so the checksum rule (F10 §4.4) puts each changed one back to pending and asks the user to approve Scout's own plugins again | F10 | IP | Not started |
+| T2.60 | The confirmation panel names the action it is about: a question built from the tool's `ask` line, the plugin and tool under it, and the Guard's rule as a second line | F9 | IP | Done |
 
 **What is left in Phase 2 is what a build cannot decide.** After the close-out,
 the open rows are T2.25 (install it on three friends' laptops and collect the

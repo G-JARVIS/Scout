@@ -77,6 +77,13 @@ class ToolDeclaration:
     The Guard explains the rule; the plugin that got refused says where the
     user can go instead, so the Guard needs to know nothing about `drafts`.
     """
+    ask: str | None = None
+    """What the confirmation asks, without the question mark: "Open {url}".
+
+    A slot is one of the tool's own parameters, filled from the masked
+    arguments (F9 §4.4). The description will not do: it is written for the
+    model, and a user deciding on one line needs a line written for them.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +201,18 @@ def _phrase_problems(raw: object, *, tool: str, params: dict[str, Any]) -> list[
     return problems
 
 
+def _ask_problems(ask: str, *, tool: str, params: dict[str, Any]) -> list[str]:
+    """Everything wrong with the line a confirmation shows for this tool."""
+    problems: list[str] = []
+    for slot in _SLOT.findall(ask):
+        declaration = params.get(slot)
+        if not isinstance(declaration, Mapping):
+            problems.append(f"the `ask` of {tool} names {slot}, which {tool} does not take")
+        elif declaration.get("sensitive", False):
+            problems.append(f"the `ask` of {tool} names {slot}, which is sensitive")
+    return problems
+
+
 def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]]:
     """One `[[tools]]` entry, and everything wrong with it."""
     problems: list[str] = []
@@ -222,6 +241,9 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
 
     problems.extend(_phrase_problems(entry.get("phrases", []), tool=name, params=params))
 
+    ask = str(entry.get("ask", "")).strip()
+    problems.extend(_ask_problems(ask, tool=name, params=params))
+
     return (
         ToolDeclaration(
             name=name,
@@ -232,6 +254,7 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
             params=params,
             refuse_when_untrusted=bool(entry.get("refuse_when_untrusted", False)),
             instead=str(entry["instead"]).strip() if entry.get("instead") else None,
+            ask=ask or None,
         ),
         problems,
     )

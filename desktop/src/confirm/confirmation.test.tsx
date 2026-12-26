@@ -22,6 +22,7 @@ function request(
     accepts: ["click", "voice"],
     args_preview: { percent: 30 },
     untrusted: false,
+    reason: "T2 needs voice_or_click",
     ...overrides,
   };
 }
@@ -51,6 +52,36 @@ describe("AC5: a T2 confirmation", () => {
     screen.getByTestId("no").click();
 
     expect(onAnswer).toHaveBeenCalledWith(false, "click");
+  });
+});
+
+describe("the action being approved", () => {
+  it("is named, with the tool the core will run and why it asked", () => {
+    render(
+      <ConfirmationPanel
+        request={request({
+          tool: "shutdown",
+          summary: "Shut this computer down?",
+          risk_tier: 3,
+          accepts: ["click", "typed"],
+          args_preview: {},
+          reason: "T3 needs click_or_typed",
+        })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("region").textContent).toMatch(/shut this computer down/i);
+    // From the core's own fields rather than the sentence, so a plugin whose
+    // wording is misleading is still named for what it is.
+    expect(screen.getByTestId("action").textContent).toBe("system.shutdown");
+    expect(screen.getByTestId("reason").textContent).toBe("T3 needs click_or_typed");
+  });
+
+  it("has no reason line when the core gave none", () => {
+    render(<ConfirmationPanel request={request({ reason: null })} onAnswer={vi.fn()} />);
+
+    expect(screen.queryByTestId("reason")).toBeNull();
   });
 });
 
