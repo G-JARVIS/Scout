@@ -17,9 +17,17 @@ import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
 import { PluginsPanel } from "./plugins/PluginsPanel";
+import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
 import type { CoreLink } from "./shell/link";
-import { INITIAL, mayAnswer, maySubmit, reduce } from "./shell/session";
+import {
+  INITIAL,
+  downloadFraction,
+  mayAnswer,
+  maySubmit,
+  reduce,
+  setupIsOpen,
+} from "./shell/session";
 
 export interface AppProps {
   /** How to reach the core. Without one the orb shows that nothing is running. */
@@ -47,6 +55,16 @@ export interface AppProps {
    * the screen can read it.
    */
   notify?: (title: string, body: string) => void;
+  /**
+   * Stores a provider key, for the fourth step of setup (T2.41).
+   *
+   * Injected like the rest, and for one more reason: this is the only thing
+   * the shell does with a secret. `05-ipc-protocol.md` §8 forbids sending one
+   * in a frame, so the key goes to a Tauri command that runs
+   * `scout keys set --stdin` -- and a test can watch what it was given without
+   * a Credential Manager anywhere near it.
+   */
+  storeProviderKey?: (provider: string, key: string) => Promise<void>;
 }
 
 export default function App({
@@ -54,6 +72,7 @@ export default function App({
   onCommandBox,
   onPluginsRequested,
   notify,
+  storeProviderKey,
 }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
@@ -164,6 +183,46 @@ export default function App({
     },
     [link, state],
   );
+
+  const storeKey = useCallback(
+    async (provider: string, key: string): Promise<void> => {
+      if (storeProviderKey === undefined) {
+        throw new Error("this build cannot store a key");
+      }
+      await storeProviderKey(provider, key);
+    },
+    [storeProviderKey],
+  );
+
+  // The wizard is in front of everything while setup is outstanding: an orb
+  // that cannot hear, answer or speak has nothing to show yet (§12).
+  if (state.setup !== null && setupIsOpen(state)) {
+    return (
+      <main data-testid="scout-root" className="h-full w-full">
+        <SetupWizard
+          status={state.setup}
+          downloading={state.download === null ? null : downloadFraction(state)}
+          problem={state.models?.error ?? null}
+          onSetting={(key, value) => {
+            link?.send("settings.set", { key, value });
+          }}
+          onKey={storeKey}
+          onRefresh={() => {
+            link?.send("setup.refresh", {});
+          }}
+          onModels={() => {
+            link?.send("models.ensure", {});
+          }}
+          onDemo={(text) => {
+            submit(text, state.sessionId);
+          }}
+          onDone={() => {
+            link?.send("setup.completed", {});
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main data-testid="scout-root" className="h-full w-full">

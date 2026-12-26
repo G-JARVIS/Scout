@@ -746,6 +746,104 @@ class MetricsUpdated(Frame):
     payload: MetricsUpdatedPayload
 
 
+# --- First-run setup (§12 of 07-quality.md, T2.41) ---------------------------
+
+SetupStep = Literal["name", "provider", "models", "privacy", "demo"]
+
+
+class SetupStatusPayload(Payload):
+    """What first-run setup still needs. Sent when the shell connects.
+
+    Not "has the user seen the wizard": the core reports what is actually
+    missing, so a key that was removed or a models folder that was cleared puts
+    the step back rather than leaving the user at an app that cannot answer.
+
+    No secret is in here, and none could be: `has_key` is whether Credential
+    Manager holds one, which is a fact about the keyring and not a key.
+    """
+
+    remaining: tuple[SetupStep, ...]
+    display_name: str
+    provider: str | None
+    has_key: bool
+    offline: bool
+    models_missing: tuple[str, ...]
+    models_total: Annotated[int, Field(ge=0)]
+    completed_version: str | None
+
+
+class SetupStatus(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["setup.status"] = "setup.status"
+    payload: SetupStatusPayload
+
+
+class SetupRefresh(Frame):
+    """Ask for `setup.status` again.
+
+    The shell needs this because one step happens outside IPC: a provider key
+    goes straight to Credential Manager (§8), so the core cannot know it was
+    stored until somebody asks it to look.
+    """
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["setup.refresh"] = "setup.refresh"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class SetupCompleted(Frame):
+    """The user finished the wizard: the privacy screen was read, the demo ran."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["setup.completed"] = "setup.completed"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class ModelsEnsure(Frame):
+    """Download whatever `models.toml` pins and this machine does not have."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["models.ensure"] = "models.ensure"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class ModelsProgressPayload(Payload):
+    """One model's download, as it goes.
+
+    `total_bytes` is the size `models.toml` pins, not the length the server
+    announced: a server reporting a different size is serving a different file.
+    """
+
+    name: str
+    done_bytes: Annotated[int, Field(ge=0)]
+    total_bytes: Annotated[int, Field(ge=0)]
+    index: Annotated[int, Field(ge=1)]
+    of: Annotated[int, Field(ge=1)]
+
+
+class ModelsProgress(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["models.progress"] = "models.progress"
+    payload: ModelsProgressPayload
+
+
+class ModelsReadyPayload(Payload):
+    """The end of a download run, whether or not it worked."""
+
+    installed: tuple[str, ...]
+    still_missing: tuple[str, ...]
+    error: str | None = Field(
+        default=None,
+        description="One sentence naming the model and what went wrong, or null",
+    )
+
+
+class ModelsReady(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["models.ready"] = "models.ready"
+    payload: ModelsReadyPayload
+
+
 ErrorCode = Literal[
     "provider_unavailable",
     "budget_exceeded",
@@ -793,6 +891,9 @@ ToCoreMessage = Annotated[
     | PluginsRemove
     | ModeActivate
     | SettingsSet
+    | SetupRefresh
+    | SetupCompleted
+    | ModelsEnsure
     | Query
     | Mutate
     | DataExport
@@ -823,6 +924,9 @@ ToShellMessage = Annotated[
     | PluginsListed
     | ModeChanged
     | SettingsChanged
+    | SetupStatus
+    | ModelsProgress
+    | ModelsReady
     | QueryResult
     | MutateResult
     | DataExportReady
@@ -877,6 +981,12 @@ MESSAGES: tuple[type[Frame], ...] = (
     ModeChanged,
     SettingsSet,
     SettingsChanged,
+    SetupStatus,
+    SetupRefresh,
+    SetupCompleted,
+    ModelsEnsure,
+    ModelsProgress,
+    ModelsReady,
     Query,
     QueryResult,
     Mutate,

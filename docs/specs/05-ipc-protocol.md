@@ -419,6 +419,70 @@ straight to Windows Credential Manager; IPC carries only `secret_ref`.
 | `key` | string | |
 | `value` | any JSON | Masked for sensitive keys. |
 
+Which store a key is written to depends on the key, and the core decides
+(`scout/setup.py`): a field of `Settings` goes to `config.toml`, a
+`profile.*` key to the single profile row, and a `retention.*`, `setup.*` or
+`ui.*` key to the `settings` table. Anything else is **refused** rather than
+stored -- the set of keys the shell can reach is a boundary, not a convenience.
+
+### First-run setup (T2.41)
+
+`07-quality.md` §12's seven steps need three messages that no other screen
+uses. The wizard itself is the shell's; what the core owns is the answer to
+"what is still missing", because only the core can see all three stores and the
+models folder.
+
+#### `setup.status` ←
+
+Sent when the shell connects, and again after `setup.refresh`, `settings.set`
+or `models.ready`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `remaining` | array of enum | `name`, `provider`, `models`, `privacy`, `demo`, in the order §12 puts them. Empty when setup is finished. |
+| `display_name` | string | Empty until step 2. |
+| `provider` | string or null | `settings.provider`. |
+| `has_key` | boolean | Whether Credential Manager holds a key for that provider. A fact about the keyring, never a key. |
+| `offline` | boolean | The provider needs no key because it runs here. |
+| `models_missing` | array of string | Entries of `models.toml` not installed, or installed wrongly. |
+| `models_total` | integer | How many the app needs. |
+| `completed_version` | string or null | The version that last finished the wizard. |
+
+`remaining` is computed from what is missing now, not from a "seen the wizard"
+flag: a key the user removed puts `provider` back, which is the only screen
+that can explain why Scout stopped answering.
+
+#### `setup.refresh` → / `setup.completed` →
+
+Both carry `{}`. `setup.refresh` asks for `setup.status` again -- the shell
+needs it because a provider key goes **straight to Credential Manager** and
+never over IPC, so the core cannot know one was stored until it looks.
+`setup.completed` records that the privacy screen was read and the demo
+command run: the two steps that leave no trace to detect afterwards.
+
+#### `models.ensure` → / `models.progress` ← / `models.ready` ←
+
+`models.ensure` carries `{}` and downloads whatever `models.toml` pins and this
+machine does not have (§10: pinned URLs, SHA-256 checked, nothing unverified
+installed).
+
+`models.progress` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string | The entry being fetched. |
+| `done_bytes` | integer | Bytes written so far. |
+| `total_bytes` | integer | The size `models.toml` pins -- not the length the server announced. |
+| `index`, `of` | integer | Which model of how many. |
+
+`models.ready` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `installed` | array of string | Fetched and verified in this run. |
+| `still_missing` | array of string | Not installed when the run ended. |
+| `error` | string or null | One sentence naming the model and what went wrong. |
+
 ## 9. Panel data (request/response)
 
 ### `query` →
@@ -594,6 +658,8 @@ database, and never logged at any level: it is read once and dropped.
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
 | `briefing.ready`, `draft.ready` | ← |
 | `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
+| `setup.status`, `models.progress`, `models.ready` | ← |
+| `setup.refresh`, `setup.completed`, `models.ensure` | → |
 
 ## Open questions
 

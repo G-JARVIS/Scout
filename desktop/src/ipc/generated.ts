@@ -43,6 +43,8 @@ export type MutateResource = "memories" | "tasks" | "plugins" | "providers";
 
 export type TaskStatus = "open" | "done" | "cancelled";
 
+export type SetupStep = "name" | "provider" | "models" | "privacy" | "demo";
+
 export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "internal";
 
 export interface HelloPayload {
@@ -267,6 +269,32 @@ export interface SettingsChangedPayload {
   key: string;
   /** Masked for sensitive keys */
   value: unknown;
+}
+
+export interface SetupStatusPayload {
+  remaining: SetupStep[];
+  display_name: string;
+  provider: string | null;
+  has_key: boolean;
+  offline: boolean;
+  models_missing: string[];
+  models_total: number;
+  completed_version: string | null;
+}
+
+export interface ModelsProgressPayload {
+  name: string;
+  done_bytes: number;
+  total_bytes: number;
+  index: number;
+  of: number;
+}
+
+export interface ModelsReadyPayload {
+  installed: string[];
+  still_missing: string[];
+  /** One sentence naming the model and what went wrong, or null */
+  error: string | null;
 }
 
 export interface QueryPayload {
@@ -554,6 +582,36 @@ export interface SettingsChangedMessage extends EnvelopeBase {
   payload: SettingsChangedPayload;
 }
 
+export interface SetupStatusMessage extends EnvelopeBase {
+  type: "setup.status";
+  payload: SetupStatusPayload;
+}
+
+export interface SetupRefreshMessage extends EnvelopeBase {
+  type: "setup.refresh";
+  payload: EmptyPayload;
+}
+
+export interface SetupCompletedMessage extends EnvelopeBase {
+  type: "setup.completed";
+  payload: EmptyPayload;
+}
+
+export interface ModelsEnsureMessage extends EnvelopeBase {
+  type: "models.ensure";
+  payload: EmptyPayload;
+}
+
+export interface ModelsProgressMessage extends EnvelopeBase {
+  type: "models.progress";
+  payload: ModelsProgressPayload;
+}
+
+export interface ModelsReadyMessage extends EnvelopeBase {
+  type: "models.ready";
+  payload: ModelsReadyPayload;
+}
+
 export interface QueryMessage extends EnvelopeBase {
   type: "query";
   payload: QueryPayload;
@@ -656,6 +714,9 @@ export type ToCoreMessage =
   | PluginsRemoveMessage
   | ModeActivateMessage
   | SettingsSetMessage
+  | SetupRefreshMessage
+  | SetupCompletedMessage
+  | ModelsEnsureMessage
   | QueryMessage
   | MutateMessage
   | DataExportMessage
@@ -684,6 +745,9 @@ export type ToShellMessage =
   | PluginsListedMessage
   | ModeChangedMessage
   | SettingsChangedMessage
+  | SetupStatusMessage
+  | ModelsProgressMessage
+  | ModelsReadyMessage
   | QueryResultMessage
   | MutateResultMessage
   | DataExportReadyMessage

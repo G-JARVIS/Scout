@@ -63,10 +63,7 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
     "Unbounded consumption (LLM10)": ("test_a_runaway_is_bounded",),
     "Local data theft": ("test_the_store_is_unreadable_without_the_key",),
     "Local connection hijack": ("test_only_the_shell_can_connect",),
-    "Fake update": Pending(
-        task="T2.24",
-        why="there is no updater yet: the signature it would verify arrives with the installer",
-    ),
+    "Fake update": ("test_an_update_cannot_be_faked",),
     "Tampering with the log": ("test_the_log_cannot_be_rewritten",),
     "Unwanted listening": ("test_audio_is_not_kept", "test_the_microphone_is_the_users"),
     "Someone else in the room": ("test_a_voice_is_not_enough", "test_the_ledger_is_watching"),

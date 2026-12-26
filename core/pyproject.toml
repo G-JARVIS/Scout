@@ -65,6 +65,12 @@ dev = [
     "types-pyyaml>=6.0",
     "ruff>=0.8",
 ]
+# Only the release build needs these, and only on Windows. Kept out of `dev` so
+# that a contributor's `uv sync` does not pull a 30 MB bootloader toolchain to
+# run the tests.
+package = [
+    "pyinstaller>=6.11",
+]
 
 [build-system]
 requires = ["hatchling"]

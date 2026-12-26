@@ -51,6 +51,19 @@ export function onPluginsRequested(open: () => void): () => void {
   };
 }
 
+/**
+ * Store a provider key, for the fourth step of setup (T2.41).
+ *
+ * The only secret the shell ever handles, and it does not handle it for long:
+ * the Rust side runs `scout keys set <provider> --stdin` and writes the key to
+ * the core's standard input. Not a frame, because `05-ipc-protocol.md` §8 says
+ * a secret is never sent over IPC, and not an argument, because another
+ * process can read this one's command line.
+ */
+export async function storeProviderKey(provider: string, key: string): Promise<void> {
+  await invoke("store_provider_key", { provider, key });
+}
+
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
   const link = new SupervisorLink();
