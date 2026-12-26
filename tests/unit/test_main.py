@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
 import structlog
 
 from scout import __version__
-from scout.main import _shipped_plugins, main, run
+from scout.config import app_paths
+from scout.main import _shell, _shipped_plugins, main, run
 from scout.store import open_store
 from scout.store.records import record_action, record_command, start_session
 
@@ -115,3 +117,64 @@ def test_the_shipped_folder_holds_the_built_in_plugins() -> None:
         "system",
         "web",
     }
+
+
+# The installed layout (T2.55)
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A core that believes it was installed, laid out as the installer does it.
+
+    `%LOCALAPPDATA%\\Scout` holds the shell, `core\\` holds PyInstaller's folder,
+    and the user's own data sits beside both. Nothing here is a real build;
+    `scripts/smoke_core.py` runs one of those.
+    """
+    install = app_paths().local
+    bundle = install / "core" / "_internal"
+    (bundle / "scout").mkdir(parents=True)
+    (bundle / "plugins" / "system").mkdir(parents=True)
+    (install / "scout-desktop.exe").touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    monkeypatch.setattr(sys, "executable", str(install / "core" / "scout-core.exe"))
+    monkeypatch.setattr("scout.main.__file__", str(bundle / "scout" / "main.py"))
+    return install
+
+
+def test_an_installed_core_reads_its_plugins_from_the_bundle(installed: Path) -> None:
+    """The built-ins are the ones inside the build, wherever that was put."""
+    assert _shipped_plugins() == installed / "core" / "_internal" / "plugins"
+
+
+def test_the_shipped_folder_is_never_the_user_s(installed: Path) -> None:
+    """The shipped folder is approved at install and the user's is not, so the
+    two being one folder would approve whatever is in it (F10 section 12)."""
+    assert _shipped_plugins().resolve() != app_paths().plugins_dir.resolve()
+
+
+def test_signing_in_starts_the_shell_and_not_the_core(installed: Path) -> None:
+    """The shell owns the token and starts the core, so a core started on its
+    own by Windows has nobody to serve and exits."""
+    assert _shell() == installed / "scout-desktop.exe"
+
+
+def test_a_build_with_no_shell_beside_it_has_nothing_to_start(installed: Path) -> None:
+    (installed / "scout-desktop.exe").unlink()
+
+    assert _shell() is None
+
+
+def test_a_checkout_has_nothing_to_start_at_login() -> None:
+    assert _shell() is None
+
+
+async def test_turning_it_on_in_a_checkout_says_why_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Said, and not saved: a setting that is on with nothing behind it is the
+    state this command exists to avoid."""
+    assert await main(["autostart", "on"]) == 1
+
+    assert "installed" in capsys.readouterr().out
+    assert not app_paths().config_file.exists()

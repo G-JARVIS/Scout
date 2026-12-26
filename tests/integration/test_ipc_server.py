@@ -26,7 +26,13 @@ from scout.bus import EventBus
 from scout.ipc import Frame
 from scout.ipc.messages import Hello, HelloPayload, Ping, StateChanged, StateChangedPayload
 from scout.ipc.protocol import CloseCode
-from scout.ipc.server import ALLOWED_ORIGIN, HANDSHAKE_SECONDS, IpcServer, TokenMissingError
+from scout.ipc.server import (
+    DEV_SERVER_ORIGIN,
+    HANDSHAKE_SECONDS,
+    SHELL_ORIGIN,
+    IpcServer,
+    TokenMissingError,
+)
 
 TOKEN = "a" * 64
 OTHER_TOKEN = "b" * 64
@@ -117,7 +123,48 @@ async def test_frames_after_the_handshake_reach_the_core(
         await client.send(Ping().model_dump_json())
         await asyncio.sleep(0.1)
 
-    assert [type(frame).__name__ for frame in collector.frames] == ["Ping"]
+    assert [type(frame).__name__ for frame in collector.frames] == ["Hello", "Ping"]
+
+
+async def test_the_hello_reaches_the_core_once_it_is_accepted() -> None:
+    """The handshake is the server's, but connecting is news the core acts on:
+    the briefing and the setup status both wait for it.
+
+    Handed on after `hello.ok` and with the connection open, so what the core
+    sends in answer has somewhere to go, and in the order the shell expects.
+    """
+    seen: list[Frame] = []
+
+    async def answer(frame: Frame) -> None:
+        seen.append(frame)
+        await ipc.send(
+            StateChanged(payload=StateChangedPayload(state="listening", session_id=None))
+        )
+
+    ipc = IpcServer(answer, token=TOKEN)
+    await ipc.start(announce=False)
+    try:
+        async with connect(f"ws://127.0.0.1:{ipc.port}/ipc") as client:
+            await client.send(hello())
+            replies = [
+                json.loads(await asyncio.wait_for(client.recv(), timeout=5))["type"]
+                for _ in range(2)
+            ]
+    finally:
+        await ipc.stop()
+
+    assert replies == ["hello.ok", "state.changed"]
+    assert [type(frame).__name__ for frame in seen] == ["Hello"]
+
+
+async def test_a_refused_hello_does_not_reach_the_core(
+    server: tuple[IpcServer, Collector, str],
+) -> None:
+    _, collector, url = server
+
+    await closed_code(url, hello(OTHER_TOKEN))
+
+    assert collector.frames == []
 
 
 async def test_the_core_can_send_a_frame_to_the_shell(
@@ -249,12 +296,15 @@ async def test_a_browser_origin_is_rejected_before_any_frame(
     assert rejected.value.response.status_code == 403
 
 
+@pytest.mark.parametrize("origin", [SHELL_ORIGIN, DEV_SERVER_ORIGIN])
 async def test_the_shell_s_own_origin_is_accepted(
-    server: tuple[IpcServer, Collector, str],
+    server: tuple[IpcServer, Collector, str], origin: str
 ) -> None:
+    """The shell connects from its web view, which sends an origin like any
+    other: the installed one, or the development server's in a checkout."""
     _, _, url = server
 
-    async with connect(url, additional_headers={"Origin": ALLOWED_ORIGIN}) as client:
+    async with connect(url, additional_headers={"Origin": origin}) as client:
         await client.send(hello())
         reply = json.loads(await client.recv())
 
@@ -302,7 +352,7 @@ async def test_a_malformed_frame_does_not_end_the_session(
         await client.send(Ping().model_dump_json())
         await asyncio.sleep(0.1)
 
-    assert [type(frame).__name__ for frame in collector.frames] == ["Ping"]
+    assert [type(frame).__name__ for frame in collector.frames] == ["Hello", "Ping"]
 
 
 async def test_a_shell_message_replayed_at_the_core_is_rejected(
@@ -326,7 +376,7 @@ async def test_a_shell_message_replayed_at_the_core_is_rejected(
         )
         await asyncio.sleep(0.1)
 
-    assert collector.frames == []
+    assert [type(frame).__name__ for frame in collector.frames] == ["Hello"]
 
 
 # Starting at all

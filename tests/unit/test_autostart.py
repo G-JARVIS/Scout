@@ -1,24 +1,37 @@
-"""Starting at login, without administrator rights (F16, T2.40).
+"""Starting at login, without administrator rights (F16, T2.40, T2.55).
 
-Every test here asserts the exact `schtasks` arguments rather than registering
-a task, for two reasons: a test suite must not change the machine it runs on,
-and the arguments *are* the behaviour -- `/RL LIMITED` is what keeps Scout off
-the administrator path, and nothing else in the code says so.
+Every test here asserts what `schtasks` is given rather than registering a
+task, for two reasons: a test suite must not change the machine it runs on, and
+what it is given *is* the behaviour -- the run level and the named user are what
+keep Scout off the administrator path, and nothing else in the code says so.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 from scout.autostart import TASK_NAME, Autostart, AutostartError, State
 
+SHELL = Path(r"C:\Users\Someone\AppData\Local\Scout\scout-desktop.exe")
+NAMESPACE = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+
+
+def the_file_in(arguments: tuple[str, ...]) -> Path:
+    """The definition `schtasks /Create` was pointed at."""
+    return Path(arguments[arguments.index("/XML") + 1])
+
 
 class FakeSchtasks:
-    """Answers like `schtasks`, and remembers what it was asked."""
+    """Answers like `schtasks`, and remembers what it was asked.
 
-    def __init__(self, *, registered: bool = False, refuse: str | None = None) -> None:
+    The definition is read while the call is running, because that is the only
+    time the file exists -- which is also what the real one does.
+    """
+
+    def __init__(self, *, registered: str | None = None, refuse: str | None = None) -> None:
         self.registered = registered
         self.refuse = refuse
         self.calls: list[tuple[str, ...]] = []
@@ -28,14 +41,14 @@ class FakeSchtasks:
         if self.refuse is not None:
             return 1, "", self.refuse
         if arguments[0] == "/Query":
-            return (0, f"{TASK_NAME} Ready", "") if self.registered else (1, "", "cannot find")
+            return (1, "", "cannot find") if self.registered is None else (0, self.registered, "")
         if arguments[0] == "/Create":
-            self.registered = True
+            self.registered = the_file_in(arguments).read_text(encoding="utf-16")
             return 0, "SUCCESS", ""
         if arguments[0] == "/Delete":
-            if not self.registered:
+            if self.registered is None:
                 return 1, "", "cannot find the task"
-            self.registered = False
+            self.registered = None
             return 0, "SUCCESS", ""
         raise AssertionError(f"unexpected schtasks call: {arguments}")
 
@@ -43,14 +56,22 @@ class FakeSchtasks:
     def verbs(self) -> list[str]:
         return [call[0] for call in self.calls]
 
+    def said(self, tag: str) -> list[str]:
+        """The text of every element of that name in what was registered."""
+        assert self.registered is not None, "nothing was registered"
+        # The declaration names UTF-16, which a string no longer is.
+        body = self.registered.split("?>", maxsplit=1)[1]
+        root = ElementTree.fromstring(body)  # noqa: S314 - written by the code under test
+        return [element.text or "" for element in root.iter(f"{NAMESPACE}{tag}")]
 
-def an_autostart(run: FakeSchtasks, *, arguments: str = "") -> Autostart:
-    return Autostart(
-        executable=Path(r"C:\Program Files\Scout\scout.exe"),
-        arguments=arguments,
-        name="ScoutTest",
-        run=run,
-    )
+
+def an_entry_for(command: Path | str) -> str:
+    """What `schtasks /Query /XML` prints, as far as this module reads it."""
+    return f"<Task><Actions><Exec>\n<Command>{command}</Command>\n</Exec></Actions></Task>"
+
+
+def an_autostart(run: FakeSchtasks, *, executable: Path | None = SHELL) -> Autostart:
+    return Autostart(executable=executable, name="ScoutTest", run=run)
 
 
 @pytest.fixture(autouse=True)
@@ -61,9 +82,14 @@ def on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "scout.autostart.shutil.which", lambda _: r"C:\Windows\System32\schtasks.exe"
     )
+    monkeypatch.setenv("USERDOMAIN", "LAPTOP")
+    monkeypatch.setenv("USERNAME", "Someone")
 
 
-async def test_enabling_registers_a_per_user_logon_task() -> None:
+async def test_enabling_registers_a_logon_entry_for_this_user_alone() -> None:
+    """Windows lets an ordinary user register a trigger for their own sign-in
+    and nobody else's; one that names no user is refused as an administrator's
+    business, which is how this never worked without elevation."""
     run = FakeSchtasks()
 
     state = await an_autostart(run).enable()
@@ -71,10 +97,9 @@ async def test_enabling_registers_a_per_user_logon_task() -> None:
     assert state is State.REGISTERED
     arguments = run.calls[0]
     assert arguments[0] == "/Create"
-    assert "/SC" in arguments
-    assert arguments[arguments.index("/SC") + 1] == "ONLOGON"
-    assert "/TN" in arguments
     assert arguments[arguments.index("/TN") + 1] == "ScoutTest"
+    assert len(run.said("LogonTrigger")) == 1
+    assert run.said("UserId") == [r"LAPTOP\Someone", r"LAPTOP\Someone"], "trigger and principal"
 
 
 async def test_it_never_asks_for_administrator_rights() -> None:
@@ -83,37 +108,79 @@ async def test_it_never_asks_for_administrator_rights() -> None:
 
     await an_autostart(run).enable()
 
-    arguments = run.calls[0]
-    assert arguments[arguments.index("/RL") + 1] == "LIMITED"
-    assert "HIGHEST" not in arguments
-    assert "/RU" not in arguments, "no account is named, so it is the user's own"
+    assert run.said("RunLevel") == ["LeastPrivilege"]
+    assert run.said("LogonType") == ["InteractiveToken"], "no password is stored"
+    assert "/RU" not in run.calls[0]
+    assert "/RP" not in run.calls[0]
 
 
-async def test_the_command_is_quoted_so_program_files_survives() -> None:
+async def test_it_starts_the_shell_with_nothing_after_it() -> None:
     run = FakeSchtasks()
 
-    await an_autostart(run, arguments="-m scout").enable()
+    await an_autostart(run).enable()
 
-    arguments = run.calls[0]
-    assert arguments[arguments.index("/TR") + 1] == r'"C:\Program Files\Scout\scout.exe" -m scout'
+    assert run.said("Command") == [str(SHELL)]
+    assert run.said("Arguments") == []
+
+
+async def test_a_path_with_markup_in_it_survives() -> None:
+    """`&` is legal in a Windows user name and is not legal in XML."""
+    shell = Path(r"C:\Users\Tom & Jerry\AppData\Local\Scout\scout-desktop.exe")
+    run = FakeSchtasks()
+
+    await an_autostart(run, executable=shell).enable()
+
+    assert run.said("Command") == [str(shell)]
+    assert await an_autostart(run, executable=shell).apply(wanted=True) is State.REGISTERED
+    assert run.verbs == ["/Create", "/Query"], "and is recognised when it is read back"
+
+
+async def test_a_laptop_on_battery_still_starts_it_and_keeps_it() -> None:
+    """Task Scheduler's defaults are for maintenance jobs: not on battery, and
+    stopped after three days."""
+    run = FakeSchtasks()
+
+    await an_autostart(run).enable()
+
+    assert run.said("DisallowStartIfOnBatteries") == ["false"]
+    assert run.said("StopIfGoingOnBatteries") == ["false"]
+    assert run.said("ExecutionTimeLimit") == ["PT0S"]
+
+
+async def test_the_definition_is_not_left_behind() -> None:
+    run = FakeSchtasks()
+
+    await an_autostart(run).enable()
+
+    assert not the_file_in(run.calls[0]).exists()
 
 
 async def test_enabling_replaces_an_entry_of_the_same_name() -> None:
     """Without `/F` a second install asks a question nobody can answer."""
-    run = FakeSchtasks(registered=True)
+    run = FakeSchtasks(registered=an_entry_for(SHELL))
 
     await an_autostart(run).enable()
 
     assert "/F" in run.calls[0]
 
 
+async def test_with_no_user_to_name_it_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("USERNAME")
+    run = FakeSchtasks()
+
+    with pytest.raises(AutostartError, match="signed in"):
+        await an_autostart(run).enable()
+    assert run.calls == []
+
+
 async def test_the_state_is_what_windows_says() -> None:
-    assert await an_autostart(FakeSchtasks(registered=True)).state() is State.REGISTERED
-    assert await an_autostart(FakeSchtasks(registered=False)).state() is State.ABSENT
+    there = FakeSchtasks(registered=an_entry_for(SHELL))
+    assert await an_autostart(there).state() is State.REGISTERED
+    assert await an_autostart(FakeSchtasks()).state() is State.ABSENT
 
 
 async def test_disabling_removes_it() -> None:
-    run = FakeSchtasks(registered=True)
+    run = FakeSchtasks(registered=an_entry_for(SHELL))
 
     state = await an_autostart(run).disable()
 
@@ -122,9 +189,7 @@ async def test_disabling_removes_it() -> None:
 
 
 async def test_removing_what_is_not_there_is_not_an_error() -> None:
-    run = FakeSchtasks(registered=False)
-
-    assert await an_autostart(run).disable() is State.ABSENT
+    assert await an_autostart(FakeSchtasks()).disable() is State.ABSENT
 
 
 async def test_a_refusal_is_reported_with_windows_own_words() -> None:
@@ -135,14 +200,14 @@ async def test_a_refusal_is_reported_with_windows_own_words() -> None:
 
 
 async def test_apply_registers_when_the_setting_says_so_and_it_is_missing() -> None:
-    run = FakeSchtasks(registered=False)
+    run = FakeSchtasks()
 
     assert await an_autostart(run).apply(wanted=True) is State.REGISTERED
     assert run.verbs == ["/Query", "/Create"]
 
 
 async def test_apply_removes_the_entry_when_the_setting_is_off() -> None:
-    run = FakeSchtasks(registered=True)
+    run = FakeSchtasks(registered=an_entry_for(SHELL))
 
     assert await an_autostart(run).apply(wanted=False) is State.ABSENT
     assert run.verbs == ["/Query", "/Delete"]
@@ -150,10 +215,20 @@ async def test_apply_removes_the_entry_when_the_setting_is_off() -> None:
 
 async def test_apply_does_nothing_when_the_two_already_agree() -> None:
     """The ordinary start: one query, no writes."""
-    run = FakeSchtasks(registered=True)
+    run = FakeSchtasks(registered=an_entry_for(SHELL))
 
     assert await an_autostart(run).apply(wanted=True) is State.REGISTERED
     assert run.verbs == ["/Query"]
+
+
+async def test_apply_repairs_an_entry_that_starts_something_else() -> None:
+    """One written by an earlier build, or by an install that has since moved:
+    registered, and starting nothing."""
+    run = FakeSchtasks(registered=an_entry_for(SHELL.parent / "core" / "scout-core.exe"))
+
+    assert await an_autostart(run).apply(wanted=True) is State.REGISTERED
+    assert run.verbs == ["/Query", "/Create"]
+    assert run.said("Command") == [str(SHELL)]
 
 
 async def test_off_windows_nothing_is_registered(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -166,7 +241,7 @@ async def test_off_windows_nothing_is_registered(monkeypatch: pytest.MonkeyPatch
     assert await entry.apply(wanted=True) is State.UNSUPPORTED
     assert run.calls == []
 
-    with pytest.raises(AutostartError, match="task scheduler"):
+    with pytest.raises(AutostartError, match="installed"):
         await entry.enable()
 
 
@@ -177,9 +252,16 @@ async def test_without_schtasks_nothing_is_registered(monkeypatch: pytest.Monkey
     assert an_autostart(FakeSchtasks()).supported is False
 
 
-async def test_the_entry_says_what_it_would_run_before_it_is_written() -> None:
-    """The settings screen shows this, so the user can see it beforehand."""
-    entry = an_autostart(FakeSchtasks(), arguments="-m scout").entry
+async def test_with_no_shell_installed_an_existing_entry_is_left_alone() -> None:
+    """A core run from a checkout shares its name with the installed one, and
+    must not remove or rewrite what that one registered."""
+    run = FakeSchtasks(registered=an_entry_for(SHELL))
+    entry = an_autostart(run, executable=None)
 
-    assert entry.runs == r"C:\Program Files\Scout\scout.exe -m scout"
-    assert entry.name == "ScoutTest"
+    assert await entry.apply(wanted=False) is State.UNSUPPORTED
+    assert await entry.apply(wanted=True) is State.UNSUPPORTED
+    assert run.calls == []
+
+
+def test_the_entry_has_the_name_the_user_will_look_for() -> None:
+    assert TASK_NAME == "Scout"

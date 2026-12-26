@@ -24,14 +24,12 @@ from scout.ipc.protocol import (
     protocol_major,
 )
 from scout.ipc.server import (
-    ALLOWED_ORIGIN,
     HANDSHAKE_SECONDS,
     IpcServer,
     TokenMissingError,
 )
 
 __all__ = [
-    "ALLOWED_ORIGIN",
     "HANDSHAKE_SECONDS",
     "MESSAGES",
     "PROTOCOL_VERSION",

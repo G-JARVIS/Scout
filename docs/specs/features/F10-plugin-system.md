@@ -150,7 +150,12 @@ the granted scopes is refused rather than queued for confirmation.
   from.~~ **Settled (T2.6).** The plugins Scout ships with are approved at
   install: the user already approved Scout, and a first run that asked for six
   approvals would train people to click through them. Everything in the user's
-  plugin folder is pending until they approve it.
+  plugin folder is pending until they approve it. Three things keep the two
+  apart (T2.55): an installed core takes the shipped plugins from inside its own
+  bundle, never from a path worked out from where it was installed; if the two
+  folders are ever the same one, it counts as the user's; and an approval
+  recorded for a shipped plugin does not cover a folder of that name in the
+  user's directory.
 - Nothing says what happens to a plugin's data when it is removed. Assumed:
   nothing, in v0.2 — plugins have no storage of their own yet.
 - Whether a plugin may declare a *new* permission scope, or only the seventeen

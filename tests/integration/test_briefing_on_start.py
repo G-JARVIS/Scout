@@ -12,17 +12,20 @@ whole question is what a real start does.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from websockets.asyncio.client import connect
 
 from scout.bus import EventBus
 from scout.config import Settings, with_setting
 from scout.ipc import Frame
 from scout.ipc.messages import BriefingDismissed, BriefingReady, Hello, HelloPayload
+from scout.ipc.server import IpcServer
 from scout.main import _Session
 from scout.store import Connection, apply_migrations, open_database
 from scout.store.models import Task
@@ -109,6 +112,39 @@ async def test_the_shell_connecting_gets_the_briefing(
     assert briefings[0].payload.spoken is True
     assert len(speaker.said) == 1
     assert "submit the fee receipt" in speaker.said[0]
+
+
+async def test_a_shell_that_only_connects_is_told_both_things(
+    connection: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same, over the socket the shell really uses.
+
+    Every other test here hands the session its `hello` directly, so none of
+    them could tell that the server kept it. This one connects, says nothing
+    else, and waits for what a first start depends on: the briefing, and what
+    setup still needs.
+    """
+    monkeypatch.setattr("scout.models.missing", list)
+    async with EventBus() as bus:
+        session = _Session(bus)
+        session.build(Settings(), connection)
+        monkeypatch.setattr(session, "speaker", FakeSpeaker())
+        session.server = IpcServer(session.handle, token="0" * 64)
+        await session.server.start(announce=False)
+        told: set[str] = set()
+        try:
+            async with (
+                asyncio.timeout(10),
+                connect(f"ws://127.0.0.1:{session.server.port}/ipc") as client,
+            ):
+                await client.send(_hello().model_dump_json())
+                while not {"briefing.ready", "setup.status"} <= told:
+                    told.add(json.loads(await client.recv())["type"])
+        except TimeoutError:
+            pytest.fail(f"the shell connected and heard only {sorted(told)}")
+        finally:
+            await session.close()
+            await session.server.stop()
 
 
 async def test_a_second_connection_does_not_repeat_it(

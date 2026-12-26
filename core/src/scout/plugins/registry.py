@@ -95,6 +95,12 @@ class PluginRegistry:
             (shipped, "builtin"),
             (user, "local"),
         )
+        if shipped.resolve() == user.resolve():
+            # Being shipped is what approves a plugin, so a folder the user can
+            # add to must never count as one. Read as the user's, everything in
+            # it waits to be approved, which is the safe way to be wrong.
+            log.error("plugins.shipped_folder_is_the_users")
+            self._roots = ((user, "local"),)
         self._changed = changed
         self._listed: list[PluginState] = []
         self._folders: dict[str, tuple[Path, Literal["builtin", "local"]]] = {}
@@ -237,6 +243,11 @@ class PluginRegistry:
 
         files = self.file_checksums(folder)
         digest = self.folder_checksum(folder)
+
+        if row is not None and row.source == "builtin" and source == "local":
+            # That row was written at install, for a plugin Scout shipped. The
+            # user never saw a screen for it, so it approves nothing here.
+            row = None
 
         if row is None:
             if source == "builtin":

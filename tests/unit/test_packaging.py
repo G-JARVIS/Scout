@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from scout.autostart import SHELL_EXE
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 SPEC = ROOT / "packaging" / "scout-core.spec"
 CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
@@ -103,6 +105,36 @@ def test_the_shipped_plugins_are_collected(spec: str) -> None:
         assert (folder / "plugin.toml").is_file(), folder.name
 
 
+def test_the_vector_extension_travels_with_the_executable(spec: str) -> None:
+    """SQLite loads it by path, so no import leads PyInstaller to it. The first
+    builds shipped without it, and a core that cannot open its store exits
+    before it has said anything (T2.55)."""
+    assert 'collect_dynamic_libs("sqlite_vec")' in spec
+    assert "binaries=binaries" in spec
+
+
+def test_the_files_beside_the_code_travel_with_it(spec: str) -> None:
+    """PyInstaller follows imports, and nothing imports a data file.
+
+    The schema is the one that stops the core: with no SQL files there is
+    nothing to apply, so the database opens empty and the first query fails.
+    """
+    assert "PACKAGE.rglob" in spec
+    assert '{".py", ".pyc", ".typed"}' in spec
+    assert list((ROOT / "core" / "src" / "scout" / "store" / "migrations").glob("*.sql"))
+    assert 'collect_data_files("piper_tts", includes=["espeak-ng-data/**"])' in spec
+
+
+def test_a_plugin_may_import_any_of_scout(spec: str) -> None:
+    """Plugins are loaded by path, so PyInstaller never reads their imports. A
+    module only a plugin uses was left out, and dictation did not load."""
+    assert 'collect_submodules("scout")' in spec
+
+    # It walks packages, and passes over a folder that is not one in silence.
+    folders = {path.parent for path in (ROOT / "core" / "src" / "scout").rglob("*.py")}
+    assert [folder.name for folder in folders if not (folder / "__init__.py").is_file()] == []
+
+
 def test_the_build_is_a_folder_not_a_single_file(spec: str) -> None:
     """A one-file build unpacks itself on every start.
 
@@ -166,7 +198,27 @@ def test_the_shell_looks_where_the_installer_puts_it() -> None:
     assert 'join("core").join("scout-core.exe")' in source
 
 
+def test_the_shell_s_name_is_the_one_the_logon_entry_starts() -> None:
+    """The installer names the executable after the crate unless told otherwise,
+    and a logon entry pointing at any other name starts nothing."""
+    cargo = (ROOT / "desktop" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+    crate = re.search(r'^name = "(.+)"', cargo, re.M)
+    assert crate is not None
+    assert "[[bin]]" not in cargo
+    assert "mainBinaryName" not in json.loads(CONF.read_text(encoding="utf-8"))
+    assert f"{crate.group(1)}.exe" == SHELL_EXE
+
+
 # --- The release workflow ---------------------------------------------------
+
+
+def test_the_release_runs_the_core_before_it_ships_it(release: str) -> None:
+    """Files being in the folder is not the same as the core loading them, and
+    only a run can tell the two apart."""
+    built_at = release.index("scripts/build_core.py")
+    smoke_at = release.index("scripts/smoke_core.py")
+    bundle_at = release.index("tauri build")
+    assert built_at < smoke_at < bundle_at
 
 
 def test_the_release_builds_the_core_before_the_installer(release: str) -> None:

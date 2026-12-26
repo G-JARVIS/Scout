@@ -84,6 +84,44 @@ def a_greedy_plugin(root: Path) -> Path:
     return folder
 
 
+# --- T2.6: nothing in the user's folder approves itself ----------------------
+
+
+def test_a_folder_that_is_both_roots_is_treated_as_the_user_s(
+    connection: Connection, tmp_path: Path
+) -> None:
+    """The shipped folder is trusted because the installer wrote it. One the
+    user can add to is not that folder, whatever the core was told."""
+    host = PluginHost(Guard(), Capabilities())
+    both = tmp_path / "plugins"
+    a_greedy_plugin(both)
+
+    listed = PluginRegistry(host, connection, shipped=both, user=both).discover()
+
+    assert [(row.id, row.source, row.state) for row in listed] == [("greedy", "local", "pending")]
+    assert host.plugins == {}
+
+
+def test_an_approval_given_to_a_built_in_does_not_cover_a_user_plugin(
+    connection: Connection, tmp_path: Path
+) -> None:
+    """A built-in's row is written at install and no user ever saw a screen for
+    it, so it says nothing about a folder of the same name and contents that
+    turns up in the user's own directory."""
+    host = PluginHost(Guard(), Capabilities())
+    shipped, user = tmp_path / "shipped", tmp_path / "user"
+    a_greedy_plugin(shipped)
+    PluginRegistry(host, connection, shipped=shipped, user=user).discover()
+    a_greedy_plugin(user)
+
+    listed = PluginRegistry(
+        host, connection, shipped=tmp_path / "next-release", user=user
+    ).discover()
+
+    assert [(row.id, row.source, row.state) for row in listed] == [("greedy", "local", "pending")]
+    assert host.plugins == {}
+
+
 # --- AC7: the API it was not granted ----------------------------------------
 
 
