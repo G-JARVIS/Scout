@@ -147,3 +147,55 @@ sha256 = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
 bytes = 4885
 licence = "MIT"
 why = "the voice's sample rate and phoneme type; a model read against the wrong one produces noise"
+
+# The memory embedder (T2.45). `FastEmbedder` loads BAAI/bge-small-en-v1.5 in
+# the ONNX build Qdrant publishes, which is what fastembed itself downloads --
+# and that was the hole: fastembed fetched it from Hugging Face at first use,
+# unpinned and unverified, while every other model Scout loads came through
+# this file. One model arriving by a different road is the one worth attacking.
+#
+# Pinned at revision aa8f8b06, the same way the Whisper files are. Five files:
+# the weights, the tokenizer and its configuration, which `fastembed` reads
+# from the folder, and `special_tokens_map.json`, which it reads when present.
+# About 67 MB, nearly all of it the weights. Without them there is no semantic
+# recall: `memory.recall` falls back to text matching and says so.
+
+[embedder_weights]
+file = "bge-small-en-v1.5/model_optimized.onnx"
+url = "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx"
+sha256 = "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431"
+bytes = 66465124
+licence = "MIT"
+why = "turns a memory into the 384 numbers sqlite-vec searches on"
+
+[embedder_tokenizer]
+file = "bge-small-en-v1.5/tokenizer.json"
+url = "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json"
+sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+bytes = 711396
+licence = "MIT"
+why = "text to tokens; the weights are meaningless without the same tokenizer"
+
+[embedder_tokenizer_config]
+file = "bge-small-en-v1.5/tokenizer_config.json"
+url = "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json"
+sha256 = "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"
+bytes = 1242
+licence = "MIT"
+why = "the maximum length and the special tokens the tokenizer applies"
+
+[embedder_config]
+file = "bge-small-en-v1.5/config.json"
+url = "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json"
+sha256 = "13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd"
+bytes = 706
+licence = "MIT"
+why = "the model's own settings, including the 384 dimensions the schema expects"
+
+[embedder_special_tokens]
+file = "bge-small-en-v1.5/special_tokens_map.json"
+url = "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json"
+sha256 = "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a"
+bytes = 695
+licence = "MIT"
+why = "which tokens mean padding, separation and the unknown word"

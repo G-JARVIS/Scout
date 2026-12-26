@@ -8,18 +8,20 @@ path in starts with the user saying so (§4.2).
 
 from __future__ import annotations
 
-from scout.memory.embed import DIMENSIONS, MODEL, Embedder, FastEmbedder
+from scout.memory.embed import DIMENSIONS, FOLDER, MODEL, Embedder, FastEmbedder, ModelMissingError
 from scout.memory.keeper import Keeper, Kind, Proposal, Remembered
 from scout.memory.secrets import LooksLikeASecretError, looks_like_a_secret
 
 __all__ = [
     "DIMENSIONS",
+    "FOLDER",
     "MODEL",
     "Embedder",
     "FastEmbedder",
     "Keeper",
     "Kind",
     "LooksLikeASecretError",
+    "ModelMissingError",
     "Proposal",
     "Remembered",
     "looks_like_a_secret",

@@ -12,6 +12,15 @@ start-up, including the starts where nobody mentions a memory.
 memory must not fail: the fact is the point, the vector is how it is found
 again. `Keeper` falls back to matching the words instead, and says so in the
 log rather than pretending the search was clever.
+
+**The files come from `models.toml` and nowhere else (T2.45).** Left to
+itself, fastembed downloads the model from Hugging Face at first use --
+unpinned, unverified, and at whatever moment somebody first says "remember
+this". Every other model Scout loads is pinned by digest and fetched by
+`scripts/fetch_models.py`; one model arriving by a different road is the one
+worth attacking. So the folder is passed in and fastembed is told to use it
+as it stands: if the files are not there, nothing is downloaded and recall
+falls back to words.
 """
 
 from __future__ import annotations
@@ -25,7 +34,7 @@ from scout.log import get_logger
 if TYPE_CHECKING:  # pragma: no cover - typing only, never imported at runtime
     from fastembed import TextEmbedding
 
-__all__ = ["DIMENSIONS", "MODEL", "Embedder", "FastEmbedder"]
+__all__ = ["DIMENSIONS", "FOLDER", "MODEL", "Embedder", "FastEmbedder", "ModelMissingError"]
 
 log = get_logger(__name__)
 
@@ -35,6 +44,14 @@ MODEL: Final = "BAAI/bge-small-en-v1.5"
 everything else Scout is doing."""
 
 DIMENSIONS: Final = 384
+
+FOLDER: Final = "bge-small-en-v1.5"
+"""The folder under `models/` that `models.toml` fills, and the only place the
+weights are read from."""
+
+
+class ModelMissingError(RuntimeError):
+    """The pinned model files are not installed, so there are no vectors."""
 
 
 @runtime_checkable
@@ -48,18 +65,31 @@ class FastEmbedder:
     """fastembed, loaded on first use.
 
     Args:
-        cache_dir: Where the model files live. Scout's own `models/` folder, so
+        folder: The directory holding the model's own files, as `models.toml`
+            installs them: `models/bge-small-en-v1.5`. Scout's own folder, so
             that one directory holds everything downloaded at setup and nothing
-            arrives in a user's home directory without being asked for.
+            arrives in a user's home directory without being asked for. Given
+            None, fastembed would fetch the model itself, which is what T2.45
+            closed -- so None means the files are simply absent.
         model: The model name. Changing it changes the vectors, which makes
             every stored vector meaningless -- so it is pinned, and a change
             is a migration rather than a setting.
     """
 
-    def __init__(self, *, cache_dir: Path | None = None, model: str = MODEL) -> None:
-        self._cache_dir = cache_dir
+    def __init__(self, *, folder: Path | None = None, model: str = MODEL) -> None:
+        self._folder = folder
         self._model_name = model
         self._model: TextEmbedding | None = None
+
+    @property
+    def installed(self) -> bool:
+        """Whether the pinned files are there to load.
+
+        Checked before loading rather than after failing: fastembed's own
+        answer to a missing file is to download it.
+        """
+        folder = self._folder
+        return folder is not None and (folder / "model_optimized.onnx").is_file()
 
     async def embed(self, text: str) -> list[float]:
         """The vector for one line. Blocking work goes to a thread."""
@@ -71,13 +101,23 @@ class FastEmbedder:
 
     def _loaded(self) -> TextEmbedding:
         if self._model is None:
+            if not self.installed:
+                # Not an error to hide: the caller turns this into the fallback
+                # to matching words, which is what a core with no model does.
+                raise ModelMissingError(
+                    f"{self._model_name} is not installed; "
+                    f"run scripts/fetch_models.py to download it"
+                )
             # Imported here, not at module scope: constructing it reads a
-            # 130 MB ONNX file, and most starts never touch a memory.
+            # 67 MB ONNX file, and most starts never touch a memory.
             from fastembed import TextEmbedding as Loaded  # noqa: PLC0415
 
+            # `specific_model_path` is fastembed's "use these files": it skips
+            # the Hugging Face download entirely, so nothing is fetched at a
+            # user's first memory and nothing unverified is ever loaded.
             self._model = Loaded(
                 model_name=self._model_name,
-                cache_dir=None if self._cache_dir is None else str(self._cache_dir),
+                specific_model_path=str(self._folder),
             )
-            log.info("memory.embedder_loaded", model=self._model_name)
+            log.info("memory.embedder_loaded", model=self._model_name, folder=str(self._folder))
         return self._model

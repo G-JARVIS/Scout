@@ -12,6 +12,9 @@ import type {
   ConfirmationKind,
   ConfirmationRequestedPayload,
   DraftReadyPayload,
+  MemoriesListedPayload,
+  MemoryProposedPayload,
+  MemoryRow,
   ModelsProgressPayload,
   ModelsReadyPayload,
   PluginPermissionRequestedPayload,
@@ -98,6 +101,19 @@ export interface SessionState {
    * panel is what the interruption is about. Recorded in F14 §12.
    */
   tasksOpen: boolean;
+  /** Everything Scout remembers, as the core last listed it (F15 §7, T2.20). */
+  memories: MemoryRow[];
+  /** True while the memory panel is open. */
+  memoryOpen: boolean;
+  /**
+   * The line Scout has offered to remember, if any (F15 §4.2).
+   *
+   * One at a time: a proposal is a question, and a pile of questions about
+   * what to remember is a reason to stop using the feature. A new proposal
+   * replaces the one on screen, which the user then has not answered -- and
+   * an unanswered proposal saves nothing, which is the rule anyway.
+   */
+  proposal: MemoryProposedPayload | null;
 }
 
 export const INITIAL: SessionState = {
@@ -114,6 +130,9 @@ export const INITIAL: SessionState = {
   pluginRequests: {},
   tasks: [],
   tasksOpen: false,
+  memories: [],
+  memoryOpen: false,
+  proposal: null,
   sessionId: null,
   briefing: [],
   setup: null,
@@ -134,7 +153,10 @@ export type Action =
   | { kind: "plugins.close" }
   | { kind: "plugins.answered"; pluginId: string }
   | { kind: "tasks.open" }
-  | { kind: "tasks.close" };
+  | { kind: "tasks.close" }
+  | { kind: "memory.open" }
+  | { kind: "memory.close" }
+  | { kind: "memory.answered" };
 
 /**
  * The next state after something happens.
@@ -196,6 +218,17 @@ export function reduce(state: SessionState, action: Action): SessionState {
     }
     case "tasks.open":
       return { ...state, tasksOpen: true };
+
+    case "memory.open":
+      return { ...state, memoryOpen: true };
+
+    case "memory.close":
+      return { ...state, memoryOpen: false };
+
+    case "memory.answered":
+      // The card goes as soon as it is answered, either way: the core decides
+      // what happens, and a card that lingers invites a second answer.
+      return { ...state, proposal: null };
 
     case "tasks.close":
       return { ...state, tasksOpen: false };
@@ -317,6 +350,17 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "tasks.listed": {
       const payload = frame.payload as unknown as TasksListedPayload;
       return { ...state, tasks: payload.tasks };
+    }
+
+    case "memories.listed": {
+      const payload = frame.payload as unknown as MemoriesListedPayload;
+      return { ...state, memories: payload.memories };
+    }
+
+    case "memory.proposed": {
+      // The card appears on its own: the question is Scout's, and a question
+      // nobody is shown is a memory that is never saved (F15 §4.2).
+      return { ...state, proposal: frame.payload as unknown as MemoryProposedPayload };
     }
 
     case "reminder.fired":

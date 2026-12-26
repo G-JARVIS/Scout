@@ -2,7 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
-import { onCommandBox, onPluginsRequested, startShell, storeProviderKey } from "./shell/start";
+import {
+  onCommandBox,
+  onMemoryRequested,
+  onPluginsRequested,
+  startShell,
+  storeProviderKey,
+} from "./shell/start";
 import { notifyReminder } from "./tasks/notify";
 import "./index.css";
 
@@ -21,6 +27,7 @@ createRoot(container).render(
       link={link}
       onCommandBox={onCommandBox}
       onPluginsRequested={onPluginsRequested}
+      onMemoryRequested={onMemoryRequested}
       storeProviderKey={storeProviderKey}
       notify={(title, body) => {
         void notifyReminder(title, body);

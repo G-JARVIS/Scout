@@ -26,7 +26,7 @@ from typing import Final, Literal
 from uuid import uuid4
 
 from scout.log import get_logger
-from scout.memory.embed import DIMENSIONS, Embedder
+from scout.memory.embed import DIMENSIONS, Embedder, ModelMissingError
 from scout.memory.secrets import LooksLikeASecretError, looks_like_a_secret
 from scout.store import Connection
 from scout.store.models import Memory, MemoryVector
@@ -314,9 +314,9 @@ class Keeper:
 
     async def _embed_for(self, row: Memory) -> None:
         """Store the vector for a row, if there is a model to make one with."""
-        if self._embedder is None:
+        vector = await self._vector_for(row.content)
+        if vector is None:
             return
-        vector = await self._embedder.embed(row.content)
         if len(vector) != DIMENSIONS:
             # A vector of the wrong width cannot go in the table, and a silent
             # skip would leave the memory unfindable with nothing said.
@@ -324,12 +324,26 @@ class Keeper:
             return
         self._store.memory_vectors.put(MemoryVector(memory_id=row.id, embedding=vector))
 
+    async def _vector_for(self, text: str) -> list[float] | None:
+        """The vector for a line, or None when there is no model to make one.
+
+        Two ways to have no model: none was configured, and the pinned files
+        are not installed (T2.45). The second used to be fastembed's cue to
+        download the model itself, mid-command; now it is a refusal, and the
+        refusal belongs here, where the fallback to matching words lives.
+        """
+        if self._embedder is None:
+            return None
+        try:
+            return await self._embedder.embed(text)
+        except ModelMissingError as missing:
+            log.info("memory.no_model", reason=str(missing))
+            return None
+
     async def _nearest(self, query: str, limit: int) -> list[Remembered]:
         """The closest memories by vector, or by words with no model."""
-        if self._embedder is None:
-            return self._by_words(query, limit)
-        vector = await self._embedder.embed(query)
-        if len(vector) != DIMENSIONS:
+        vector = await self._vector_for(query)
+        if vector is None or len(vector) != DIMENSIONS:
             return self._by_words(query, limit)
         ids = self._store.memory_vectors.nearest(vector, limit)
         rows = [self._store.memories.get(memory_id) for memory_id in ids]

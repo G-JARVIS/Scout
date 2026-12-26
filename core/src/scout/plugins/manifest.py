@@ -9,24 +9,47 @@ so a manifest that is wrong in a way nobody notices is a hole in all three.
 
 from __future__ import annotations
 
+import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from scout.guard.tiers import Tier
 from scout.router.rules import Rule, RuleError, rules_from_manifest
 from scout.sdk.context import SCOPES
-from scout.sdk.schema import Parameter, SchemaError
+from scout.sdk.schema import Parameter, SchemaError, ValidationError, validate_arguments
 from scout.version import as_numbers, core_version
 
 __all__ = ["MANIFEST_NAME", "Manifest", "ManifestError", "ToolDeclaration"]
 
 MANIFEST_NAME = "plugin.toml"
 
+_SLOT: Final = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+
 
 class ManifestError(ValueError):
     """A manifest the core will not load."""
+
+
+@dataclass(frozen=True, slots=True)
+class Phrase:
+    """One wording a tool answers to, with whatever the wording itself means.
+
+    `02-architecture.md` gives `phrases` as a list of strings, and most of them
+    stay strings: the slots are the arguments. Some wordings carry an argument
+    that is not in the words -- "next song" is `media_key` with `key = "next"`
+    -- and those are written as a table (T2.42):
+
+        phrases = [
+            "pause the music",
+            { say = "next song", args = { key = "next" } },
+        ]
+    """
+
+    say: str
+    arguments: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +60,7 @@ class ToolDeclaration:
     description: str
     tier: Tier
     undoable: bool
-    phrases: tuple[str, ...]
+    phrases: tuple[Phrase, ...]
     params: dict[str, Any] = field(default_factory=dict)
     refuse_when_untrusted: bool = False
     """Refuse this tool outright in a turn that has read untrusted content.
@@ -85,7 +108,9 @@ class Manifest:
                     {
                         "name": tool.name,
                         "risk_tier": int(tool.tier),
-                        "phrases": list(tool.phrases),
+                        "phrases": [
+                            {"say": phrase.say, "args": phrase.arguments} for phrase in tool.phrases
+                        ],
                         "params": tool.params,
                     }
                     for tool in self.tools
@@ -107,6 +132,65 @@ def _permission_problems(permissions: list[str]) -> list[str]:
             # a typo in a manifest would otherwise read as a permission that
             # was never granted or never checked.
             problems.append(f"{scope} is not a permission scope")
+    return problems
+
+
+def _phrase(raw: object) -> Phrase:
+    """One `phrases` entry: a wording, or a wording with its arguments.
+
+    Anything unusable becomes an empty wording, which `_phrase_problems` has
+    already reported: a manifest is rejected as a whole, with every problem
+    listed, rather than raising at the first bad entry.
+    """
+    if isinstance(raw, str):
+        return Phrase(say=raw)
+    if isinstance(raw, Mapping):
+        arguments = raw.get("args", {})
+        return Phrase(
+            say=str(raw.get("say", "")),
+            arguments=dict(arguments) if isinstance(arguments, Mapping) else {},
+        )
+    return Phrase(say="")
+
+
+def _phrase_problems(raw: object, *, tool: str, params: dict[str, Any]) -> list[str]:
+    """Everything wrong with a tool's phrases.
+
+    The argument a wording carries is checked against the tool's own parameters
+    here, at load, for the same reason the Guard checks a call: a manifest
+    saying `key = "nexT"` for an enum of four values would otherwise route a
+    wording to a call that fails every time somebody says it (T2.42).
+    """
+    problems: list[str] = []
+    if not isinstance(raw, list):
+        return [f"{tool} declares phrases that are not a list"]
+    for entry in raw:
+        if isinstance(entry, str):
+            continue
+        if not isinstance(entry, Mapping):
+            problems.append(f"a phrase of {tool} is neither a wording nor a table")
+            continue
+        said = str(entry.get("say", "")).strip()
+        if not said:
+            problems.append(f"a phrase table of {tool} has no `say`")
+            continue
+        arguments = entry.get("args", {})
+        if not isinstance(arguments, Mapping):
+            problems.append(f"the phrase {said!r} has an `args` that is not a table")
+            continue
+        for argument, value in arguments.items():
+            if argument not in params:
+                problems.append(f"the phrase {said!r} sets {argument}, which {tool} does not take")
+                continue
+            if isinstance(value, str) and _SLOT.search(value):
+                # A value built from a slot of the same phrase. Its type is
+                # whatever the captured words are; the schema check sees the
+                # finished string.
+                continue
+            try:
+                validate_arguments({argument: params[argument]}, {argument: value})
+            except (SchemaError, ValidationError) as error:
+                problems.append(f"the phrase {said!r} sets {argument}: {error}")
     return problems
 
 
@@ -136,13 +220,15 @@ def _tool_from(entry: dict[str, Any]) -> tuple[ToolDeclaration | None, list[str]
         except SchemaError as error:
             problems.append(str(error))
 
+    problems.extend(_phrase_problems(entry.get("phrases", []), tool=name, params=params))
+
     return (
         ToolDeclaration(
             name=name,
             description=description,
             tier=Tier(tier_value),
             undoable=bool(entry.get("undoable", False)),
-            phrases=tuple(str(phrase) for phrase in entry.get("phrases", [])),
+            phrases=tuple(_phrase(raw) for raw in entry.get("phrases", [])),
             params=params,
             refuse_when_untrusted=bool(entry.get("refuse_when_untrusted", False)),
             instead=str(entry["instead"]).strip() if entry.get("instead") else None,

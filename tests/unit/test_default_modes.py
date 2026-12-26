@@ -1,6 +1,6 @@
 """The three modes Scout ships with (T2.3, F11).
 
-Migration 0002 seeds study, coding and focus. They are rows, so nothing in the
+Migrations 0002 and 0005 seed study, coding, focus and work. They are rows, so nothing in the
 code checks them -- which is what this module is for. A default whose step
 names a tool that no longer exists, or that sits above T1, or that its own
 allowed-tools list would refuse, is a mode that fails the first time somebody
@@ -26,7 +26,7 @@ from scout.store.repositories import Store
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = ROOT / "plugins"
 KEY = "d" * 64
-SHIPPED = ("coding", "focus", "study")
+SHIPPED = ("coding", "focus", "study", "work")
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def tiers() -> dict[str, int]:
     return _tiers()
 
 
-def test_the_three_modes_are_there_after_a_first_run(modes: list[Mode]) -> None:
+def test_the_shipped_modes_are_there_after_a_first_run(modes: list[Mode]) -> None:
     assert tuple(mode.name for mode in modes) == SHIPPED
 
 
@@ -97,7 +97,11 @@ def test_no_shipped_mode_opens_something_only_its_author_could_want(
     """A default that opens the wrong site is worse than one that opens
     nothing, so no step may carry a URL outside the places anybody would
     recognise."""
-    known = ("https://github.com",)
+    known = (
+        "https://github.com",
+        "https://mail.google.com",
+        "https://calendar.google.com",
+    )
     for mode in modes:
         for step in validate(mode, tiers):
             if isinstance(step, ToolStep):

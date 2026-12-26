@@ -14,19 +14,40 @@ permissions = ["system.audio", "system.display", "system.power"]
 
 [[tools]]
 name = "set_volume"
-description = "Set the output volume to a percentage"
+description = "Set the output volume to a percentage, or by a step up or down"
 risk_tier = 1
 undoable = true
+# The wordings people actually use are relative -- "turn the volume down" says
+# nothing about a percentage -- so `step` is a change from wherever it is now
+# and the phrase carries it (T2.42). "Mute" is the one relative word with an
+# absolute meaning, so it sets the percentage instead.
 phrases = [
     "set volume to {percent}",
     "set the volume to {percent}",
     "volume {percent}",
     "volume {percent} kar do",
     "awaaz {percent} kar do",
+    { say = "turn the volume up", args = { step = 10 } },
+    { say = "turn the volume down", args = { step = -10 } },
+    { say = "turn it up", args = { step = 10 } },
+    { say = "turn it down", args = { step = -10 } },
+    { say = "volume up", args = { step = 10 } },
+    { say = "volume down", args = { step = -10 } },
+    { say = "louder", args = { step = 10 } },
+    { say = "quieter", args = { step = -10 } },
+    { say = "awaaz badha do", args = { step = 10 } },
+    { say = "awaaz badhao", args = { step = 10 } },
+    { say = "awaaz kam karo", args = { step = -10 } },
+    { say = "awaaz kam kar do", args = { step = -10 } },
+    { say = "mute the volume", args = { percent = 0 } },
+    { say = "mute it", args = { percent = 0 } },
+    { say = "awaaz band karo", args = { percent = 0 } },
+    { say = "awaaz band kar do", args = { percent = 0 } },
 ]
 
 [tools.params]
-percent = { type = "integer" }
+percent = { type = "integer", optional = true }
+step = { type = "integer", optional = true }
 
 [[tools]]
 name = "set_brightness"
@@ -38,24 +59,48 @@ phrases = [
     "set the brightness to {percent}",
     "brightness {percent}",
     "brightness {percent} kar do",
+    { say = "turn the brightness up", args = { step = 10 } },
+    { say = "turn the brightness down", args = { step = -10 } },
+    { say = "brightness up", args = { step = 10 } },
+    { say = "brightness down", args = { step = -10 } },
+    { say = "brighter", args = { step = 10 } },
+    { say = "dimmer", args = { step = -10 } },
+    { say = "screen dim karo", args = { step = -10 } },
+    { say = "brightness kam karo", args = { step = -10 } },
+    { say = "brightness badha do", args = { step = 10 } },
 ]
 
 [tools.params]
-percent = { type = "integer" }
+percent = { type = "integer", optional = true }
+step = { type = "integer", optional = true }
 
 [[tools]]
 name = "media_key"
 description = "Play, pause, skip or stop whatever is playing"
 risk_tier = 1
 undoable = false
+# Every one of these carries its key: there is nowhere in "next song" for the
+# word "next" to be read from, and a phrase that routed here with no arguments
+# at all was refused by the schema check a moment later (T2.42).
 phrases = [
-    "pause the music",
-    "play the music",
-    "next track",
-    "previous track",
-    "stop the music",
-    "gaana band karo",
-    "agla gaana",
+    { say = "pause the music", args = { key = "play_pause" } },
+    { say = "pause", args = { key = "play_pause" } },
+    { say = "play the music", args = { key = "play_pause" } },
+    { say = "resume the music", args = { key = "play_pause" } },
+    { say = "next track", args = { key = "next" } },
+    { say = "next song", args = { key = "next" } },
+    { say = "skip the song", args = { key = "next" } },
+    { say = "skip this song", args = { key = "next" } },
+    { say = "previous track", args = { key = "previous" } },
+    { say = "previous song", args = { key = "previous" } },
+    { say = "stop the music", args = { key = "stop" } },
+    { say = "gaana band karo", args = { key = "stop" } },
+    { say = "gaana band kar do", args = { key = "stop" } },
+    { say = "gaana rok do", args = { key = "stop" } },
+    { say = "gaana rok do yaar", args = { key = "stop" } },
+    { say = "agla gaana", args = { key = "next" } },
+    { say = "agla gaana laga do", args = { key = "next" } },
+    { say = "gaana chalao", args = { key = "play_pause" } },
 ]
 
 [tools.params]
@@ -66,7 +111,16 @@ name = "lock_screen"
 description = "Lock the screen"
 risk_tier = 1
 undoable = false
-phrases = ["lock the screen", "lock my computer", "lock karo", "screen lock karo"]
+phrases = [
+    "lock the screen",
+    "lock my computer",
+    "lock my laptop",
+    "lock karo",
+    "lock kar do",
+    "screen lock karo",
+    "screen lock kar do",
+    "laptop lock kar do",
+]
 
 [tools.params]
 
@@ -78,7 +132,17 @@ undoable = false
 # No phrase for shutdown or restart ends in a slot, which ADR 0008 requires
 # above T1: the slot would otherwise take the rest of the sentence and the
 # confirmation would show an argument nobody said.
-phrases = ["shut down the computer", "shut down my computer", "computer band karo"]
+phrases = [
+    "shut down the computer",
+    "shut down my computer",
+    "shut down the laptop",
+    "shut down my laptop",
+    "shut the laptop down",
+    "computer band karo",
+    "computer band kar do",
+    "laptop band karo",
+    "laptop band kar do",
+]
 
 [tools.params]
 delay_seconds = { type = "integer", minimum = 0, maximum = 60, optional = true }
@@ -88,7 +152,15 @@ name = "restart"
 description = "Restart the computer"
 risk_tier = 3
 undoable = false
-phrases = ["restart the computer", "restart my computer", "computer restart karo"]
+phrases = [
+    "restart the computer",
+    "restart my computer",
+    "restart the laptop",
+    "restart my laptop",
+    "computer restart karo",
+    "laptop restart karo",
+    "laptop restart kar do",
+]
 
 [tools.params]
 delay_seconds = { type = "integer", minimum = 0, maximum = 60, optional = true }

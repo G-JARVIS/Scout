@@ -38,6 +38,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import structlog.testing
 
 import scout.pipeline as pipeline_module
 from scout.audio import FORMAT, Capture, MemorySource
@@ -724,6 +725,152 @@ async def test_what_the_user_did_is_recorded(built: dict[str, Any], tmp_path: Pa
 
     row = built["store"].execute("SELECT confirmation, status FROM actions").fetchone()
     assert tuple(row) == ("click", "ok")
+
+
+# The kind, checked where the frame arrives (T2.52)
+
+
+async def test_a_voice_yes_to_a_t3_question_is_refused_at_the_boundary(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """T2.22 stopped the call at the host; this stops the frame at the door.
+
+    A T3 question offers click or typed. A frame saying `kind: "voice"` is one
+    the shell cannot produce -- `mayAnswer` will not send it -- so it is either
+    a bug or something else talking to the socket, and either way the answer is
+    not delivered to the call that is waiting.
+    """
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+    assert asked.accepts == ["click", "typed"]
+
+    delivered = built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="voice", typed_text=None
+        )
+    )
+
+    assert delivered is False
+    # And the question is still open, so the refusal cannot be used to cancel
+    # it: the user's own click still works.
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="click", typed_text=None
+        )
+    )
+    await turn
+
+    row = (
+        built["store"]
+        .execute("SELECT confirmation, status FROM actions WHERE tool = 'capture_screen'")
+        .fetchone()
+    )
+    assert tuple(row) == ("click", "ok")
+
+
+async def test_a_no_is_a_no_whatever_kind_it_names(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """The other direction, which is never the dangerous one.
+
+    A refusal that was dropped for naming the wrong kind would leave the action
+    waiting for a timeout, which is a worse answer to "no" than accepting it.
+    """
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="I did not look.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+
+    delivered = built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=False, kind="voice", typed_text=None
+        )
+    )
+    await turn
+
+    assert delivered is True
+    # The last row of the turn: the first confirmation was the capture itself,
+    # and what was refused here is sending the picture on.
+    rows = [
+        tuple(row)
+        for row in built["store"]
+        .execute("SELECT confirmation, status FROM actions ORDER BY seq")
+        .fetchall()
+    ]
+    assert rows[-1] == ("denied", "refused")
+
+
+async def test_a_voice_yes_to_a_t2_question_is_still_a_yes(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """The check is the verdict's own list, not a ban on voice."""
+    ran = install_t2(built["host"], tmp_path)
+    built["pipeline"]._router = RuleRouter(built["host"].rules)
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("send it"))
+    await answer_the_confirmation(built, granted=True, kind="voice")
+    await turn
+
+    assert ran.is_file()
+    row = built["store"].execute("SELECT confirmation, status FROM actions").fetchone()
+    assert tuple(row) == ("voice", "ok")
+
+
+async def test_a_refused_kind_is_logged_as_what_it_was(
+    built: dict[str, Any], screen: FakeScreen
+) -> None:
+    """The only record of an attempt, since nothing is written to `actions`
+    until the call resolves: the log says which kind was claimed and which
+    kinds the verdict accepts."""
+    provider = with_brain(
+        built,
+        [
+            tool_call("1", "screen.capture_screen", {"scope": "window"}),
+            [Chunk(kind=ChunkKind.TEXT, text="Done.")],
+        ],
+    )
+    provider.images = True
+
+    turn = asyncio.ensure_future(built["pipeline"].typed("explain what is on my screen"))
+    await answer_the_confirmation(built, granted=True)
+    asked = await _next_confirmation(built, after=1)
+
+    with structlog.testing.capture_logs() as entries:
+        built["pipeline"].answer_confirmation(
+            ConfirmationAnsweredPayload(
+                confirmation_id=asked.confirmation_id, granted=True, kind="voice", typed_text=None
+            )
+        )
+
+    refused = [entry for entry in entries if entry["event"] == "confirmation.wrong_kind"]
+    assert refused, [entry["event"] for entry in entries]
+    assert refused[0]["kind"] == "voice"
+    assert refused[0]["accepts"] == "click or typed"
+
+    built["pipeline"].answer_confirmation(
+        ConfirmationAnsweredPayload(
+            confirmation_id=asked.confirmation_id, granted=True, kind="click", typed_text=None
+        )
+    )
+    await turn
 
 
 async def test_a_late_answer_runs_nothing(built: dict[str, Any], tmp_path: Path) -> None:

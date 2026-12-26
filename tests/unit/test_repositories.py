@@ -137,8 +137,8 @@ def test_a_json_column_is_stored_as_text(store: Store) -> None:
     store.modes.add(
         Mode(
             id="mode2",
-            name="work",
-            trigger_phrases_json=["work mode"],
+            name="gardening",
+            trigger_phrases_json=["gardening mode"],
             steps_json=[],
             created_at=NOW,
         )
@@ -148,7 +148,7 @@ def test_a_json_column_is_stored_as_text(store: Store) -> None:
         "SELECT trigger_phrases_json FROM modes WHERE id = 'mode2'"
     ).fetchone()
 
-    assert raw[0] == '["work mode"]'
+    assert raw[0] == '["gardening mode"]'
 
 
 def test_a_setting_keeps_whatever_json_shape_it_was_given(store: Store) -> None:

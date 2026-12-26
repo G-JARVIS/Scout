@@ -24,6 +24,7 @@ setting. Nothing here translates anything.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -32,6 +33,7 @@ __all__ = [
     "Rule",
     "RuleError",
     "Slot",
+    "filled",
     "rules_from_manifest",
     "tokenise",
 ]
@@ -89,11 +91,20 @@ class Rule:
         params: The tool's parameter declarations, used to turn a captured
             slot into the type the tool wants.
         arguments: Arguments the phrase itself determines, whatever the user
-            said. A plugin's phrases have none: the slots are the arguments.
-            A workspace mode's trigger phrase has one -- "padhai mode" starts
-            the mode called study, and the name cannot be read out of the words
-            (T2.3). Captured slots win over these, so a phrase cannot quietly
-            override what the user said.
+            said. A workspace mode's trigger phrase has one -- "padhai mode"
+            starts the mode called study, and the name cannot be read out of
+            the words (T2.3) -- and so does any phrase a manifest writes in the
+            `{ say = "...", args = { ... } }` form: "next song" means
+            `media_key` with `key = "next"`, and the key is in the wording
+            rather than in the words (T2.42). Captured slots win over these, so
+            a phrase cannot quietly override what the user said.
+
+            A value may name a slot of its own phrase, as `"{city} weather"`
+            does: the captured words are put in its place. That is for the
+            wordings where what the user says and what the tool takes are not
+            the same string -- "pune ka weather batao" is a web search for
+            "pune weather". A slot used only that way is not passed to the
+            tool, which does not declare it.
     """
 
     plugin: str
@@ -125,6 +136,16 @@ class Rule:
     def literal_tokens(self) -> tuple[str, ...]:
         return tuple(token for token in self.tokens if not token.startswith("{"))
 
+    @property
+    def template_slots(self) -> frozenset[str]:
+        """Slot names used inside this rule's fixed arguments."""
+        return frozenset(
+            name
+            for value in self.arguments.values()
+            if isinstance(value, str)
+            for name in _SLOT.findall(value)
+        )
+
     def __post_init__(self) -> None:
         if not self.phrase.strip():
             raise RuleError("a rule needs a phrase")
@@ -147,12 +168,34 @@ class Rule:
                 "so the slot would take the rest of the sentence; "
                 "put a word after it"
             )
-        unknown = {slot.name for slot in self.slots} - set(self.params)
+        unknown = {slot.name for slot in self.slots} - set(self.params) - self.template_slots
         if unknown and self.params:
             raise RuleError(
                 f"the phrase {self.phrase!r} fills {sorted(unknown)}, "
                 f"which {self.tool} does not take"
             )
+        absent = self.template_slots - {slot.name for slot in self.slots}
+        if absent:
+            # A template naming a slot the phrase does not have could only ever
+            # produce the template itself, with a `{name}` left in it, as the
+            # argument. Caught here rather than at the tool.
+            raise RuleError(
+                f"the phrase {self.phrase!r} builds an argument from "
+                f"{sorted(absent)}, which it does not capture"
+            )
+
+
+def filled(value: object, captured: Mapping[str, str]) -> object:
+    """A fixed argument with any `{slot}` of its own phrase put in.
+
+    "{city} ka weather batao" sets `query` to `"{city} weather"`, which with
+    "pune" captured is a search for "pune weather" (T2.42). `Rule` has already
+    refused a template naming a slot the phrase does not capture, so every name
+    here has words behind it.
+    """
+    if not isinstance(value, str):
+        return value
+    return _SLOT.sub(lambda found: captured.get(found.group(1), ""), value)
 
 
 def _phrase_tokens(phrase: str) -> list[str]:
@@ -191,13 +234,42 @@ def rules_from_manifest(manifest: dict[str, Any]) -> list[Rule]:
         params = dict(tool.get("params", {}))
         tier = int(tool.get("risk_tier", 0))
         for phrase in tool.get("phrases", []):
+            said, arguments = _said_and_arguments(phrase, tool=name, plugin=plugin)
             rules.append(
                 Rule(
                     plugin=plugin,
                     tool=name,
-                    phrase=str(phrase),
+                    phrase=said,
                     risk_tier=tier,
                     params=params,
+                    arguments=arguments,
                 )
             )
     return rules
+
+
+def _said_and_arguments(phrase: object, *, tool: str, plugin: str) -> tuple[str, dict[str, Any]]:
+    """One `phrases` entry, in either form the manifest allows.
+
+    A plain string is a wording whose slots are its arguments. A table is a
+    wording plus the arguments the wording itself determines (T2.42):
+
+        { say = "next song", args = { key = "next" } }
+
+    Some wordings carry no slot and still mean a particular argument -- "next
+    song" is `media_key` with `key = "next"`, and there is nowhere in those two
+    words for the key to come from. Before this, such a phrase routed to the
+    tool with no arguments at all and the call was refused by the schema check
+    a moment later, which looked like the tool being broken.
+    """
+    if isinstance(phrase, str):
+        return phrase, {}
+    if not isinstance(phrase, Mapping):
+        raise RuleError(f"a phrase of {plugin}.{tool} is neither a wording nor a table")
+    said = str(phrase.get("say", "")).strip()
+    if not said:
+        raise RuleError(f"a phrase table of {plugin}.{tool} has no `say`")
+    arguments = phrase.get("args", {})
+    if not isinstance(arguments, Mapping):
+        raise RuleError(f"the phrase {said!r} has an `args` that is not a table")
+    return said, dict(arguments)

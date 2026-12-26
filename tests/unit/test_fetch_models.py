@@ -13,10 +13,13 @@ from pathlib import Path
 
 import pytest
 
-import fetch_models
-from fetch_models import REGISTRY, Model, digest_of, load_registry, verify
+from scout.memory import embed
+
+import fetch_models  # isort: skip
+from fetch_models import REGISTRY, Model, digest_of, load_registry, verify  # isort: skip
 
 SHA256_LENGTH = 64
+COMMIT_SHA_LENGTH = 40
 
 
 @pytest.fixture
@@ -177,3 +180,55 @@ def test_check_does_not_fail_on_a_missing_optional_entry(
 
     assert fetch_models.main(["--check", "--all"]) == 0
     assert "optional" in capsys.readouterr().out
+
+
+# --- The memory embedder's files (T2.45) ------------------------------------
+
+
+EMBEDDER_ENTRIES = (
+    "embedder_weights",
+    "embedder_tokenizer",
+    "embedder_tokenizer_config",
+    "embedder_config",
+    "embedder_special_tokens",
+)
+
+
+def test_the_embedder_model_is_in_the_registry() -> None:
+    """Until T2.45 it was not: fastembed downloaded it itself, at first use,
+    from whatever Hugging Face served that day."""
+    registry = load_registry()
+    for name in EMBEDDER_ENTRIES:
+        assert name in registry, f"{name} is missing from models.toml"
+
+
+def test_every_embedder_file_is_pinned_by_digest() -> None:
+    registry = load_registry()
+    for name in EMBEDDER_ENTRIES:
+        model = registry[name]
+        assert model.pinned, f"{name} has no digest"
+        assert model.expected_bytes > 0, f"{name} has no expected size"
+
+
+def test_the_embedder_files_land_in_one_folder() -> None:
+    """`FastEmbedder` is pointed at a folder, so the entries must agree on it."""
+    registry = load_registry()
+    folders = {Path(registry[name].file).parent.as_posix() for name in EMBEDDER_ENTRIES}
+    assert folders == {embed.FOLDER}
+
+
+def test_the_embedder_files_come_from_one_pinned_revision() -> None:
+    """A URL at `main` is a moving file, and a digest against a moving file
+    fails for the wrong reason a month later."""
+    registry = load_registry()
+    revisions = {
+        registry[name].url.split("/resolve/")[1].split("/")[0] for name in EMBEDDER_ENTRIES
+    }
+    assert len(revisions) == 1
+    assert len(revisions.pop()) == COMMIT_SHA_LENGTH
+
+
+def test_the_embedder_is_not_optional() -> None:
+    """Recall without it is text matching, which is a different product."""
+    registry = load_registry()
+    assert not any(registry[name].optional for name in EMBEDDER_ENTRIES)

@@ -71,6 +71,17 @@ from scout.ipc.messages import (
     CommandSubmit,
     ConfirmationAnswered,
     Hello,
+    MemoriesForgetRecent,
+    MemoriesForgetRecentPayload,
+    MemoriesListed,
+    MemoriesListedPayload,
+    MemoriesUpdated,
+    MemoriesUpdatedPayload,
+    MemoryApproved,
+    MemoryApprovedPayload,
+    MemoryProposed,
+    MemoryProposedPayload,
+    MemoryRow,
     MicMute,
     ModeActivate,
     Ping,
@@ -94,7 +105,8 @@ from scout.ipc.messages import (
     TasksUpdatedPayload,
 )
 from scout.log import configure_logging, get_logger
-from scout.memory import FastEmbedder, Keeper
+from scout.memory import FOLDER as EMBEDDER_FOLDER
+from scout.memory import FastEmbedder, Keeper, Kind, Proposal
 from scout.modes import ModeRunner
 from scout.pipeline import Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
@@ -359,7 +371,9 @@ class _Session:
         # F15. The embedder is lazy: the model is 130 MB and most starts never
         # touch a memory, so it is loaded on the first one that does.
         self.memory = Keeper(
-            connection, embedder=FastEmbedder(cache_dir=paths.models_dir / "fastembed")
+            connection,
+            embedder=FastEmbedder(folder=paths.models_dir / EMBEDDER_FOLDER),
+            changed=self._announce_memories,
         )
         self.host = host
         host.capabilities = replace(
@@ -430,9 +444,137 @@ class _Session:
             # F14 §5: the panel's tick and cross, which go through the `tasks`
             # tool and therefore through the Guard like anything else.
             self._start(self._update_task(frame.payload))
+        elif isinstance(frame, MemoryApproved):
+            self._start(self._answer_proposal(frame.payload))
+        elif isinstance(frame, MemoriesUpdated):
+            self._start(self._update_memory(frame.payload))
+        elif isinstance(frame, MemoriesForgetRecent):
+            self._start(self._forget_recent(frame.payload))
         else:
             return False
         return True
+
+    async def _answer_proposal(self, payload: MemoryApprovedPayload) -> None:
+        """The answer to "shall I remember that?" (F15 §4.2).
+
+        A no saves nothing and says nothing: the proposal is dropped, which is
+        what the user asked for. A yes writes the row the user read, not a
+        re-interpretation of it.
+        """
+        if self.memory is None:
+            return
+        proposal_id = str(payload.proposal_id)
+        if not payload.approved:
+            self.memory.decline(proposal_id)
+            return
+        remembered = await self.memory.approve(proposal_id)
+        if remembered is None:
+            log.info("memory.proposal_unknown")
+            return
+        await self._announce_memories()
+
+    async def _update_memory(self, payload: MemoriesUpdatedPayload) -> None:
+        """Edit, pin or forget, from the panel (F15 §5).
+
+        Forgetting goes through the `memory` plugin's own tool, so a click is
+        in the audit chain beside a spoken "forget that" (T2.43). Editing and
+        pinning do not: there is no tool for them, deliberately, because there
+        is nothing the brain may do to a memory except read it.
+        """
+        if self.memory is None:
+            return
+        memory_id = str(payload.memory_id)
+        if payload.op == "forget":
+            if self.pipeline is not None:
+                await self.pipeline.panel_action(
+                    "memory",
+                    "forget",
+                    {"what": memory_id},
+                    said="panel: forget a memory",
+                    risk_tier=1,
+                )
+        elif payload.op == "edit":
+            if payload.content is None:
+                log.info("memory.edit_without_content")
+                return
+            await self.memory.edit(memory_id, payload.content)
+        else:
+            await self.memory.pin(memory_id, pinned=payload.op == "pin")
+        await self._announce_memories()
+
+    async def _forget_recent(self, payload: MemoriesForgetRecentPayload) -> None:
+        """ "Forget the last hour", as a button (F15 §4.5).
+
+        Through the same tool the spoken phrase reaches, for the same reason:
+        a delete the user cannot find afterwards in the log is a delete nobody
+        can check.
+        """
+        if self.pipeline is None:
+            return
+        await self.pipeline.panel_action(
+            "memory",
+            "forget",
+            {"what": "the last hour"},
+            said=f"panel: forget the last {payload.minutes} minutes",
+            risk_tier=1,
+        )
+        await self._announce_memories()
+
+    async def _announce_memories(self) -> None:
+        """Send the whole set, so the panel never has to ask (F15 §7)."""
+        if self.memory is None:
+            return
+        rows = await self.memory.listed()
+        await self._send(
+            MemoriesListed(
+                payload=MemoriesListedPayload(
+                    memories=[
+                        MemoryRow(
+                            memory_id=UUID(row.id),
+                            content=row.content,
+                            kind=row.kind,
+                            importance=row.importance,
+                            pinned=row.pinned,
+                            created_at=row.created_at.isoformat(),
+                        )
+                        for row in rows
+                    ]
+                )
+            )
+        )
+
+    async def propose_memory(
+        self, content: str, *, kind: Kind = "fact", source: str | None = None
+    ) -> Proposal | None:
+        """Offer to remember a line, and save nothing until the user agrees.
+
+        F15 §4.2's second path in: "a proposal Scout makes at the end of a turn
+        that the user approves". This is the core's side of it -- the proposal
+        is held, the shell is told, and `memory.approved` decides. What is
+        worth proposing, at the end of which turn, is not decided here and is
+        not decided yet (T3.21).
+
+        Returns:
+            The proposal, or None where the line may not be saved at all --
+            a credential, or nothing at all -- in which case no question is
+            asked, because Scout must not ask a question whose yes it would
+            have to refuse.
+        """
+        if self.memory is None:
+            return None
+        proposal = self.memory.propose(content, kind=kind, source=source)
+        if proposal is None:
+            return None
+        await self._send(
+            MemoryProposed(
+                payload=MemoryProposedPayload(
+                    proposal_id=UUID(proposal.id),
+                    content=proposal.content,
+                    kind=proposal.kind,
+                )
+            )
+        )
+        return proposal
 
     async def _rescan(self) -> None:
         """Look at the folders again and tell the shell what is there."""
@@ -579,14 +721,22 @@ class _Session:
     async def _update_task(self, payload: TasksUpdatedPayload) -> None:
         """The panel's Done and Cancel buttons.
 
-        Through the host, like every other way a tool runs: the Guard decides,
-        the active mode's list applies, and the panel gets no private path to
-        the database that the voice route does not have.
+        Through the pipeline, as a turn, like every other way a tool runs: the
+        Guard decides, the active mode's list applies, the turn opens a
+        `commands` row and the call is appended to the audit chain. It used to
+        call the host directly, which went through the Guard but outside a
+        turn -- so the click ran and nothing recorded that it had (T2.43).
         """
-        if self.host is None:
+        if self.pipeline is None:
             return
         tool = "complete_task" if payload.status == "done" else "cancel_task"
-        await self.host.call("tasks", tool, {"task_id": str(payload.task_id)})
+        await self.pipeline.panel_action(
+            "tasks",
+            tool,
+            {"task_id": str(payload.task_id)},
+            said=f"panel: {tool}",
+            risk_tier=1,
+        )
 
     async def handle(self, frame: Frame) -> None:
         if await self._before_the_pipeline(frame):

@@ -106,7 +106,7 @@ means infrastructure with no feature ID of its own.
 | T2.17 | `memory` plugin and the `memories` table: remember, recall, forget | F15 | BD | Done |
 | T2.18 | fastembed embeddings in `sqlite-vec`, top-5 retrieval into the Brain's context | F15 | BD | Done |
 | T2.19 | Save rules: only on "remember ..." or an approved proposal; no credentials | F15 | BD | Done |
-| T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Not started |
+| T2.20 | Memory panel plus "forget the last hour" | F15 | IP | Done |
 | T2.21 | Startup briefing: greeting, open tasks, today's reminders | F16 | IP | Done |
 | T2.22 | Safety suite: injected-instruction corpus and the zero-unconfirmed-T2+ assertion | INF | BD | Done |
 | T2.23 | Evaluation suite to 100 commands: 60 English, 40 Hinglish, with recorded responses | INF | All | Done |
@@ -118,7 +118,6 @@ means infrastructure with no feature ID of its own.
 | T2.29 | Images to the provider adapter, so a screenshot can be explained | F12 | VC | Done |
 | T2.30 | Build the provider from the settings and the `providers` table, type dictation through the guarded plugin path, and add `scout keys set` / `scout keys remove` | F5, F8 | VC | Done |
 | T2.31 | Settle `type_text`'s tier (F5 §5 and §6 say T1, the manifest says T2) and enforce F5 §6's rule that a turn holding untrusted content may not dictate at all | F5 | BD | Done |
-| T2.32 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence | F8 | VC | Not started |
 | T2.33 | `keys status`: which providers have a key stored, in the one form that cannot leak one | F8 | VC | Done |
 | T2.34 | Make a started core work on a real machine: load the shipped plugin folder as well as the user's, initialise COM on the worker thread the capability runs on, ask the audio library for the interface it now returns, and pin a model the API still serves | F7, F8, F10 | VC | Done |
 | T2.35 | The rule router answers "open the site where I practise coding problems" with `open_app`: a phrase with a free slot swallows a sentence meant for the brain | F6 | VC | Done |
@@ -128,19 +127,24 @@ means infrastructure with no feature ID of its own.
 | T2.39 | A confirmation the user denies on the brain route leaves no row in `actions`, though `confirmation` has a `denied` value and the dictation path writes one | F7 | BD | Done |
 | T2.40 | Register the core to start at login with a per-user Task Scheduler entry, with no administrator rights | F16 | VC | Done |
 | T2.41 | First-run onboarding: name, language, hotkey, microphone test, provider key or the offline choice, model download with progress, the privacy and permissions screen, and a demo command | F18 | IP | Done |
-| T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Not started |
-| T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Not started |
-| T2.44 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus | F14 | SC | Not started |
-| T2.45 | Pin the fastembed model in `models.toml` with a digest, or write the exception into `04-security-privacy.md`; today it is fetched and verified by fastembed | F15 | SC | Not started |
+| T2.42 | The golden set has wordings no phrase reaches: "turn the volume down", "mute the volume", "next song", "shut down the laptop", "study mode", "awaaz kam karo", "gaana rok do", "screen lock kar do", "laptop band kar do", "work mode shuru karo", "youtube pe lofi laga do", "pune ka weather batao" (e004, e010, e011, e014, e016, e034, e035, h004, h006, h008, h010, h012, h013, h023). Each is listed in `tests/eval/test_routing.py` as a strict expected failure | F6 | VC | Done |
+| T2.43 | A panel button (task Done or Cancel) runs a tool with no `commands` row, so it is outside the audit chain; `06-data-model.md` has no route value for a click | F14 | BD | Done |
+| T2.45 | Pin the fastembed model in `models.toml` with a digest, or write the exception into `04-security-privacy.md`; today it is fetched and verified by fastembed | F15 | SC | Done |
 | T2.46 | Run `scripts/train_wake_word.py` on a machine with the training extras and ship `hey_scout.onnx` in the installer; until then "bundled" falls back to "Hey Jarvis" | F1 | VC | Not started |
-| T2.47 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses | F15 | SC | Not started |
-| T2.48 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left | F12 | VC | Not started |
 | T2.49 | Look at a real screenshot in the confirmation panel on a running build: T2.29's asset-protocol scope (`$LOCALDATA/Scout/cache/*.png`) and the `protocol-asset` feature are checked by `cargo clippy`, which passes, but nothing has drawn an actual picture through it yet | F12 | IP | Not started |
 | T2.50 | Replace the 18 golden commands T2.23 took from the feature specs with wordings from the team's own daily use, and the Hinglish clips they were spoken from; a set written by the people who built the router tests the router | INF | All | Not started |
-| T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Not started |
-| T2.51 | A mode with a duration: "run focus mode for an hour" starts the mode and drops the hour, which nothing records and nothing ends | F11 | BD | Not started |
-| T2.53 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point | F18 | IP | Not started |
-| T2.54 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them | F18 | IP | Not started |
+| T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Done |
+
+**What is left in Phase 2 is what a build cannot decide.** After the close-out,
+the open rows are T2.25 (install it on three friends' laptops and collect the
+failures), T2.46 (train the wake word on a machine with the training extras and
+ship the model), T2.49 (look at a real screenshot in the confirmation panel on a
+running build) and T2.50 (replace the golden commands written from the specs
+with the team's own daily wordings). Every one of them needs a person, a
+machine or a recording; none of them can be closed by writing code, which is
+why they are the gate rather than a backlog. Seven others moved to Phase 3,
+each with its reason in the row: they are features to add or releases to wait
+for, not promises the beta is breaking.
 
 ## Phase 3 — v0.3 Public v1 (M3, F17–F23)
 
@@ -170,6 +174,14 @@ means infrastructure with no feature ID of its own.
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
 | T3.24 | Privacy notice and the Astro website on GitHub Pages | INF | IP | Not started |
+| T3.25 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence (was T2.32). **Moved:** the beta ships with `gemini` and `groq` working, and a second cloud provider is a choice the beta does not need to offer. | F8 | VC | Not started |
+| T3.26 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus (was T2.44). **Moved:** waiting on somebody else's release, and the code reached is a Linux backend Scout never runs. | F14 | SC | Not started |
+| T3.27 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses (was T2.47). **Moved:** waiting on an upstream release, and the vulnerable path is one Scout does not call. | F15 | SC | Not started |
+| T3.28 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left (was T2.48). **Moved:** explain-screen works on `gemini`, which is what the beta ships with; this widens it rather than enabling it. | F12 | VC | Not started |
+| T3.29 | A mode with a duration: "run focus mode for an hour" starts the mode and drops the hour, which nothing records and nothing ends (was T2.51). **Moved:** the golden set routes that wording to the brain, so it is a feature to add rather than a promise being broken. | F11 | BD | Not started |
+| T3.31 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point (was T2.53). **Moved:** the wizard's microphone step works and names the device; a meter is reassurance, and it needs the capture path running before the wizard is done with it. | F18 | IP | Not started |
+| T3.32 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them (was T2.54). **Moved:** setup writes every setting the beta needs and the file is editable; a screen for changing them later is the next version's work, not this one's. | F18 | IP | Not started |
+| T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
 
 ## Not scheduled
 

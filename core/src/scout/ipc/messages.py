@@ -12,7 +12,7 @@ Field names are the wire names, snake_case, unchanged on both sides.
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Final, Literal
 from uuid import UUID
 
 from pydantic import Field, TypeAdapter, ValidationError
@@ -709,6 +709,102 @@ class TasksUpdated(Frame):
     payload: TasksUpdatedPayload
 
 
+MemoryKind = Literal["fact", "preference", "note", "episode"]
+"""What a remembered line is, as `06-data-model.md` declares it."""
+
+MEMORY_WINDOW_MINUTES: Final = 60
+"""The window "forget the last hour" means (F15 §4.5)."""
+
+
+class MemoryRow(Payload):
+    """One memory, as the panel shows it (F15 §7)."""
+
+    memory_id: UUID
+    content: str
+    kind: MemoryKind
+    importance: int = Field(ge=1, le=5)
+    pinned: bool
+    created_at: str
+
+
+class MemoriesListedPayload(Payload):
+    memories: list[MemoryRow] = Field(default_factory=list)
+
+
+class MemoriesListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["memories.listed"] = "memories.listed"
+    payload: MemoriesListedPayload
+
+
+class MemoryProposedPayload(Payload):
+    """The line Scout would save, for the user to approve (F15 §4.2).
+
+    Nothing is written until the answer comes back: a proposal is a question,
+    and the question is the whole point of the feature. The content is here in
+    full because the user is being asked to agree to these exact words.
+    """
+
+    proposal_id: UUID
+    content: str
+    kind: MemoryKind
+
+
+class MemoryProposed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["memory.proposed"] = "memory.proposed"
+    payload: MemoryProposedPayload
+
+
+class MemoryApprovedPayload(Payload):
+    """The answer to one proposal. `approved: false` drops it, saving nothing."""
+
+    proposal_id: UUID
+    approved: bool
+
+
+class MemoryApproved(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["memory.approved"] = "memory.approved"
+    payload: MemoryApprovedPayload
+
+
+class MemoriesUpdatedPayload(Payload):
+    """Edit, pin or forget, from the panel (F15 §5).
+
+    `forget` goes through the `memory` plugin's own tool, so a click is in the
+    audit chain beside a spoken "forget that" (T2.43); edit and pin have no
+    tool at all, which is deliberate -- there is nothing the brain may do to a
+    memory except read it.
+    """
+
+    memory_id: UUID
+    op: Literal["edit", "pin", "unpin", "forget"]
+    content: str | None = Field(default=None, max_length=500)
+
+
+class MemoriesUpdated(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["memories.updated"] = "memories.updated"
+    payload: MemoriesUpdatedPayload
+
+
+class MemoriesForgetRecentPayload(Payload):
+    """ "Forget the last hour" as a button (F15 §4.5).
+
+    The window travels with the frame rather than being assumed, because the
+    panel says what it is about to do and the two have to agree.
+    """
+
+    minutes: int = Field(default=MEMORY_WINDOW_MINUTES, ge=1, le=1440)
+
+
+class MemoriesForgetRecent(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["memories.forget_recent"] = "memories.forget_recent"
+    payload: MemoriesForgetRecentPayload
+
+
 class SuggestionOfferedPayload(Payload):
     suggestion_id: UUID
     command_id: UUID
@@ -900,7 +996,10 @@ ToCoreMessage = Annotated[
     | DataErase
     | SuggestionAnswered
     | BriefingDismissed
-    | TasksUpdated,
+    | TasksUpdated
+    | MemoryApproved
+    | MemoriesUpdated
+    | MemoriesForgetRecent,
     Field(discriminator="type"),
 ]
 
@@ -932,6 +1031,8 @@ ToShellMessage = Annotated[
     | DataExportReady
     | ReminderFired
     | TasksListed
+    | MemoriesListed
+    | MemoryProposed
     | SuggestionOffered
     | MetricsUpdated
     | BriefingReady
@@ -1000,6 +1101,11 @@ MESSAGES: tuple[type[Frame], ...] = (
     DraftReady,
     TasksListed,
     TasksUpdated,
+    MemoriesForgetRecent,
+    MemoriesListed,
+    MemoriesUpdated,
+    MemoryApproved,
+    MemoryProposed,
     SuggestionOffered,
     SuggestionAnswered,
     MetricsUpdated,

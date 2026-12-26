@@ -17,6 +17,8 @@ import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
 import { PluginsPanel } from "./plugins/PluginsPanel";
+import { MemoryPanel } from "./memory/MemoryPanel";
+import { MemoryProposal } from "./memory/MemoryProposal";
 import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
 import type { CoreLink } from "./shell/link";
@@ -46,6 +48,8 @@ export interface AppProps {
    * there has to be a way to open it that no model can reach.
    */
   onPluginsRequested?: (open: () => void) => () => void;
+  /** Subscribes to the tray's "What Scout remembers" item (T2.20). */
+  onMemoryRequested?: (open: () => void) => () => void;
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -71,6 +75,7 @@ export default function App({
   link,
   onCommandBox,
   onPluginsRequested,
+  onMemoryRequested,
   notify,
   storeProviderKey,
 }: AppProps): JSX.Element {
@@ -109,6 +114,13 @@ export default function App({
   }, [onPluginsRequested]);
 
   useEffect(() => {
+    if (onMemoryRequested === undefined) return;
+    return onMemoryRequested(() => {
+      dispatch({ kind: "memory.open" });
+    });
+  }, [onMemoryRequested]);
+
+  useEffect(() => {
     if (link === undefined || notify === undefined) return;
     return link.onFrame((frame) => {
       if (frame.type !== "reminder.fired") return;
@@ -122,6 +134,25 @@ export default function App({
   const updateTask = useCallback(
     (taskId: string, status: "done" | "cancelled") => {
       link?.send("tasks.updated", { task_id: taskId, status });
+    },
+    [link],
+  );
+
+  const updateMemory = useCallback(
+    (memoryId: string, op: "edit" | "pin" | "unpin" | "forget", content?: string) => {
+      link?.send("memories.updated", {
+        memory_id: memoryId,
+        op,
+        content: content ?? null,
+      });
+    },
+    [link],
+  );
+
+  const answerProposal = useCallback(
+    (proposalId: string, approved: boolean) => {
+      link?.send("memory.approved", { proposal_id: proposalId, approved });
+      dispatch({ kind: "memory.answered" });
     },
     [link],
   );
@@ -247,6 +278,29 @@ export default function App({
           }}
           onClose={() => {
             dispatch({ kind: "plugins.close" });
+          }}
+        />
+      )}
+      {state.proposal === null ? null : (
+        <MemoryProposal proposal={state.proposal} onAnswer={answerProposal} />
+      )}
+      {!state.memoryOpen ? null : (
+        <MemoryPanel
+          memories={state.memories}
+          onEdit={(memoryId, content) => {
+            updateMemory(memoryId, "edit", content);
+          }}
+          onPin={(memoryId, pinned) => {
+            updateMemory(memoryId, pinned ? "pin" : "unpin");
+          }}
+          onForget={(memoryId) => {
+            updateMemory(memoryId, "forget");
+          }}
+          onForgetRecent={(minutes) => {
+            link?.send("memories.forget_recent", { minutes });
+          }}
+          onClose={() => {
+            dispatch({ kind: "memory.close" });
           }}
         />
       )}

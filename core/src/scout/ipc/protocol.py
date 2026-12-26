@@ -41,7 +41,14 @@ OrbState = Literal[
     "speaking",
 ]
 Language = Literal["en-IN", "hi-IN", "hinglish"]
-Route = Literal["rule", "llm", "dictation"]
+Route = Literal["rule", "llm", "dictation", "panel"]
+"""How a request was decided.
+
+`panel` is a click the user made in one of Scout's own screens (T2.43): the
+task panel's tick and cross, the mode buttons. It runs the same tool the spoken
+route would, through the same Guard, and is recorded as its own route so that
+"the user clicked Done" and "the user said done" stay distinguishable in the
+audit log forever after."""
 ConfirmationKind = Literal["voice", "click", "typed"]
 RiskTier = Annotated[int, Field(ge=0, le=4)]
 Confidence = Annotated[float, Field(ge=0.0, le=1.0)]

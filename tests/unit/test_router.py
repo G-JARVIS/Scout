@@ -452,3 +452,85 @@ def test_the_rule_set_can_be_replaced_without_a_new_router() -> None:
 
     assert router.route("padhai mode").route == "rule"
     assert len(router.rules) == 1
+
+
+# --- A wording beats a template (T2.42) --------------------------------------
+
+
+def a_tie_router() -> RuleRouter:
+    """Two plugins that both answer to "start work mode": one wrote the words,
+    the other has a slot wide enough to swallow them."""
+    return RuleRouter(
+        [
+            Rule(
+                plugin="apps",
+                tool="open_app",
+                phrase="start {name}",
+                params={"name": {"type": "string"}},
+            ),
+            Rule(
+                plugin="modes",
+                tool="start_mode",
+                phrase="start work mode",
+                risk_tier=1,
+                params={"name": {"type": "string"}},
+                arguments={"name": "work"},
+            ),
+        ]
+    )
+
+
+def test_the_written_wording_wins_over_the_template() -> None:
+    """Both score 1.0: the slot leaves no word unaccounted for, so nothing in
+    the scoring can separate them. What separates them is that one phrase was
+    written for exactly these words."""
+    decision = a_tie_router().route("start work mode")
+
+    assert decision.route == "rule"
+    assert decision.intent == "modes.start_mode"
+    assert decision.arguments == {"name": "work"}
+
+
+def test_two_templates_at_the_same_score_are_still_a_tie() -> None:
+    """The rule is narrow on purpose: fewer slots, not "the first one".
+    Two phrases of the same shape go to the brain, as they always did."""
+    router = RuleRouter(
+        [
+            Rule(
+                plugin="apps",
+                tool="open_app",
+                phrase="open {name}",
+                params={"name": {"type": "string"}},
+            ),
+            Rule(
+                plugin="web",
+                tool="open_url",
+                phrase="open {url}",
+                params={"url": {"type": "string"}},
+            ),
+        ]
+    )
+
+    decision = router.route("open chrome")
+
+    assert decision.route == "llm"
+    assert "too close" in decision.reason
+
+
+def test_a_slot_only_used_in_an_argument_does_not_reach_the_tool() -> None:
+    """`web_search` takes a query and knows nothing about a city."""
+    router = RuleRouter(
+        [
+            Rule(
+                plugin="web",
+                tool="web_search",
+                phrase="{city} ka weather batao",
+                params={"query": {"type": "string"}},
+                arguments={"query": "{city} weather"},
+            )
+        ]
+    )
+
+    decision = router.route("pune ka weather batao")
+
+    assert decision.arguments == {"query": "pune weather"}

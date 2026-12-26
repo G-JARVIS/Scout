@@ -211,7 +211,7 @@ Silence and the 30 s limit are detected in the core, not the shell.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `command_id` | UUID | |
-| `route` | enum | `rule`, `llm`, `dictation`. |
+| `route` | enum | `rule`, `llm`, `dictation`, `panel`. `panel` is a click in one of Scout's screens, which runs as a turn like anything else (T2.43). |
 | `intent` | string or null | Matched intent for the rule route. |
 | `confidence` | number or null | Router confidence. |
 
@@ -284,7 +284,7 @@ One question only; the session stays open.
 | --- | --- | --- |
 | `confirmation_id` | UUID | |
 | `granted` | boolean | |
-| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the **core checks it** before the call runs: a kind the verdict does not accept is refused and recorded as a denial, however the panel was drawn (T2.22). |
+| `kind` | enum | `voice`, `click`, `typed`. Must be in `accepts`, and the core checks it **twice**: at this boundary, where a `granted` frame naming a kind the verdict does not accept is dropped and the confirmation stays open (T2.52), and again before the call runs, where it is refused and recorded as a denial (T2.22). A `granted: false` frame is honoured whatever kind it names -- a refusal is never the dangerous direction, and dropping it would leave the action waiting out its timeout. |
 | `typed_text` | string or null | Required when `kind` is `typed`. |
 
 ### `action.started` ←
@@ -556,6 +556,57 @@ ask. `tasks` is an array of `{ task_id, title, remind_at, status }`;
 | `task_id` | UUID | |
 | `status` | `done` or `cancelled` | The panel's two buttons. Answered with a fresh `tasks.listed`. |
 
+### `memories.listed` ←
+
+Sent when the set changes and once per connection, so the memory panel never
+has to ask (F15 §7). `memories` is an array of
+`{ memory_id, content, kind, importance, pinned, created_at }`; `kind` is
+`fact`, `preference`, `note` or `episode`, and `importance` is 1 to 5. The
+whole set, not the top five: the panel is where the user sees everything.
+
+### `memory.proposed` ←
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `proposal_id` | UUID | |
+| `content` | string | The line, in the words that would be saved. |
+| `kind` | enum | As above. |
+
+Nothing is written until the answer comes back, and a proposal nobody answers
+is never saved (F15 §4.2). A line that may not be saved at all -- a credential
+-- is never proposed, so there is no question whose yes would be refused.
+
+### `memory.approved` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `proposal_id` | UUID | |
+| `approved` | boolean | False drops the proposal and saves nothing. |
+
+### `memories.updated` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `memory_id` | UUID | |
+| `op` | enum | `edit`, `pin`, `unpin`, `forget`. |
+| `content` | string or null | The new line; only for `edit`, at most 500 characters. |
+
+`forget` runs the `memory` plugin's own tool, so a click is recorded on the
+`panel` route and appended to the audit chain like a spoken "forget that"
+(T2.43). `edit`, `pin` and `unpin` have no tool at all, deliberately: there is
+nothing the brain may do to a memory except read it. Answered with a fresh
+`memories.listed`.
+
+### `memories.forget_recent` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `minutes` | integer | 1 to 1440, default 60. The window the panel said it would forget. |
+
+"Forget the last hour" as a button (F15 §4.5). The window travels with the
+frame rather than being assumed, because the panel tells the user what it is
+about to do and the two have to agree.
+
 ### `briefing.ready` ←
 
 The start-up briefing (`F16-startup-briefing.md`). Sent once per run, when the
@@ -656,6 +707,8 @@ database, and never logged at any level: it is read once and dropped.
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
+| `memories.listed`, `memory.proposed` | ← |
+| `memory.approved`, `memories.updated`, `memories.forget_recent` | → |
 | `briefing.ready`, `draft.ready` | ← |
 | `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
 | `setup.status`, `models.progress`, `models.ready` | ← |

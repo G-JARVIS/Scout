@@ -60,11 +60,14 @@ A **mode** is a named list of steps the user defines once and starts by voice.
    What ending does take away is the ceiling, so `stop_mode` exists and is
    never itself blocked by a ceiling: a mode nobody can leave by voice would
    make Scout worse than no mode at all.
-7. Three modes ship: **study**, **coding** and **focus**. They are rows seeded
-   by a migration, not defaults in code, so deleting one deletes it for good
-   rather than until the next start. None of them opens anything only its
+7. Four modes ship: **study**, **coding**, **focus** and **work**. They are rows
+   seeded by a migration, not defaults in code, so deleting one deletes it for
+   good rather than until the next start. None of them opens anything only its
    author could want -- no college portal, no playlist -- because a default
-   that opens the wrong site is worse than one that opens nothing.
+   that opens the wrong site is worse than one that opens nothing. Work came
+   last (T2.42): the golden set had "start work mode" and "work mode shuru
+   karo" in it from the beginning and both went to the brain, because the mode
+   they name did not exist.
 
 ## 5. Interfaces
 
@@ -137,9 +140,9 @@ consequences follow in code:
   budget in §10 or reports which step is still going.
 - **AC8.** Given a mode with an empty `allowed_tools_json`, when it is running,
   then `stop_mode` still works.
-- **AC9.** Given a first run, then study, coding and focus exist, each with an
-  English and a Hinglish trigger phrase, and each runs on the plugins that
-  ship with Scout.
+- **AC9.** Given a first run, then study, coding, focus and work exist, each
+  with an English and a Hinglish trigger phrase, and each runs on the plugins
+  that ship with Scout.
 
 ## 9. Test plan
 
