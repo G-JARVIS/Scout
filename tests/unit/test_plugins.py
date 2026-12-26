@@ -62,6 +62,20 @@ class FakeAudio:
         self.level = percent
 
 
+class FakeDisplay:
+    def __init__(self, level: int = 60, *, working: bool = True) -> None:
+        self.level = level
+        self.working = working
+
+    async def brightness(self) -> int:
+        if not self.working:
+            raise CapabilityError("this screen does not report its brightness")
+        return self.level
+
+    async def set_brightness(self, percent: int) -> None:
+        self.level = percent
+
+
 class FakeClipboard:
     def __init__(self) -> None:
         self.text = ""
@@ -571,3 +585,134 @@ def test_the_shipped_tiers_are_what_the_specs_say(plugin: str, tool: str, tier: 
 
     assert declared is not None
     assert declared.tier is tier
+
+
+# --- A wording that carries its argument (T2.42) ------------------------------
+
+
+def a_media_manifest(folder: Path, phrase: str) -> Path:
+    folder.mkdir()
+    (folder / "plugin.toml").write_text(
+        'id = "media"\n[[tools]]\nname = "media_key"\ndescription = "d"\nrisk_tier = 1\n'
+        f"phrases = [{phrase}]\n"
+        "[tools.params]\n"
+        'key = { type = "string", enum = ["play_pause", "next"] }\n',
+        encoding="utf-8",
+    )
+    return folder
+
+
+def test_a_wording_may_declare_the_argument_it_means(tmp_path: Path) -> None:
+    folder = a_media_manifest(tmp_path / "media", '{ say = "next song", args = { key = "next" } }')
+
+    manifest = read_manifest(folder)
+
+    assert manifest.tools[0].phrases[0].say == "next song"
+    assert manifest.tools[0].phrases[0].arguments == {"key": "next"}
+    assert manifest.rules[0].arguments == {"key": "next"}
+
+
+def test_a_wording_setting_an_argument_the_tool_does_not_take_is_refused(
+    tmp_path: Path,
+) -> None:
+    folder = a_media_manifest(
+        tmp_path / "media", '{ say = "next song", args = { button = "next" } }'
+    )
+
+    with pytest.raises(ManifestError, match="does not take"):
+        read_manifest(folder)
+
+
+def test_a_wording_setting_a_value_the_schema_refuses_is_refused(tmp_path: Path) -> None:
+    """The reason to check it at load: `key = "nexT"` would route a wording to
+    a call that fails every single time somebody says it."""
+    folder = a_media_manifest(tmp_path / "media", '{ say = "next song", args = { key = "nexT" } }')
+
+    with pytest.raises(ManifestError, match="sets key"):
+        read_manifest(folder)
+
+
+def test_a_wording_with_no_say_is_refused(tmp_path: Path) -> None:
+    folder = a_media_manifest(tmp_path / "media", '{ args = { key = "next" } }')
+
+    with pytest.raises(ManifestError, match="no `say`"):
+        read_manifest(folder)
+
+
+# --- Volume by a step, not only by a level (T2.42) ---------------------------
+
+
+async def test_turning_the_volume_down_moves_it_from_where_it_was() -> None:
+    """ "turn the volume down" says nothing about a percentage, so the phrase
+    carries a step and the tool reads the level itself."""
+    audio = FakeAudio(level=40)
+    host = host_with(audio=audio)
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_volume", {"step": -10})
+
+    assert result is not None
+    assert result.succeeded
+    assert audio.level == 30
+    assert result.undo == {"percent": 40}
+
+
+async def test_a_step_past_the_end_stops_at_the_end() -> None:
+    audio = FakeAudio(level=5)
+    host = host_with(audio=audio)
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_volume", {"step": -10})
+
+    assert result is not None
+    assert audio.level == 0
+    assert result.message == "Volume is off"
+
+
+async def test_a_volume_with_neither_a_level_nor_a_step_is_refused() -> None:
+    """Both parameters are optional, so the Guard's schema check cannot catch
+    an empty call; the tool says what it needed instead of setting zero."""
+    host = host_with(audio=FakeAudio(level=40))
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_volume", {})
+
+    assert result is not None
+    assert not result.succeeded
+    assert result.code == "no_level"
+
+
+async def test_a_level_and_a_step_at_once_is_refused() -> None:
+    audio = FakeAudio(level=40)
+    host = host_with(audio=audio)
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_volume", {"percent": 30, "step": -10})
+
+    assert result is not None
+    assert result.code == "two_ways"
+    assert audio.level == 40, "nothing moved"
+
+
+async def test_the_brightness_moves_by_a_step_too() -> None:
+    """F7 §5 gives both tools a level and a step; only the volume had one."""
+    display = FakeDisplay(level=60)
+    host = host_with(display=display)
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_brightness", {"step": -10})
+
+    assert result is not None
+    assert result.succeeded
+    assert display.level == 50
+    assert result.undo == {"percent": 60}
+
+
+async def test_a_brightness_with_neither_a_level_nor_a_step_is_refused() -> None:
+    host = host_with(display=FakeDisplay(level=60))
+    host.load(PLUGINS / "system")
+
+    _, result = await host.call("system", "set_brightness", {})
+
+    assert result is not None
+    assert result.code == "no_level"

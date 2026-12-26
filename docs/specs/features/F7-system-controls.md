@@ -40,6 +40,13 @@ plans, and anything requiring elevation.
 5. Volume and brightness take an absolute percentage or a relative step. Out of
    range values are clamped, not refused: "volume 500" means "as loud as it
    goes", which is what the user meant.
+   The step is in the wording rather than in the words -- there is no number in
+   "turn the volume down" -- so the manifest's phrase carries it:
+   `{ say = "turn the volume down", args = { step = -10 } }`, ten points a
+   press, and "mute the volume" is the one relative word with an absolute
+   meaning, so it sets the percentage to zero (T2.42). Neither argument given
+   is a refusal with the reason said out loud, because both are optional and
+   the schema check cannot catch an empty call.
    This and `04-security-privacy.md` §4's "reject, never coerce" are both kept,
    because they are about different things (T1.23). The **schema** says
    `percent` is a whole number and refuses `"loud"`, a list or 30.5; the

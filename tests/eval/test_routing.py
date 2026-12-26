@@ -17,11 +17,17 @@ loudly; it answers confidently with the wrong tool, which is worse, and it is
 exactly what a confidence floor and a word-greedy slot cannot catch on their
 own.
 
-The other direction -- a `rule` row reaching its tool -- is asserted too, with
-the rows no phrase reaches today listed by name as expected failures. A phrase
-nobody has written is a gap in the plugins rather than a bug in the router, and
-naming each one keeps it a decision instead of a silence: the list only
-shortens, and a row that starts routing fails until it leaves the list.
+The other direction -- a `rule` row reaching its tool -- is asserted too. The
+list of rows no phrase reached used to live here, fourteen of them, each an
+expected failure with a name: "turn the volume down", "next song", "shut down
+the laptop", "pune ka weather batao". T2.42 wrote those phrases and the list is
+empty, so the parametrisation is plain again. A row that stops routing now
+fails, which is the point of having written them down.
+
+The router here is built the way the core builds it: every shipped plugin's
+phrases, **and** the trigger phrases of the modes the database ships with. The
+modes were the reason three of those fourteen rows could not pass however many
+phrases a plugin declared -- "study mode" is not a plugin phrase at all.
 """
 
 from __future__ import annotations
@@ -32,12 +38,16 @@ from typing import Any
 import pytest
 import yaml
 
+from scout.modes import rules_for
 from scout.plugins import read_manifest
 from scout.router import RuleRouter
+from scout.store import apply_migrations, open_database
+from scout.store.repositories import Store
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = REPOSITORY_ROOT / "tests" / "eval" / "commands.yaml"
 PLUGINS = REPOSITORY_ROOT / "plugins"
+KEY = "e" * 64
 
 
 def _rows() -> list[dict[str, Any]]:
@@ -55,7 +65,10 @@ def _manifests() -> list[Any]:
 
 MANIFESTS = _manifests()
 SPOKEN_FOR = frozenset(
-    tool.name for manifest in MANIFESTS for tool in manifest.tools if tool.phrases
+    [tool.name for manifest in MANIFESTS for tool in manifest.tools if tool.phrases]
+    # The modes' own tools are not declared by a plugin manifest: their phrases
+    # come from the database, and the pipeline answers them itself (T2.3).
+    + ["start_mode", "stop_mode"]
 )
 """Tools some plugin has written a phrase for.
 
@@ -65,34 +78,30 @@ by name rather than failed. They turn into coverage as the plugins land.
 """
 
 
-def _router() -> RuleRouter:
-    """Every phrase every shipped plugin declares, as the core loads them."""
+def _shipped_modes(directory: Path) -> list[Any]:
+    """The modes a fresh install has, read from the migrations themselves.
+
+    Not a copy of them: a mode added or renamed in a migration shows up here
+    without anybody remembering to update a fixture, which is what makes this
+    an answer about what ships (T2.42).
+    """
+    path = directory / "modes.db"
+    connection = open_database(path, KEY)
+    try:
+        apply_migrations(connection, path)
+        return list(Store(connection).modes.all())
+    finally:
+        connection.close()
+
+
+def _router(modes: list[Any]) -> RuleRouter:
+    """Every phrase the core loads: the plugins', and the modes' triggers."""
     rules = []
     for manifest in MANIFESTS:
         rules.extend(manifest.rules)
+    rules.extend(rules_for(modes))
     return RuleRouter(rules)
 
-
-KNOWN_GAPS: frozenset[str] = frozenset(
-    {
-        # Wordings the golden set has and no plugin declares a phrase for.
-        # T2.42 writes them; every one is a real thing to say.
-        "e004",  # "turn the volume up"
-        "e010",  # "turn the volume down"
-        "e011",  # "mute the volume"
-        "e014",  # "next song"
-        "e016",  # "shut down the laptop", not "the computer"
-        "e034",  # "study mode", with no verb in front of it
-        "e035",  # "start work mode" -- apps and modes both claim it, so it ties
-        "h004",  # "youtube pe lofi laga do"
-        "h006",  # "pune ka weather batao"
-        "h008",  # "awaaz kam karo"
-        "h010",  # "gaana rok do"
-        "h012",  # "screen lock kar do", a word away from the phrase
-        "h013",  # "laptop band kar do", not "computer band karo"
-        "h023",  # "work mode shuru karo"
-    }
-)
 
 ROWS = _rows()
 BRAIN = [row for row in ROWS if row["expected_route"] == "llm"]
@@ -100,8 +109,8 @@ RULE = [row for row in ROWS if row["expected_route"] == "rule"]
 
 
 @pytest.fixture(scope="module")
-def router() -> RuleRouter:
-    return _router()
+def router(tmp_path_factory: pytest.TempPathFactory) -> RuleRouter:
+    return _router(_shipped_modes(tmp_path_factory.mktemp("modes")))
 
 
 @pytest.mark.parametrize("row", BRAIN, ids=[row["id"] for row in BRAIN])
@@ -116,22 +125,7 @@ def test_a_brain_routed_command_does_not_reach_the_rule_route(
     )
 
 
-def _rule_rows() -> list[Any]:
-    return [
-        pytest.param(
-            row,
-            id=row["id"],
-            marks=pytest.mark.xfail(
-                strict=True, reason=f"T2.42: no phrase reaches {row['text']!r} yet"
-            )
-            if row["id"] in KNOWN_GAPS
-            else (),
-        )
-        for row in RULE
-    ]
-
-
-@pytest.mark.parametrize("row", _rule_rows())
+@pytest.mark.parametrize("row", RULE, ids=[row["id"] for row in RULE])
 def test_a_rule_routed_command_reaches_a_tool(router: RuleRouter, row: dict[str, Any]) -> None:
     """And the other direction, where a phrase exists for it."""
     wanted = set(row["expected_tool_calls"])

@@ -36,7 +36,7 @@ from scout.ipc.protocol import Route
 from scout.log import get_logger
 from scout.router.match import Match, match_rule
 from scout.router.numbers import number_in
-from scout.router.rules import Rule
+from scout.router.rules import Rule, filled
 
 __all__ = [
     "CONFIDENCE_FLOOR",
@@ -132,7 +132,7 @@ class RuleRouter:
 
         matches = sorted(
             (found for rule in self._rules if (found := match_rule(rule, text)) is not None),
-            key=lambda found: found.confidence,
+            key=_ranking,
             reverse=True,
         )
         if not matches:
@@ -153,7 +153,11 @@ class RuleRouter:
             (other for other in matches[1:] if other.intent != best.intent),
             None,
         )
-        if contender is not None and best.confidence - contender.confidence < TIE_MARGIN:
+        if (
+            contender is not None
+            and best.confidence - contender.confidence < TIE_MARGIN
+            and not _is_more_specific(best, contender)
+        ):
             decision = Decision(
                 route="llm",
                 confidence=best.confidence,
@@ -181,6 +185,29 @@ class RuleRouter:
         )
 
 
+def _ranking(match: Match) -> tuple[float, int, int]:
+    """How matches are ordered: confidence, then how specific the phrase is.
+
+    "start work mode" matches the mode's own trigger phrase and `open {name}`
+    at the same confidence, because the slot swallows "work mode" and leaves no
+    word unaccounted for. Scoring cannot separate them -- both describe the
+    sentence perfectly -- so what separates them is that one phrase was written
+    for exactly these words and the other is a template that happens to fit
+    (T2.42). Fewer slots first, then the longer phrase.
+    """
+    return (match.confidence, -len(match.rule.slots), len(match.rule.tokens))
+
+
+def _is_more_specific(best: Match, contender: Match) -> bool:
+    """Whether the winner is a deliberate wording and the runner-up a template.
+
+    Only this shape: strictly fewer slots. Two phrases with the same number of
+    slots at the same confidence are a real tie and go to the brain, which is
+    `03-command-pipeline.md` §1's rule and stays untouched.
+    """
+    return len(best.rule.slots) < len(contender.rule.slots)
+
+
 def _typed(match: Match) -> dict[str, Any]:
     """Turn captured words into the types the tool declared.
 
@@ -189,9 +216,16 @@ def _typed(match: Match) -> dict[str, Any]:
     exactly why the coercion that *is* wanted — "thirty" to 30 — has to be
     deliberate and declared rather than guessed at by the receiver.
     """
-    typed: dict[str, Any] = dict(match.rule.arguments)
+    typed: dict[str, Any] = {
+        name: filled(value, match.arguments) for name, value in match.rule.arguments.items()
+    }
     for name, words in match.arguments.items():
         declared = match.rule.params.get(name)
+        if name not in match.rule.params:
+            # A slot the tool does not declare, captured only to be put inside
+            # a fixed argument: "{city} ka weather batao" searches for "pune
+            # weather", and `web_search` never hears of a city (T2.42).
+            continue
         kind = declared.get("type") if isinstance(declared, dict) else None
         if kind in {"integer", "number"}:
             value = number_in(words)

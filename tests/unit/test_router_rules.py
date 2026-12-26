@@ -112,3 +112,105 @@ def test_an_apostrophe_keeps_its_word_together() -> None:
     """Split into "what" and "s", the phrase "what's the time" would match
     sentences about anything at all."""
     assert tokenise("what's") == ["what's"]
+
+
+# --- Phrases that carry their own arguments (T2.42) ---------------------------
+
+
+def test_a_phrase_table_carries_its_argument() -> None:
+    """ "next song" is `media_key` with `key = "next"`, and there is nowhere in
+    those two words for the key to be read from."""
+    rules = rules_from_manifest(
+        {
+            "id": "system",
+            "tools": [
+                {
+                    "name": "media_key",
+                    "risk_tier": 1,
+                    "params": {"key": {"type": "string"}},
+                    "phrases": [{"say": "next song", "args": {"key": "next"}}],
+                }
+            ],
+        }
+    )
+
+    assert [rule.phrase for rule in rules] == ["next song"]
+    assert rules[0].arguments == {"key": "next"}
+
+
+def test_both_phrase_forms_live_in_one_list() -> None:
+    rules = rules_from_manifest(
+        {
+            "id": "system",
+            "tools": [
+                {
+                    "name": "media_key",
+                    "risk_tier": 1,
+                    "params": {"key": {"type": "string"}},
+                    "phrases": ["pause", {"say": "next song", "args": {"key": "next"}}],
+                }
+            ],
+        }
+    )
+
+    assert [(rule.phrase, rule.arguments) for rule in rules] == [
+        ("pause", {}),
+        ("next song", {"key": "next"}),
+    ]
+
+
+def test_a_phrase_table_with_no_wording_is_refused() -> None:
+    with pytest.raises(RuleError, match="no `say`"):
+        rules_from_manifest(
+            {"id": "p", "tools": [{"name": "t", "phrases": [{"args": {"key": "next"}}]}]}
+        )
+
+
+def test_a_phrase_that_is_neither_a_wording_nor_a_table_is_refused() -> None:
+    with pytest.raises(RuleError, match="neither"):
+        rules_from_manifest({"id": "p", "tools": [{"name": "t", "phrases": [12]}]})
+
+
+def test_an_args_that_is_not_a_table_is_refused() -> None:
+    with pytest.raises(RuleError, match="not a table"):
+        rules_from_manifest(
+            {"id": "p", "tools": [{"name": "t", "phrases": [{"say": "do it", "args": "next"}]}]}
+        )
+
+
+def test_a_slot_used_only_in_an_argument_is_allowed() -> None:
+    """ "{city} ka weather batao" searches for "pune weather": the city is
+    captured to be put in the query, and `web_search` never takes a city."""
+    rules = rules_from_manifest(
+        {
+            "id": "web",
+            "tools": [
+                {
+                    "name": "web_search",
+                    "params": {"query": {"type": "string"}},
+                    "phrases": [
+                        {"say": "{city} ka weather batao", "args": {"query": "{city} weather"}}
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert rules[0].template_slots == frozenset({"city"})
+
+
+def test_an_argument_built_from_a_slot_the_phrase_lacks_is_refused() -> None:
+    """It could only ever produce the template itself as the argument."""
+    with pytest.raises(RuleError, match="which it does not capture"):
+        rules_from_manifest(
+            {
+                "id": "web",
+                "tools": [
+                    {
+                        "name": "web_search",
+                        "params": {"query": {"type": "string"}},
+                        "phrases": [{"say": "weather batao", "args": {"query": "{city} weather"}}],
+                    }
+                ],
+            }
+        )

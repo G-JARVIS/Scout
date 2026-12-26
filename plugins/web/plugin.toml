@@ -10,7 +10,24 @@ name = "open_url"
 description = "Open a web address in the default browser"
 risk_tier = 0
 undoable = false
-phrases = ["open the website {url}", "go to {url}"]
+# The named sites are literal phrases with the address in the phrase, because
+# "open youtube" is not a spoken URL and the apps plugin's "open {name}" would
+# otherwise take it and look for an installed application (T2.42). A literal
+# wording beats a slot wording at the same confidence, which is how the two
+# plugins stop tying.
+phrases = [
+    "open the website {url}",
+    "go to {url}",
+    { say = "open youtube", args = { url = "https://www.youtube.com" } },
+    { say = "youtube kholo", args = { url = "https://www.youtube.com" } },
+    { say = "open gmail", args = { url = "https://mail.google.com" } },
+    { say = "gmail kholo", args = { url = "https://mail.google.com" } },
+    { say = "open my email", args = { url = "https://mail.google.com" } },
+    { say = "open google", args = { url = "https://www.google.com" } },
+    { say = "open maps", args = { url = "https://maps.google.com" } },
+    { say = "open github", args = { url = "https://github.com" } },
+    { say = "open whatsapp web", args = { url = "https://web.whatsapp.com" } },
+]
 
 [tools.params]
 # format = "url" is what makes the Guard refuse file:, javascript: and
@@ -25,6 +42,9 @@ name = "web_search"
 description = "Search the web for something and show the results"
 risk_tier = 0
 undoable = false
+# The weather wordings build the query out of the words rather than passing
+# them through: "pune ka weather batao" is a search for "pune weather", and the
+# city is captured only to be put in the query (T2.42).
 phrases = [
     "search for {query}",
     "search the web for {query}",
@@ -32,6 +52,10 @@ phrases = [
     "look up {query}",
     "{query} search karo",
     "{query} dhoondo",
+    { say = "weather in {city}", args = { query = "{city} weather" } },
+    { say = "what is the weather in {city}", args = { query = "{city} weather" } },
+    { say = "{city} ka weather batao", args = { query = "{city} weather" } },
+    { say = "{city} ka mausam batao", args = { query = "{city} mausam" } },
 ]
 
 [tools.params]
@@ -48,8 +72,11 @@ phrases = [
     "play {query} on youtube",
     "search youtube for {query}",
     "youtube pe {query} chalao",
+    "youtube pe {query} laga do",
+    "youtube pe {query} lagao",
     "{query} chala do youtube pe",
     "{query} ka gaana chalao",
+    "{query} ka gaana laga do",
 ]
 
 [tools.params]

@@ -52,6 +52,26 @@ the floor on its own; a pointing word is no match at all. Without this, "open
 because the slot ate the sentence and left nothing for the penalty to charge
 for (T2.35).
 
+A phrase may also carry the argument its wording means, rather than capturing
+it: `{ say = "next song", args = { key = "next" } }`. Some wordings have the
+argument in the choice of words and nowhere in the words themselves -- "next
+song" is `media_key` with `key = "next"` -- and before T2.42 such a phrase
+routed to its tool with no arguments at all, which the schema check then refused
+a moment later. An argument may be built from a slot of its own phrase
+(`query = "{city} weather"` for "{city} ka weather batao"), and a slot used only
+that way is not passed to the tool. Every one of these is checked against the
+tool's declared parameters when the plugin loads, so a wording that could only
+ever fail is refused before it is ever said.
+
+**Two phrases that score the same, and one of them wrote the words.** Two rules
+within 0.05 of each other go to the brain -- except where the better one has
+strictly fewer slots. "start work mode" matches both the mode's own trigger
+phrase and `open {name}` at 1.0, because the slot swallows "work mode" and
+leaves no word unaccounted for; nothing in the scoring can separate them, and
+what does is that one phrase was written for exactly these words while the other
+is a template that happens to fit (T2.42). Same number of slots at the same
+confidence is still a real tie and still goes to the brain.
+
 ### Brain route
 
 The LLM is given, and only:
@@ -142,7 +162,7 @@ confirmation kind, status and undo data. Schema in `06-data-model.md`.
 
 - A tool that passes the 10 s timeout is given up on by the loop but is **not** stopped: a plugin's own call may still be running, and nothing in the spec says what should happen to it. In v0.1 it is left to finish and its result discarded (T1.18).
 - The wake word and the hotkey can both fire; the spec does not define what happens if a trigger arrives while a request is already in flight (queue, ignore, or cancel and restart?).
-- ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead.
+- ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead, unless the better one has strictly fewer slots (T2.42).
 - `F2-speech-to-text.md` §11 expects "what's the time" to take the **rule** route and call **no tool**. Nothing in F1 to F9 declares a tool that answers it, and a rule names a plugin and a tool, so there is currently nothing for that row to route to. Either a plugin declares a clock tool or the rule route needs a reply-only kind of rule. Not invented either way (T1.12).
 - Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
 - ~~The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?~~ **Answered in T2.36:** it does not pause. `commands.total_ms` is the whole turn including the wait, because a turn is what the user lived through; the wait is recorded separately as the `confirm` stage so that a latency report can take it out. The confirmation's own 60 s timeout already bounds it.

@@ -84,7 +84,13 @@ name = "play"
 description = "Search YouTube and play the top result"
 risk_tier = 0
 undoable = false
-phrases = ["play {query} on youtube", "youtube pe {query} chalao"]
+phrases = [
+    "play {query} on youtube",
+    "youtube pe {query} chalao",
+    # A wording may carry the argument it means, where the words do not hold it
+    # (T2.42). `args` is checked against `[tools.params]` when the plugin loads.
+    { say = "play something", args = { query = "lofi" } },
+]
 
 [tools.params]
 query = { type = "string", maxLength = 200 }
@@ -115,6 +121,8 @@ absent, not merely refused.
 5. Load.
 
 The `phrases` feed the rule router; the tool `description` fields feed the LLM.
+A phrase is a wording, or a `{ say = "...", args = { ... } }` table where the
+wording itself determines an argument.
 
 ### Permission scopes (v1)
 
