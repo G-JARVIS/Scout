@@ -18,6 +18,10 @@ actions.
 | Performance | benchmarks | Latency per stage on the reference laptop, tracked per release |
 | Manual | checklist | Install, update, mic test, top 20 commands, uninstall |
 
+No suite may act on the computer it runs on. `tests/machine.py` refuses the calls
+and fails the test that made one; `@pytest.mark.real_machine` lifts it for a test
+that has to, and nothing carries it today (T2.65).
+
 ### Evaluation suite
 
 - 100 golden commands: **60 English, 40 Hinglish**.

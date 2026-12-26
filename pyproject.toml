@@ -119,6 +119,7 @@ addopts = [
 markers = [
     "eval: golden command from the evaluation suite",
     "safety: prompt-injection case from the safety suite",
+    "real_machine: acts on the computer it runs on; lifts the guard in tests/machine.py",
 ]
 filterwarnings = ["error"]
 

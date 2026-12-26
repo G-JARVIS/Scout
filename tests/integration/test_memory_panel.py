@@ -50,7 +50,11 @@ def connection(tmp_path: Path, credential_store: object) -> Connection:
 
 
 @pytest.fixture
-async def session(connection: Connection, monkeypatch: pytest.MonkeyPatch) -> Any:
+async def session(
+    connection: Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    machine: object,
+) -> Any:
     sent: list[Frame] = []
 
     async def collect(frame: Frame) -> None:

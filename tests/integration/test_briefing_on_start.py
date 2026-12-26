@@ -31,6 +31,9 @@ from scout.store import Connection, apply_migrations, open_database
 from scout.store.models import Task
 from scout.store.repositories import Store
 
+pytestmark = pytest.mark.usefixtures("machine")
+"""Every session here is the core's own; the computer it acts on is not."""
+
 KEY = "f" * 64
 
 

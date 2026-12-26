@@ -10,14 +10,39 @@ It moved up from `tests/unit/` in T1.34 for the second of those reasons. While
 it sat in one suite, a test in another suite that opened the database reached
 the real keyring -- which fails in CI and succeeds, invisibly, on a developer's
 own machine. The rule the docstring already stated only holds from the root.
+
+The machine guard is here for the same reason. `tests/machine.py` says what it
+stops, and why it has to fail the test as well as refuse the call.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterator
 
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
+
+from tests.machine import MACHINE, MARKER, MachineGuard
+
+
+def pytest_configure() -> None:
+    """Before collection, so that importing a test module is covered too."""
+    MACHINE.install()
+
+
+def pytest_unconfigure() -> None:
+    MACHINE.uninstall()
+
+
+@pytest.fixture(autouse=True)
+def machine_guard(request: pytest.FixtureRequest) -> Iterator[MachineGuard]:
+    """Fail any test that tried to act on this computer, unless it is marked."""
+    with MACHINE.around(allowed=request.node.get_closest_marker(MARKER) is not None):
+        yield MACHINE
+    if attempts := MACHINE.taken():
+        pytest.fail(f"this test tried to act on the computer: {', '.join(attempts)}")
 
 
 class InMemoryKeyring(KeyringBackend):
