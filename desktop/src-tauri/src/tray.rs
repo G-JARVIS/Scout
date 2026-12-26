@@ -33,6 +33,15 @@ pub const EVENT_QUIT: &str = "scout://quit";
 /// there has to be a click to make (T2.3).
 pub const EVENT_PLUGINS: &str = "scout://show-plugins";
 
+/// Emitted when "What Scout remembers" is chosen: the webview opens the memory
+/// panel.
+///
+/// Here for the same reason as Plugins (T2.20). The `memory` plugin refuses to
+/// forget anything in a turn that has read the screen or a page and tells the
+/// user they can still forget it from the panel -- so there has to be a way to
+/// open the panel that does not go through saying anything to Scout.
+pub const EVENT_MEMORY: &str = "scout://show-memory";
+
 /// Exit the shell, once the webview has stopped the core.
 ///
 /// Quitting is two steps in a fixed order -- stop the child, then exit -- and
@@ -54,8 +63,9 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let mute = MenuItem::with_id(app, "mute", "Mute the microphone", true, None::<&str>)?;
     let wake = MenuItem::with_id(app, "wake", "Turn off the wake word", true, None::<&str>)?;
     let plugins = MenuItem::with_id(app, "plugins", "Plugins", true, None::<&str>)?;
+    let memory = MenuItem::with_id(app, "memory", "What Scout remembers", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &memory, &quit])?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
         tauri::Error::InvalidIcon(std::io::Error::other("no default window icon"))
@@ -101,6 +111,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
             "plugins" => {
                 let _ = app.emit(EVENT_PLUGINS, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "memory" => {
+                let _ = app.emit(EVENT_MEMORY, ());
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();

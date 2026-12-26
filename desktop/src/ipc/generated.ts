@@ -43,6 +43,8 @@ export type MutateResource = "memories" | "tasks" | "plugins" | "providers";
 
 export type TaskStatus = "open" | "done" | "cancelled";
 
+export type MemoryKind = "fact" | "preference" | "note" | "episode";
+
 export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "internal";
 
 export interface HelloPayload {
@@ -352,6 +354,40 @@ export interface TasksUpdatedPayload {
   status: "done" | "cancelled";
 }
 
+export interface MemoriesForgetRecentPayload {
+  minutes: number;
+}
+
+export interface MemoriesListedPayload {
+  memories: MemoryRow[];
+}
+
+export interface MemoryRow {
+  memory_id: string;
+  content: string;
+  kind: MemoryKind;
+  importance: number;
+  pinned: boolean;
+  created_at: string;
+}
+
+export interface MemoriesUpdatedPayload {
+  memory_id: string;
+  op: "edit" | "pin" | "unpin" | "forget";
+  content: string | null;
+}
+
+export interface MemoryApprovedPayload {
+  proposal_id: string;
+  approved: boolean;
+}
+
+export interface MemoryProposedPayload {
+  proposal_id: string;
+  content: string;
+  kind: MemoryKind;
+}
+
 export interface SuggestionOfferedPayload {
   suggestion_id: string;
   command_id: string;
@@ -619,6 +655,31 @@ export interface TasksUpdatedMessage extends EnvelopeBase {
   payload: TasksUpdatedPayload;
 }
 
+export interface MemoriesForgetRecentMessage extends EnvelopeBase {
+  type: "memories.forget_recent";
+  payload: MemoriesForgetRecentPayload;
+}
+
+export interface MemoriesListedMessage extends EnvelopeBase {
+  type: "memories.listed";
+  payload: MemoriesListedPayload;
+}
+
+export interface MemoriesUpdatedMessage extends EnvelopeBase {
+  type: "memories.updated";
+  payload: MemoriesUpdatedPayload;
+}
+
+export interface MemoryApprovedMessage extends EnvelopeBase {
+  type: "memory.approved";
+  payload: MemoryApprovedPayload;
+}
+
+export interface MemoryProposedMessage extends EnvelopeBase {
+  type: "memory.proposed";
+  payload: MemoryProposedPayload;
+}
+
 export interface SuggestionOfferedMessage extends EnvelopeBase {
   type: "suggestion.offered";
   payload: SuggestionOfferedPayload;
@@ -662,6 +723,9 @@ export type ToCoreMessage =
   | DataEraseMessage
   | BriefingDismissedMessage
   | TasksUpdatedMessage
+  | MemoriesForgetRecentMessage
+  | MemoriesUpdatedMessage
+  | MemoryApprovedMessage
   | SuggestionAnsweredMessage;
 
 export type ToShellMessage =
@@ -691,6 +755,8 @@ export type ToShellMessage =
   | BriefingReadyMessage
   | DraftReadyMessage
   | TasksListedMessage
+  | MemoriesListedMessage
+  | MemoryProposedMessage
   | SuggestionOfferedMessage
   | MetricsUpdatedMessage
   | ErrorMessage;

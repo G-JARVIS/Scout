@@ -206,3 +206,16 @@ Still open after T2.19:
   nothing unverified is loaded. With the files absent it does not fetch them:
   it raises, and `Keeper` falls back to matching words, which is the same
   behaviour a core with no model configured already had.
+- The panel and its five frames landed in T2.20: the set is pushed on every
+  change, editing and pinning go straight to the keeper, forgetting goes
+  through the `memory` tool so a click is in the audit chain (T2.43), and
+  "forget the last hour" is a button that asks first. The tray opens it,
+  because §6's refusal in an untrusted turn tells the user to use the panel and
+  a user who has just been refused is not going to be able to ask for it out
+  loud.
+- **What is worth proposing, and when, is still undecided.** §4.2 names two
+  paths in and only one of them is built: an explicit "remember ..." saves, and
+  the proposal path has every piece except the judgement. `propose_memory` on
+  the core holds a line and asks; nothing calls it yet. A heuristic that
+  proposes the wrong things is worse than a Scout that proposes nothing, so it
+  is recorded as T3.21 rather than guessed at here.

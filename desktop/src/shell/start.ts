@@ -51,6 +51,24 @@ export function onPluginsRequested(open: () => void): () => void {
   };
 }
 
+/**
+ * Subscribes to the tray's "What Scout remembers" item (T2.20).
+ *
+ * The panel is reachable without saying anything, which is the point: F15 §6
+ * refuses a spoken "forget that" in a turn that has read a page, and the
+ * refusal says to use the panel.
+ */
+export function onMemoryRequested(open: () => void): () => void {
+  const pending = listen("scout://show-memory", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
   const link = new SupervisorLink();
