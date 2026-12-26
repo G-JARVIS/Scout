@@ -188,8 +188,10 @@ async def main(argv: Sequence[str] | None = None) -> int:
             session.build(settings, connection)
             retention = RetentionJob(connection, logs_dir=paths.logs_dir)
             await retention.start()
-            await session.server.start()
+            # In this order, so that a shell which connects at once is told
+            # about plugins that have been looked for.
             await session.start()
+            await session.server.start()
             try:
                 await _until_stopped()
             finally:
@@ -363,7 +365,7 @@ class _Session:
 
         # A mode's timer is a reminder like any other, so both go through one
         # scheduler (T2.16).
-        self.reminders = Reminders(connection, send=self._send)
+        self.reminders = Reminders(connection, send=self._deliver)
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
         self.modes = ModeRunner(
@@ -416,17 +418,29 @@ class _Session:
     async def start(self) -> None:
         """What has to happen before the first frame, not at build time.
 
-        Three things, and all of them need the server up. Reminders are read
-        back from the table (F14 §4.5: the ones whose time passed while Scout
-        was off fire once, and firing means sending a frame), the open tasks
-        are announced so the panel never has to ask, and the plugin folders
-        are looked at -- a pending plugin is something the user is asked
-        about, and asking needs somewhere to ask (F10 §4.3).
+        Reminders are read back from the table (F14 §4.5) and the plugin
+        folders are looked at (F10 §4.2). Nothing is sent, because the shell
+        has not connected and a frame with nobody to read it is dropped: what
+        was found here is said in `_send_state`, when it has.
         """
         if self.reminders is not None:
             await self.reminders.start()
+        if self.plugins is not None:
+            self.plugins.discover()
+
+    async def _send_state(self) -> None:
+        """What a shell that just connected has to be told (T2.56).
+
+        The lists go out on every connection, because a shell that restarted
+        has none of them. A missed reminder goes out once: the user who was
+        told does not need telling again because a window did. It comes after
+        the tasks, since the panel it opens is the one that shows them.
+        """
         await self._announce_tasks()
-        await self._rescan()
+        await self._announce_plugins()
+        await self._announce_memories()
+        if self.reminders is not None:
+            await self.reminders.deliver_missed()
 
     async def _panel_frame(self, frame: Frame) -> bool:
         """What a panel click asks for. True if this frame was one of those.
@@ -593,7 +607,14 @@ class _Session:
         """Look at the folders again and tell the shell what is there."""
         if self.plugins is None:
             return
-        listed = self.plugins.discover()
+        self.plugins.discover()
+        await self._announce_plugins()
+
+    async def _announce_plugins(self) -> None:
+        """Send the plugins last found, and ask about each one that is waiting."""
+        if self.plugins is None:
+            return
+        listed = self.plugins.listed
         await self._send_plugins(listed)
         for row in listed:
             if row.state == "pending" and row.permissions:
@@ -802,6 +823,7 @@ class _Session:
             # cannot know what setup still needs until the core says, and a
             # shell that restarted mid-wizard has to pick the step back up.
             self._start(self._send_setup_status())
+            self._start(self._send_state())
             return True
         if await self._setup_frame(frame):
             return True
@@ -1007,8 +1029,11 @@ class _Session:
         )
 
     async def _send(self, frame: Frame) -> None:
-        if self.server is not None:
-            await self.server.send(frame)
+        await self._deliver(frame)
+
+    async def _deliver(self, frame: Frame) -> bool:
+        """`_send`, for the one sender that has to know whether it arrived."""
+        return self.server is not None and await self.server.send(frame)
 
 
 class _Throttle:

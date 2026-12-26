@@ -48,8 +48,9 @@ class Shell:
     def __init__(self) -> None:
         self.frames: list[Any] = []
 
-    async def send(self, frame: Any) -> None:
+    async def send(self, frame: Any) -> bool:
         self.frames.append(frame)
+        return True
 
     def of(self, kind: type[Any]) -> list[Any]:
         return [frame.payload for frame in self.frames if isinstance(frame, kind)]
@@ -170,7 +171,8 @@ async def test_a_reminder_missed_while_the_core_was_off_arrives_at_the_next_star
     reminders = Reminders(connection, send=shell.send)
 
     await reminders.start()
-    fired = await shell.wait_for_a_reminder()
+    await reminders.deliver_missed()
+    [fired] = shell.of(m.ReminderFired)
     await reminders.stop()
 
     assert fired.title == "call the bank"

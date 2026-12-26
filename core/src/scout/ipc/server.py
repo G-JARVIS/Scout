@@ -170,18 +170,25 @@ class IpcServer:
         self._closed.set()
         log.info("ipc.stopped")
 
-    async def send(self, frame: Frame) -> None:
+    async def send(self, frame: Frame) -> bool:
         """Send one frame to the shell, if it is connected.
 
         A frame sent while nothing is connected is dropped rather than queued:
-        the shell asks for the state it needs when it connects, and a queue of
-        stale orb states delivered on reconnect would be worse than none.
+        the shell is told the state it needs when it says `hello`, and a queue
+        of stale orb states delivered on reconnect would be worse than none.
+
+        Returns:
+            Whether there was an open connection to write it to. Most frames
+            are worth nothing late and their senders ignore this; a reminder is
+            the one that has to be kept until somebody hears it (F14 §4.5).
         """
         if self._connection is None:
             log.debug("ipc.dropped_frame", type=getattr(frame, "type", "?"))
-            return
+            return False
         with contextlib.suppress(ConnectionClosed):
             await self._connection.send(frame.model_dump_json())
+            return True
+        return False
 
     def _check_origin(self, connection: ServerConnection, request: Request) -> Response | None:
         """Reject a bad origin before reading a frame.
