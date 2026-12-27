@@ -1,0 +1,9 @@
+"""The part of psutil that `scripts/bench_start.py` uses."""
+
+class _Memory:
+    private: int
+
+class Process:
+    def __init__(self, pid: int | None = None) -> None: ...
+    def children(self, recursive: bool = False) -> list[Process]: ...
+    def memory_info(self) -> _Memory: ...

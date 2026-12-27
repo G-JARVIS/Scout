@@ -103,6 +103,14 @@ jobs:
           uv run --project core pytest
           --cov --cov-report=term-missing --cov-report=xml
 
+      # A library imported at the start costs every user a second and tens of
+      # megabytes, and no test notices. The budgets are in 07-quality.md section 2.
+      - name: Start time and idle memory
+        timeout-minutes: 5
+        run: >
+          uv run --project core python scripts/bench_start.py
+          --check --no-models
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
