@@ -73,8 +73,18 @@ export.
 | Sessions without a crash | 99% or more |
 | Setup time for a new user | under 10 minutes |
 | Friends still using it in week 8 | all beta users |
+| Core start, from starting the process to accepting the shell | under 6 s |
+| Core memory, set aside while idle, wake word off | under 250 MB, or 90 MB without the speech models |
 
 Per-stage latency targets are in `03-command-pipeline.md` §7.
+
+The last two rows are ours and not the design spec's, which gives neither (T3.38).
+Measured on an i5-12500H, plugged in: 4.5 s and 175 MB with the speech models, 3.2 s and
+54 MB without. The budgets leave room above that, so that they fail when something large is
+loaded at the start and not when a computer is busy. `scripts/bench_start.py --check`
+holds them. CI runs it without models and allows 20 s for the start, because its
+runners are slower than any laptop; the release runs it on the built core. Before a
+release, somebody runs it on a laptop that has the models.
 
 ## 3. Release gates
 

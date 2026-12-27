@@ -66,6 +66,7 @@ uv run --project core pytest tests/eval tests/safety
 # models      download what models.toml pins; --check verifies what is installed
 uv run --project core python scripts/fetch_models.py
 uv run --project core python scripts/bench_stt.py   # transcription against its budget
+uv run --project core python scripts/bench_start.py --check  # start and idle memory
 
 # run
 uv run --project core python -m scout   # core alone

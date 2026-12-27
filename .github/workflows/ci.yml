@@ -103,6 +103,15 @@ jobs:
           uv run --project core pytest
           --cov --cov-report=term-missing --cov-report=xml
 
+      # A library imported at the start costs every user a second and tens of
+      # megabytes, and no test notices. The memory budget is the specification's; a
+      # shared runner gets longer to start than a laptop does.
+      - name: Start time and idle memory
+        timeout-minutes: 5
+        run: >
+          uv run --project core python scripts/bench_start.py
+          --check --no-models --start-limit 20
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
