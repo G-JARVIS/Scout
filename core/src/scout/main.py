@@ -146,6 +146,7 @@ from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
 from scout.store.usage import UsageFilter, count_command, count_what_is_kept, read_usage
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
+from scout.suggest import Suggestions
 from scout.tts import PiperTts, Speaker, SpeechError
 from scout.when import today_in
 
@@ -377,6 +378,7 @@ class _Session:
         #: What thinks and what transcribes, kept to say which they are (F22).
         self._provider: Provider | None = None
         self._transcriber: Transcriber | None = None
+        self.suggestions: Suggestions | None = None
         #: Set when the core should stop by itself.
         self.stopped = asyncio.Event()
         #: The rows are gone, and the files are to go once nothing has them open.
@@ -452,8 +454,17 @@ class _Session:
             memory=self.memory,
             offer_memory=self._offer_memory,
             session_id=start_session(connection, channel="voice"),
+            started=self._started,
             finished=self._finished,
             mask_sensitive=settings.mask_sensitive,
+        )
+        self.suggestions = Suggestions(
+            connection,
+            host=host,
+            guard=guard,
+            send=self._send,
+            wanted=lambda: self._settings is not None and self._settings.suggestions,
+            modes=self.modes.names,
         )
         log.info(
             "core.built",
@@ -489,6 +500,7 @@ class _Session:
         the tasks, since the panel it opens is the one that shows them.
         """
         await self._announce_provider()
+        await self._announce_suggestions()
         await self._announce_tasks()
         await self._announce_plugins()
         await self._announce_memories()
@@ -527,6 +539,15 @@ class _Session:
             self._start(self._forget_recent(frame.payload))
         elif isinstance(frame, ActionUndo):
             self._start(self._undo(frame))
+        elif isinstance(frame, m.SuggestionAnswered):
+            if self.suggestions is not None and self.pipeline is not None:
+                self._start(
+                    self.suggestions.answer(
+                        frame.payload.suggestion_id,
+                        accepted=frame.payload.accepted,
+                        pipeline=self.pipeline,
+                    )
+                )
         else:
             return False
         return True
@@ -983,14 +1004,29 @@ class _Session:
             )
         )
 
-    async def _finished(self, outcomes: Outcomes, _decision: Decision) -> None:
-        """Count a command that is over, and say so to an open dashboard (F23 §4.1)."""
-        if self._connection is None or self._settings is None or self.erased:
+    def _started(self) -> None:
+        """The user did something else, so an offer that was waiting is over (F21 §4.6)."""
+        if self.suggestions is not None:
+            self.suggestions.drop()
+
+    async def _finished(self, outcomes: Outcomes, decision: Decision) -> None:
+        """What happens once a command is over. None of it is worth a command that worked."""
+        if self.erased:
+            return
+        await self._count(outcomes)
+        if self.suggestions is not None:
+            try:
+                await self.suggestions.after(outcomes, decision)
+            except DatabaseError as error:
+                log.warning("suggestion.not_offered", problem=error)
+
+    async def _count(self, outcomes: Outcomes) -> None:
+        """Count a command, and say so to an open dashboard (F23 §4.1)."""
+        if self._connection is None or self._settings is None:
             return
         try:
             day = count_command(self._connection, str(outcomes.command_id), self._settings.timezone)
         except DatabaseError as error:
-            # A number is not worth a command that already worked.
             log.warning("usage.not_counted", problem=error)
             return
         if day is not None:
@@ -1202,6 +1238,17 @@ class _Session:
         self.pipeline.models_changed(self._provider, self._transcriber)
         await self._announce_provider(note)
 
+    async def _announce_suggestions(self) -> None:
+        """Whether offers are on, which the switch in the panel has to show."""
+        if self._settings is not None:
+            await self._send(
+                m.SettingsChanged(
+                    payload=m.SettingsChangedPayload(
+                        key="suggestions", value=self._settings.suggestions
+                    )
+                )
+            )
+
     async def _announce_provider(self, note: str | None = None) -> None:
         if self._settings is None:
             return
@@ -1249,6 +1296,8 @@ class _Session:
         if self._folders is not None:
             self._folders.choose(updated.file_folders)
         await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
+        if key == "suggestions" and not updated.suggestions and self.suggestions is not None:
+            self.suggestions.drop()
         if key in {"offline", "provider", "stt_engine"}:
             await self._use_models(was=was, note=note)
         await self._send_setup_status()

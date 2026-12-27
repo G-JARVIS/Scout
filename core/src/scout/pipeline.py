@@ -285,6 +285,7 @@ class Pipeline:
         offer_memory: MemoryOffer | None = None,
         typist: Typist | None = None,
         session_id: str | None = None,
+        started: Callable[[], None] | None = None,
         finished: Finished | None = None,
         clock: Callable[[], float] = time.monotonic,
         mask_sensitive: bool = True,
@@ -301,6 +302,7 @@ class Pipeline:
         self._offer_memory = offer_memory
         self._typist = typist
         self._session_id = session_id
+        self._started = started
         self._finished = finished
         self._clock = clock
         self._mask = mask_sensitive
@@ -554,6 +556,8 @@ class Pipeline:
             with suppress(asyncio.CancelledError):
                 await self._running
 
+        if self._started is not None:
+            self._started()
         self._cancellation = Cancellation()
         task = asyncio.ensure_future(work())
         self._running = task

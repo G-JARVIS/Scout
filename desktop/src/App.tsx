@@ -23,6 +23,7 @@ import { WhereItGoes } from "./privacy/WhereItGoes";
 import { PluginsPanel } from "./plugins/PluginsPanel";
 import { MemoryPanel } from "./memory/MemoryPanel";
 import { MemoryProposal } from "./memory/MemoryProposal";
+import { SuggestionCard } from "./suggestions/SuggestionCard";
 import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
 import { UsagePanel } from "./usage/UsagePanel";
@@ -270,6 +271,19 @@ export default function App({
     [link],
   );
 
+  const suggestion = state.suggestion;
+  const answerSuggestion = useCallback(
+    (accepted: boolean) => {
+      if (suggestion === null) return;
+      link?.send("suggestion.answered", { suggestion_id: suggestion.suggestion_id, accepted });
+      dispatch({ kind: "suggestion.over" });
+    },
+    [link, suggestion],
+  );
+  const dropSuggestion = useCallback(() => {
+    dispatch({ kind: "suggestion.over" });
+  }, []);
+
   const storeKey = useCallback(
     async (provider: string, key: string): Promise<void> => {
       if (storeProviderKey === undefined) {
@@ -313,6 +327,17 @@ export default function App({
     <main data-testid="scout-root" className="h-full w-full">
       <Orb view={state.view} level={state.level} />
       <WhereItGoes provider={state.provider} />
+      {suggestion === null ? null : (
+        <SuggestionCard
+          offer={suggestion}
+          onAnswer={answerSuggestion}
+          onStop={() => {
+            answerSuggestion(false);
+            changeSetting("suggestions", false);
+          }}
+          onGone={dropSuggestion}
+        />
+      )}
       <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
@@ -403,6 +428,7 @@ export default function App({
           <PrivacySettings
             provider={state.provider}
             problem={state.providerProblem}
+            suggestionsOn={state.suggestionsOn}
             onSetting={changeSetting}
           />
         </UsagePanel>

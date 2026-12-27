@@ -184,7 +184,7 @@ for, not promises the beta is breaking.
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
 | T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
-| T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
+| T3.13 | Suggestions: at most one per command and one in ten minutes, silence counts as no | F21 | BD | Done |
 | T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Done, not yet tried against a real Ollama |
 | T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Done |
 | T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Done |

@@ -185,6 +185,9 @@ class Settings(BaseModel):
     # that turning this off brings them back.
     offline: bool = False
 
+    # Offer one next step after some commands (F21).
+    suggestions: bool = True
+
     # What a day of the model may cost, over every provider. A provider's own row
     # may name another figure. There is no value for "no limit": the point of it
     # is the loop nobody is watching (`04-security-privacy.md` §3).

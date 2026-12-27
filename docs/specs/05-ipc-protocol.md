@@ -460,6 +460,9 @@ Which store a key is written to depends on the key, and the core decides
 `ui.*` key to the `settings` table. Anything else is **refused** rather than
 stored -- the set of keys the shell can reach is a boundary, not a convenience.
 
+The core also sends `suggestions` when a shell connects, so that its switch shows
+what is so (F21).
+
 `offline` = `true` is the one that can be turned down for a reason outside the
 frame. The core looks for a model in Ollama first; when there is none it changes
 nothing, sends `error` with `provider_unavailable` and no `command_id`, and no

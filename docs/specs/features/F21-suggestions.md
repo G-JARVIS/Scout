@@ -33,17 +33,24 @@ question. Tips about Scout's features.
    is the usual case.
 2. The table ships with Scout. It is not written by the model or by plugins: an
    offer the model made up after reading a page would be the page's offer.
-3. An offer is made only when all of these hold: the command finished `ok`, the
-   turn read nothing untrusted, no other question is waiting, the tool it would run
-   is T0 or T1 and is loaded, and the current mode allows it.
+
+   | After | Offers |
+   | --- | --- |
+   | `files.open_file` | `modes.start_mode` with `focus`, while there is a mode of that name |
+   | `modes.stop_mode` | `tasks.list_tasks` |
+3. An offer is made only when all of these hold: the command took the **rule route**
+   and finished `ok`, the tool it would run is T0 or T1 and is loaded, the current
+   mode allows it, and **nothing was offered in the last ten minutes**. A turn the
+   model ran has read a tool's answer, which is content from outside.
 4. `suggestion.offered` carries one short line, shown under the reply. It is not
    spoken (§12).
 5. **Yes is a click.** The core then runs the offered command as a new turn on the
    `panel` route, through the Guard like any other.
 6. **Silence is no.** The offer goes away after 15 s, or as soon as the user does
-   anything else. The microphone is not opened to wait for an answer: nothing is
+   anything else. A yes that comes later runs nothing. The microphone is not opened to wait for an answer: nothing is
    recorded before a trigger (`03-command-pipeline.md` §1).
-7. Each offer is a row in `suggestions`: `accepted` is 1, 0 or null for ignored.
+7. Each offer is a row in `suggestions`: `accepted` is 1, 0 or null for ignored. It
+   is written as ignored when the offer is made, so silence needs nothing to happen.
 8. An accepted offer does not lead to another one. A chain of offers is a
    background agent with extra steps.
 
@@ -53,7 +60,8 @@ question. Tips about Scout's features.
 | --- | --- | --- |
 | ← | `suggestion.offered` | `suggestion_id`, `command_id`, `text`. In the protocol; the core never sends it yet |
 | → | `suggestion.answered` | `accepted`. Silence is not sent |
-| → | `settings.set` | On or off; the key is new |
+| → | `settings.set` | On or off: `suggestions` |
+| ← | `settings.changed` | Also sent at connect, so that the switch shows what is so |
 
 This feature adds no tools.
 
@@ -133,15 +141,14 @@ These stay out of the golden set for now (F17 §11).
 
 ## 12. Open questions
 
-- **What fills the table?** The design spec has one example, a focus timer after
-  opening an assignment, and it needs Scout to know the file is an assignment. A
-  table keyed on the tool alone knows only that a file was opened. The first
-  entries should come from the team's own use.
-- **§4.3 rules out that same example.** Every tool result marks a brain turn
-  untrusted, so finding a file and opening it ends in a turn that may offer
-  nothing. As written, only commands on the rule route ever get an offer. Letting
-  the offer through is safe if the table alone decides it, but it is a change to
+- **What else belongs in the table?** It starts with two entries. The design spec's
+  example is a focus timer after opening an assignment. Scout knows only that a file
+  was opened, so it offers one after any file, and the wait of ten minutes is what
+  keeps that bearable. More entries should come from the team's own use.
+- **Most commands the model handles get no offer**, since only the rule route does.
+  Letting them through is safe if the table alone decides, but it is a change to
   what "untrusted" stops, and so not one to make quietly.
+- Is ten minutes right? Assumed.
 - **Rules or the model?** A model would make better offers, at the cost of a call
   after every command and of a way in for whatever the turn read. Assumed: rules.
 - Is an offer spoken? The design spec lists it after the spoken reply and does not
@@ -149,7 +156,8 @@ These stay out of the golden set for now (F17 §11).
   switched off.
 - Can the user say yes instead of clicking? Assumed: no in v0.3. Holding the hotkey
   and saying "yes" could work later, with nothing listening in between.
-- On or off to begin with? Assumed: on, with the switch in settings.
+- On or off to begin with? Assumed: on. The switch is on the card itself and in
+  "Usage and privacy".
 - Should Scout stop offering something that is always ignored? The rows would show
   it. Assumed: not in v0.3.
 - May an offer create a task? F14 §12 assumed no. This spec agrees.

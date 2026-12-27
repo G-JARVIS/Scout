@@ -1,5 +1,5 @@
 /**
- * The switches about the user's words (F22, T3.15).
+ * The switches about the user's words, and about offers (F22, T3.15; F21, T3.13).
  *
  * A switch shows what the core last said and not what was clicked: turning
  * offline mode on can be refused, and one that moved by itself would then be
@@ -13,12 +13,15 @@ export interface PrivacySettingsProps {
   provider: ProviderChangedPayload | null;
   /** Why the last switch was refused, in the core's words. */
   problem: string;
+  /** Null until the core has said. */
+  suggestionsOn: boolean | null;
   onSetting: (key: string, value: boolean) => void;
 }
 
 export function PrivacySettings({
   provider,
   problem,
+  suggestionsOn,
   onSetting,
 }: PrivacySettingsProps): JSX.Element | null {
   if (provider === null) return null;
@@ -45,6 +48,15 @@ export function PrivacySettings({
         <p role="alert" className="mt-1 text-xs text-amber-300">
           {problem}
         </p>
+      )}
+      {suggestionsOn === null ? null : (
+        <Switch
+          name="Suggest a next step"
+          on={suggestionsOn}
+          onChange={(on) => {
+            onSetting("suggestions", on);
+          }}
+        />
       )}
     </div>
   );

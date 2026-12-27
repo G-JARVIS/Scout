@@ -202,7 +202,7 @@ class Command(Record):
     id: Uuid
     session_id: Uuid
     transcript: str
-    route: Literal["rule", "llm", "dictation"]
+    route: Literal["rule", "llm", "dictation", "panel"]
     intent: str | None = None
     status: Literal["ok", "failed", "cancelled", "refused"]
     stt_ms: int | None = None

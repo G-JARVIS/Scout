@@ -36,6 +36,7 @@ import type {
   QueryResultPayload,
   SetupStatusPayload,
   StateChangedPayload,
+  SuggestionOfferedPayload,
   TaskRow,
   TasksListedPayload,
 } from "../ipc/generated";
@@ -156,6 +157,10 @@ export interface SessionState {
   usageCounted: number;
   /** Where the user's words go, or null until the core has said (F22, T3.15). */
   provider: ProviderChangedPayload | null;
+  /** The next step on offer, until it is answered or the user moves on (F21, T3.13). */
+  suggestion: SuggestionOfferedPayload | null;
+  /** Whether Scout offers any, or null until the core has said. */
+  suggestionsOn: boolean | null;
   /** Why the last change of provider was refused, in the core's words. */
   providerProblem: string;
 }
@@ -194,6 +199,8 @@ export const INITIAL: SessionState = {
   usageCounted: 0,
   provider: null,
   providerProblem: "",
+  suggestion: null,
+  suggestionsOn: null,
 };
 
 export type Action =
@@ -221,7 +228,8 @@ export type Action =
   | { kind: "log.undoing" }
   | { kind: "usage.open" }
   | { kind: "usage.close" }
-  | { kind: "provider.asked" };
+  | { kind: "provider.asked" }
+  | { kind: "suggestion.over" };
 
 /**
  * The next state after something happens.
@@ -248,6 +256,7 @@ export function reduce(state: SessionState, action: Action): SessionState {
         partial: "",
         // A core that is gone sends nothing anywhere, and the next may differ.
         provider: null,
+        suggestion: null,
         // Nothing is running any more, and nothing asked will be answered. The
         // rows stay: they happened.
         logRows: state.logRows.filter((row) => row.status !== "running"),
@@ -334,6 +343,9 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "usage.open":
       return { ...state, usageOpen: true, providerProblem: "" };
 
+    case "suggestion.over":
+      return { ...state, suggestion: null };
+
     case "provider.asked":
       return { ...state, providerProblem: "" };
 
@@ -414,6 +426,10 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         const value = frame.payload["value"];
         return { ...state, muted: typeof value === "boolean" ? value : state.muted };
       }
+      if (frame.payload["key"] === "suggestions") {
+        const on = frame.payload["value"] === true;
+        return { ...state, suggestionsOn: on, suggestion: on ? state.suggestion : null };
+      }
       return state;
     }
 
@@ -493,6 +509,13 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         logCursor: payload.next_cursor,
       };
     }
+
+    case "suggestion.offered":
+      return { ...state, suggestion: frame.payload as unknown as SuggestionOfferedPayload };
+
+    case "command.routed":
+      // The user went on to something else, and the core has closed the offer.
+      return { ...state, suggestion: null };
 
     case "provider.changed":
       return {

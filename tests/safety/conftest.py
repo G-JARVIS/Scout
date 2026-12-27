@@ -30,6 +30,9 @@ import pytest
 
 from scout.guard import Tier
 from scout.plugins import PluginHost
+from tests.integration.conftest import machine
+
+__all__ = ["machine"]
 
 CONFIRMED = frozenset({"voice", "click", "typed"})
 """What counts as the user having said yes. `none` and `denied` do not."""

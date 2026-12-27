@@ -60,7 +60,7 @@ export function UsagePanel({ usage, children, onClose }: UsagePanelProps): JSX.E
           <Tokens usage={usage} />
         </>
       )}
-      <p className="mt-3 text-xs text-neutral-400">Counted on this laptop. Never sent anywhere.</p>
+      <p className="mt-3 text-xs text-neutral-400">These numbers are counted on this laptop and never leave it.</p>
     </section>
   );
 }

@@ -26,6 +26,8 @@ class FakeOllama:
         self.models: list[dict[str, Any]] = [LOCAL]
         self.capabilities = ["completion", "tools"]
         self.reply: list[dict[str, Any]] = [SAYS, DONE]
+        self.then: list[list[dict[str, Any]]] = []
+        """The answers after that one, in order. The last is given for good."""
         self.asked: list[dict[str, Any]] = []
         """What `/api/chat` was sent."""
         self.arrived = threading.Event()
@@ -42,7 +44,10 @@ class FakeOllama:
         self.asked.append(body)
         self.arrived.set()
         self.release.wait(10)
-        return "".join(json.dumps(each) + "\n" for each in self.reply).encode()
+        reply = self.reply
+        if self.then:
+            self.reply = self.then.pop(0)
+        return "".join(json.dumps(each) + "\n" for each in reply).encode()
 
 
 @contextmanager

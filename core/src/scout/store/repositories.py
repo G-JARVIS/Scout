@@ -413,6 +413,10 @@ class TaskRepository(Repository[Task]):
 class SuggestionRepository(Repository[Suggestion]):
     model = Suggestion
 
+    def since(self, moment: datetime) -> list[Suggestion]:
+        """The offers made from this moment on."""
+        return self.where("created_at >= ?", (moment.isoformat(),))
+
 
 class FeedbackRepository(Repository[Feedback]):
     model = Feedback
