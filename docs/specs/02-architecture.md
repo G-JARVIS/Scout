@@ -190,7 +190,7 @@ Every choice is free, runs on an 8 GB laptop, and has a fallback.
 | Agent loop | Own loop using native function calling | Easier to secure and explain than a heavy framework | LangGraph |
 | Text-to-speech | Piper | Offline and fast on CPU | Edge TTS |
 | Windows automation | pywinauto (UI Automation), keyboard, pycaw, screen-brightness-control, mss | Covers apps, typing, volume, brightness, screenshots | pyautogui |
-| Browser automation | Playwright with a separate profile | Reliable and isolated from the user's main browser | — |
+| Browser automation | Playwright driving the Edge that ships with Windows, with a separate profile | Reliable, isolated from the user's main browser, and no browser to download | — |
 | Storage | SQLite + SQLCipher, sqlite-vec | One encrypted file, no server | — |
 | Embeddings | fastembed with a small model (384 dimensions) | Local memory search | Files pinned in `models.toml`; fastembed never downloads (T2.45) |
 | Secrets | keyring (Windows Credential Manager) | OS-level protection | — |

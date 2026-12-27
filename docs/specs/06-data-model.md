@@ -17,6 +17,7 @@ same PC gets completely separate data. **Nothing is synced in v1.**
 | `%LOCALAPPDATA%\Scout\plugins\` | User-installed plugins | Checksum recorded at install |
 | `%LOCALAPPDATA%\Scout\logs\` | App logs, rotated daily | Sensitive values masked; kept 14 days |
 | `%LOCALAPPDATA%\Scout\cache\` | Temporary screenshots | Deleted after each request and on start |
+| `%LOCALAPPDATA%\Scout\browser\` | The profile of Scout's own browser window (F20, not built yet): cookies and signed-in sessions | User-only folder permissions; removed by "sign out of all sites" and "delete everything" |
 
 No secret is ever written to `config.toml` or to the database. The database holds
 `providers.secret_ref` — the **name** of a Credential Manager entry, never a key.

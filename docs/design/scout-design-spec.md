@@ -69,6 +69,24 @@ fine for v1 and the portfolio; before any public launch, check GitHub, domain an
 trademark availability and consider a distinctive full name (for example,
 ScoutDesk).
 
+## Interface design
+
+Scout should feel calm and well made. The details are in
+`docs/specs/08-design-system.md`.
+
+- **Colour:** dark first, near-black (`#0B0B0F`) with soft depth; a light theme second.
+  One accent, an electric blue to violet gradient, used only for the orb, focus and
+  primary actions. Everything else is a neutral grey.
+- **Type:** Inter or Geist, four sizes only, generous line height, no all-caps.
+- **Glass panels:** a subtle blur, 1 px hairline borders, corners of 12 to 16 px.
+- **The orb is the hero:** it breathes when idle, reacts to the microphone's level when
+  listening, pulses with the voice when speaking, and turns amber when it asks for a
+  confirmation.
+- **Motion:** 150 to 250 ms, ease-out, nothing bouncy, and "reduce motion" is respected.
+- **Words:** calm and short. No emojis, no exclamation marks, no jargon.
+- **Accessibility:** keyboard first, visible focus rings, WCAG AA contrast.
+- **Sound:** one soft chime on wake and one on done. Both can be turned off.
+
 ## Users and daily use cases
 
 Scout is built for three kinds of users in a small group, all on their own
@@ -146,7 +164,7 @@ passes the Guard before it runs.
 6. **Brain route.** Anything else goes to the LLM with: system rules, active window title, current mode, the top 5 relevant memories, the last 6 turns, and only the tools allowed in this mode. If the request is unclear, Scout asks one question and keeps the session open.
 7. **Guard.** Each tool call is checked: plugin permission, risk tier, and whether it came from untrusted content. T0 and T1 run, T2 asks for a voice "yes" or a click, T3 needs a click or typed confirmation, T4 is refused.
 8. **Execute.** The plugin runs with a 10 s timeout and returns a result plus undo data when the action is reversible.
-9. **Loop.** The result goes back to the LLM for the next step. The limits are 8 steps and 60 s per request, and it stops after two failures.
+9. **Loop.** The result goes back to the LLM for the next step. The limits are 8 steps and 60 s per request, not counting the time the user takes to answer a question, and it stops after two failures. A task that runs out says how far it got.
 10. **Respond.** A short spoken reply and text, the orb returns to idle, and the action log updates.
 11. **Suggest.** Optionally one next step is offered. Silence counts as no.
 12. **Record.** The command, actions, outcome and timings are saved locally. A memory is saved only when the user says "remember" or approves a proposed one.
@@ -266,6 +284,7 @@ same PC gets completely separate data. Nothing is synced in v1.
 | `%LOCALAPPDATA%\Scout\plugins\` | User-installed plugins | Checksum recorded at install |
 | `%LOCALAPPDATA%\Scout\logs\` | App logs, rotated daily | Sensitive values masked; kept 14 days |
 | `%LOCALAPPDATA%\Scout\cache\` | Temporary screenshots | Deleted after each request and on start |
+| `%LOCALAPPDATA%\Scout\browser\` | The profile of Scout's own browser window (F20): cookies and signed-in sessions | User-only folder permissions; "sign out of all sites" and "delete everything" remove it |
 
 ### Retention defaults
 
@@ -281,8 +300,9 @@ The user can change them in settings.
 | Daily metrics | 1 year |
 | App logs | 14 days |
 
-**User controls:** view, edit and delete memories; "forget the last hour"; export
-everything as a JSON zip; delete everything.
+**User controls:** view, edit and delete memories; "forget the last hour"; sign out
+of all sites in Scout's own browser window; export everything as a JSON zip; delete
+everything.
 
 ### Schema
 
@@ -529,7 +549,7 @@ interface. Every choice is free, runs on an 8 GB laptop, and has a fallback.
 | Agent loop | Own loop using native function calling | Easier to secure and explain than a heavy framework | LangGraph |
 | Text-to-speech | Piper | Offline and fast on CPU | Edge TTS |
 | Windows automation | pywinauto (UI Automation), keyboard, pycaw, screen-brightness-control, mss | Covers apps, typing, volume, brightness, screenshots | pyautogui |
-| Browser automation | Playwright with a separate profile | Reliable and isolated from the user's main browser | — |
+| Browser automation | Playwright driving the Edge that ships with Windows, with a separate profile | Reliable, isolated from the user's main browser, and no browser to download | — |
 | Storage | SQLite + SQLCipher, sqlite-vec | One encrypted file, no server | — |
 | Embeddings | fastembed with a small model (384 dimensions) | Local memory search | — |
 | Secrets | keyring (Windows Credential Manager) | OS-level protection | — |

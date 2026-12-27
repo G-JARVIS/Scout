@@ -22,7 +22,7 @@ saying when the change takes effect. Exporting and deleting data.
 **Out.** The first-run wizard. The rules for approving a plugin (F10) and for
 running a mode (F11); this screen shows F10's panel and gives F11 the editor it
 is missing. Usage stats (F23) and the action log (F17). The look of the screen,
-which belongs to the design system.
+which belongs to the design system (`08-design-system.md`).
 
 ## 3. User stories
 
@@ -55,7 +55,7 @@ which belongs to the design system.
 | Voice | Scout's voice, speaking rate, spoken replies on or off, reply length, humour, reply language; where transcription happens | Only where transcription happens (`stt_engine`) |
 | Wake word | Off, bundled, or a model file in Scout's models folder; whether to listen on battery | All |
 | Providers | The active provider, its model and address, its key, the daily token budget | The provider and the budget; storing a key |
-| Privacy | Masking, how long each kind of data is kept, export, forget the last hour, delete everything | All in the core; no screen |
+| Privacy | Masking, how long each kind of data is kept, export, forget the last hour, sign out of all sites (F20), delete everything | All in the core except signing out, which comes with F20; no screen |
 | Plugins | F10's panel | All |
 | Modes | List, create, edit, delete | The table and the checks; no messages |
 
