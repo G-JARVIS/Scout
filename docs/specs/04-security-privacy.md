@@ -157,8 +157,9 @@ each time one is loaded.
 
 Every model, with no exception: a library that fetches its own weights at first
 use is a second, unpinned road into the machine. `models.toml` is the whole
-list, `scripts/fetch_models.py` is the only thing that downloads, and a file
-whose digest does not match is deleted rather than kept. The memory embedder
+list, `scout.models` is the only thing that downloads, every address names a
+commit or a release, and a file whose digest does not match is deleted rather than
+kept. The memory embedder
 was the one library doing its own fetching and was brought under this rule in
 T2.45; a future library that fetches on its own is to be pinned the same way or
 refused.
