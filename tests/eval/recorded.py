@@ -110,6 +110,7 @@ class RecordedProvider:
         if step is None:
             yield Chunk(kind=ChunkKind.TEXT, text="Done.")
         elif step.is_call:
+            _was_told(conversation, step)
             yield Chunk(
                 kind=ChunkKind.TOOL_REQUEST,
                 tool_request=ToolRequest(
@@ -125,6 +126,17 @@ class RecordedProvider:
     def _step(self, index: int) -> Step | None:
         steps = self._recording.steps
         return steps[index] if index < len(steps) else None
+
+
+def _was_told(conversation: Conversation, step: Step) -> None:
+    """A model can only name a task by an id it was given.
+
+    A recording already holds the id, so without this it completes a task that no
+    model could have, which hid T3.34.
+    """
+    task_id = step.arguments.get("task_id")
+    if task_id is not None and not any(task_id in said.text for said in conversation.messages):
+        raise AssertionError(f"{step.tool} was given an id that nothing told the model")
 
 
 def recordings() -> dict[str, Recording]:

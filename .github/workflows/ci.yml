@@ -103,6 +103,14 @@ jobs:
           uv run --project core pytest
           --cov --cov-report=term-missing --cov-report=xml
 
+      # A library imported at the start costs every user a second and tens of
+      # megabytes, and no test notices. The budgets are in 07-quality.md section 2.
+      - name: Start time and idle memory
+        timeout-minutes: 5
+        run: >
+          uv run --project core python scripts/bench_start.py
+          --check --no-models
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -230,14 +238,20 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --version ^0.23
 
-      # The three ignores are `notify-rust`'s D-Bus crates, which reach the
+      # The first three ignores are `notify-rust`'s D-Bus crates, which reach the
       # lock file through the notification plugin and are compiled only on
       # Linux (`cfg(unix)`). Scout ships Windows binaries, so these are
       # advisories about code that is never built -- and all three are
       # "unmaintained", not a vulnerability. Every other warning still fails
       # the job, and these three are listed by id so that a real advisory
       # against the same crates is not hidden with them. Drop them when
-      # `notify-rust` moves to a maintained zbus (T2.44).
+      # `notify-rust` moves to a maintained zbus (T3.26).
+      #
+      # RUSTSEC-2026-0724 is a vulnerability, medium: a message can cut a program
+      # off from D-Bus. It is fixed in zbus 6.9.0, which `notify-rust` now uses.
+      # The notification plugin itself still needs zbus 5, which has no fix, and
+      # needs it only on Linux and the BSDs. The ignore covers every copy of zbus,
+      # so it goes as soon as the plugin moves on (T3.26).
       - name: Audit Rust dependencies
         working-directory: desktop/src-tauri
         run: >
@@ -245,6 +259,7 @@ jobs:
           --ignore RUSTSEC-2026-0370
           --ignore RUSTSEC-2026-0371
           --ignore RUSTSEC-2026-0372
+          --ignore RUSTSEC-2026-0724
 
   deps:
     name: dependency vulnerabilities

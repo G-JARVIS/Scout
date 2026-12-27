@@ -19,12 +19,20 @@ What this module owns:
   used to be an `asyncio.sleep` per mode, which meant a forty-minute timer was
   lost the moment the core restarted; now it is a row, so it is read back.
 
+- **The end, when the user gave one** (T3.29). "Focus mode for an hour" ends the
+  mode after the hour. The end is kept here and not in a row, because the mode is
+  too: a core that restarts comes back with no mode on. The hour also replaces the
+  mode's own timer, so there is one reminder, and it says the hour is up.
+
 The trigger phrases become router rules here too, because the router is handed
 rules and does not read the database.
 """
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol, runtime_checkable
@@ -41,6 +49,7 @@ from scout.sdk import Result
 from scout.store.connection import Connection
 from scout.store.models import Mode, Task
 from scout.store.repositories import Store
+from scout.when import DEFAULT_ZONE, spoken
 
 __all__ = [
     "START_TOOL",
@@ -77,6 +86,10 @@ log = get_logger(__name__)
 
 PLUGIN: Final = "modes"
 START_TOOL: Final = "start_mode"
+CHECK_SECONDS: Final = 30.0
+"""How often the clock is read while a mode has an end. Read, and not slept
+through, because a laptop that was closed for the hour has had its hour."""
+
 START_TIER: Final = 1
 """`01-features.md` and the design spec's feature table: F11 is T1."""
 
@@ -203,6 +216,8 @@ class ModeRunner:
         connection: The database the modes are read from, or None for a core
             running without one -- in which case there are no modes.
         send: How to reach the shell, for `mode.changed` and `reminder.fired`.
+        zone: The user's time zone, for saying when a mode ends.
+        clock: What "now" means, for a mode with an end.
     """
 
     def __init__(
@@ -213,12 +228,17 @@ class ModeRunner:
         connection: Connection | None = None,
         send: Sender | None = None,
         reminders: Schedule | None = None,
+        zone: str = DEFAULT_ZONE,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._host = host
         self._guard = guard
         self._connection = connection
         self._send = send
         self._reminders = reminders
+        self._zone = zone
+        self._clock = clock
+        self._ending: asyncio.Task[None] | None = None
         self._active: Mode | None = None
         self._timed: set[str] = set()
         """The task ids this mode's timers were written against."""
@@ -252,8 +272,14 @@ class ModeRunner:
         """Router rules for every mode's trigger phrases."""
         return rules_for(self.modes())
 
-    async def start(self, name: str) -> tuple[bool, str]:
-        """Run a mode's steps in order. Returns whether it finished, and a line."""
+    async def start(self, name: str, minutes: int | None = None) -> tuple[bool, str]:
+        """Run a mode's steps in order. Returns whether it finished, and a line.
+
+        Args:
+            name: The mode, by name or by one of its phrases.
+            minutes: End the mode after this long. None leaves it on until it is
+                stopped.
+        """
         mode = self.find(name)
         if mode is None:
             return False, f"There is no mode called {name}."
@@ -268,6 +294,12 @@ class ModeRunner:
         # steps were checked against it when the mode was validated, so there
         # is no window where a mode is running without its own limit.
         await self._activate(mode)
+        ending = ""
+        if minutes is not None:
+            steps = _timed(steps, minutes)
+            ends_at = self._clock() + timedelta(minutes=minutes)
+            self._ending = asyncio.create_task(self._end_at(ends_at))
+            ending = f" It ends {spoken(ends_at, now=self._clock(), zone=self._zone)}."
 
         run = ModeRun(mode=mode.name)
         for index, step in enumerate(steps):
@@ -284,24 +316,49 @@ class ModeRunner:
             done=run.done,
             stopped_at=None if run.stopped_at is None else run.stopped_at.number,
         )
-        return run.succeeded, run.message
+        return run.succeeded, run.message + ending
 
     async def stop(self) -> str:
         """Leave the active mode. The apps it opened stay open; the ceiling goes."""
         if self._active is None:
             return "No mode is on."
-        name = self._active.name
-        self._active = None
-        self._guard.restrict(None, None)
         for task_id in list(self._timed):
             if self._reminders is not None:
                 self._reminders.cancel(task_id)
-        self._timed.clear()
-        await self._announce(None, None)
-        log.info("modes.stopped", mode=name)
-        return f"{name} mode is off."
+        self._cancel_the_end()
+        return f"{await self._leave(self._active)} mode is off."
+
+    async def close(self) -> None:
+        """Stop counting down, because the core is closing."""
+        ending = self._cancel_the_end()
+        if ending is not None:
+            with suppress(asyncio.CancelledError):
+                await ending
 
     # Internals
+
+    async def _leave(self, mode: Mode) -> str:
+        """Give back what the mode took. The apps it opened stay open."""
+        self._active = None
+        self._guard.restrict(None, None)
+        self._timed.clear()
+        await self._announce(None, None)
+        log.info("modes.stopped", mode=mode.name)
+        return mode.name
+
+    async def _end_at(self, moment: datetime) -> None:
+        """Leave the mode at `moment`. Its reminder is left to say so."""
+        while (left := (moment - self._clock()).total_seconds()) > 0:  # noqa: ASYNC110 - a clock has no event
+            await asyncio.sleep(min(left, CHECK_SECONDS))
+        self._ending = None
+        if self._active is not None:
+            await self._leave(self._active)
+
+    def _cancel_the_end(self) -> asyncio.Task[None] | None:
+        ending, self._ending = self._ending, None
+        if ending is not None:
+            ending.cancel()
+        return ending
 
     def _tiers(self) -> dict[str, int]:
         """Every loaded tool's tier, by `plugin.tool`."""
@@ -312,6 +369,7 @@ class ModeRunner:
         return tiers
 
     async def _activate(self, mode: Mode) -> None:
+        self._cancel_the_end()
         self._active = mode
         allowed = None if mode.allowed_tools_json is None else frozenset(mode.allowed_tools_json)
         self._guard.restrict(mode.name, allowed)
@@ -364,7 +422,7 @@ class ModeRunner:
 
     def _start_timer(self, index: int, step: TimerStep, mode: Mode) -> StepOutcome:
         """Write the task row and hand it to the scheduler."""
-        fires_at = datetime.now(UTC) + timedelta(minutes=step.minutes)
+        fires_at = self._clock() + timedelta(minutes=step.minutes)
         row = self._write_task(step, mode, fires_at)
         self._timed.add(row.id)
         if self._reminders is not None:
@@ -405,6 +463,14 @@ class ModeRunner:
         if self._send is None:
             return
         await self._send(frame)
+
+
+def _timed(steps: list[ToolStep | TimerStep], minutes: int) -> list[ToolStep | TimerStep]:
+    """The steps, with one timer of the length the user asked for."""
+    timers = [step for step in steps if isinstance(step, TimerStep)]
+    timer = timers[0] if timers else TimerStep(minutes=minutes)
+    kept: list[ToolStep | TimerStep] = [step for step in steps if isinstance(step, ToolStep)]
+    return [*kept, timer.model_copy(update={"minutes": minutes})]
 
 
 def _succeeded(result: Result | None) -> bool:

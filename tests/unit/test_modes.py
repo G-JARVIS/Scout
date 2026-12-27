@@ -9,13 +9,15 @@ works is not.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scout.guard import Guard, Provenance
+from scout.guard import Guard, Outcome, Provenance
 from scout.ipc import Frame
 from scout.ipc import messages as m
 from scout.modes import (
@@ -201,6 +203,7 @@ def a_runner(
     tools: dict[str, Any] | None = None,
     tiers: dict[str, int] | None = None,
     reminders: FakeSchedule | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> tuple[ModeRunner, Recorder, Guard, list[str]]:
     """A runner over fake plugins, so a step's success is this test's choice."""
     called: list[str] = []
@@ -221,7 +224,7 @@ def a_runner(
 
     host.call = fake  # type: ignore[method-assign]
     recorder = Recorder()
-    runner = ModeRunner(host, guard, send=recorder, reminders=reminders)
+    runner = ModeRunner(host, guard, send=recorder, reminders=reminders, clock=clock)
     runner.modes = lambda: sorted(modes, key=lambda mode: mode.name)  # type: ignore[method-assign]
     return runner, recorder, guard, called
 
@@ -392,6 +395,144 @@ async def test_stopping_a_mode_cancels_a_timer_that_has_not_fired() -> None:
 
     assert schedule.cancelled == [schedule.scheduled[0].id]
     assert recorder.of(m.ReminderFired) == []
+
+
+# --- A mode for a while (T3.29) ---------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 3, 14, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def pass_minutes(self, minutes: float) -> None:
+        self.now += timedelta(minutes=minutes)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    monkeypatch.setattr("scout.modes.runner.CHECK_SECONDS", 0.005)
+    return Clock()
+
+
+async def _settle(runner: ModeRunner) -> str | None:
+    """Give the countdown time to look at the clock. Returns the mode that is on."""
+    await asyncio.sleep(0.05)
+    return runner.active
+
+
+async def test_ac10_a_mode_with_a_duration_ends_by_itself(clock: Clock) -> None:
+    mode = a_mode(allowed=["apps.open_app"])
+    runner, recorder, guard, called = a_runner([mode], clock=clock)
+
+    started, message = await runner.start("study", minutes=60)
+
+    assert started
+    assert message.endswith("It ends today at 6:30 pm."), "read back, so a wrong hour is heard"
+    clock.pass_minutes(59)
+    assert await _settle(runner) == "study"
+    before = list(called)
+
+    clock.pass_minutes(1)
+    assert await _settle(runner) is None
+    assert _ceiling(guard) == (None, None)
+    assert recorder.of(m.ModeChanged)[-1].payload.mode is None
+    assert called == before, "ending closes nothing"
+
+
+async def test_the_users_hour_replaces_the_modes_own_timer(clock: Clock) -> None:
+    """One reminder, at the hour that was asked for: that is how the user hears of it."""
+    mode = a_mode(steps=[{"kind": "timer", "minutes": 25, "label": "focus timer"}])
+    schedule = FakeSchedule()
+    runner, _, _, _ = a_runner([mode], reminders=schedule, clock=clock)
+
+    await runner.start("study", minutes=60)
+
+    assert [(row.title, row.remind_at) for row in schedule.scheduled] == [
+        ("study: focus timer", clock.now + timedelta(minutes=60))
+    ]
+    clock.pass_minutes(60)
+    await _settle(runner)
+    assert schedule.cancelled == [], "the reminder is what says the hour is up"
+
+
+async def test_a_mode_without_a_timer_gets_one_for_the_hour(clock: Clock) -> None:
+    schedule = FakeSchedule()
+    runner, _, _, _ = a_runner([a_mode()], reminders=schedule, clock=clock)
+
+    await runner.start("study", minutes=60)
+
+    assert [row.remind_at for row in schedule.scheduled] == [clock.now + timedelta(minutes=60)]
+
+
+async def test_a_mode_that_stopped_half_way_still_ends(clock: Clock) -> None:
+    """Its limit is on although a step failed, so its hour has to end too."""
+    mode = a_mode(allowed=["apps.open_app"])
+    failing = {"apps.open_app": Result.failed("not found")}
+    runner, _, guard, _ = a_runner([mode], tools=failing, clock=clock)
+
+    started, _ = await runner.start("study", minutes=10)
+    assert not started
+    clock.pass_minutes(10)
+    await _settle(runner)
+
+    assert _ceiling(guard) == (None, None)
+
+
+@pytest.mark.parametrize("then", ["started again", "stopped"])
+async def test_an_hour_that_was_overtaken_ends_nothing(clock: Clock, then: str) -> None:
+    runner, _, _, _ = a_runner([a_mode()], clock=clock)
+    await runner.start("study", minutes=10)
+
+    if then == "stopped":
+        await runner.stop()
+    await runner.start("study")
+    clock.pass_minutes(10)
+
+    assert await _settle(runner) == "study", "this one was started without an end"
+
+
+async def test_closing_the_core_leaves_no_countdown(clock: Clock) -> None:
+    runner, _, _, _ = a_runner([a_mode()], clock=clock)
+    await runner.start("study", minutes=10)
+    running = asyncio.all_tasks()
+
+    await runner.close()
+
+    assert asyncio.all_tasks() < running
+
+
+async def test_the_tool_passes_the_minutes_on_and_refuses_a_silly_number() -> None:
+    asked: list[tuple[str, int | None]] = []
+
+    class Modes:
+        active = None
+
+        async def start(self, name: str, minutes: int | None = None) -> tuple[bool, str]:
+            asked.append((name, minutes))
+            return True, "on"
+
+        async def stop(self) -> str:
+            return ""
+
+        def names(self) -> list[str]:
+            return []
+
+    host = PluginHost(Guard(), Capabilities(modes=Modes()))
+    host.load(PLUGINS / "modes")
+
+    await host.call("modes", "start_mode", {"name": "focus", "minutes": 60})
+    await host.call("modes", "start_mode", {"name": "focus"})
+    assert asked == [("focus", 60), ("focus", None)]
+    for minutes in (0, 601):
+        verdict, result = await host.call(
+            "modes", "start_mode", {"name": "focus", "minutes": minutes}
+        )
+        assert verdict.outcome is Outcome.REFUSED
+        assert result is None
+    assert len(asked) == 2
 
 
 # --- What the user is told --------------------------------------------------

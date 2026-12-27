@@ -24,12 +24,15 @@ import json
 import os
 import queue
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
@@ -69,12 +72,41 @@ def problems(listed: list[Mapping[str, Any]], expected: set[str]) -> list[str]:
     return found
 
 
-def ask(exe: Path) -> list[Mapping[str, Any]]:
-    """Start the core, connect as the shell does, and return its plugin list."""
+@dataclass(frozen=True, slots=True)
+class Running:
+    """A core that has announced its port, in a profile of its own."""
+
+    process: subprocess.Popen[str]
+    port: int
+    token: str
+
+    @contextmanager
+    def shell(self) -> Iterator[ClientConnection]:
+        """The connection the installed shell would make."""
+        try:
+            with connect(
+                f"ws://127.0.0.1:{self.port}/ipc", origin=Origin(SHELL_ORIGIN), open_timeout=10
+            ) as shell:
+                yield shell
+        except (OSError, WebSocketException) as error:
+            raise SmokeError(f"the core refused the shell's connection: {error}") from error
+
+
+@contextmanager
+def running(command: Sequence[str], *, models: Path | None = None) -> Iterator[Running]:
+    """Start a core the way the shell does, and end it whatever happens.
+
+    Args:
+        command: What to run.
+        models: A folder of installed models for the core to find. None starts it the
+            way a new user does, before anything is downloaded.
+    """
     token = secrets.token_hex(32)
     # The core opens its database in here and Windows will not delete an open
     # file, so the process is gone before the folder is.
     with tempfile.TemporaryDirectory(prefix="scout-smoke-", ignore_cleanup_errors=True) as profile:
+        if models is not None:
+            _lend(models, Path(profile) / "local" / "Scout" / "models")
         environment = {
             **os.environ,
             TOKEN_VARIABLE: token,
@@ -83,7 +115,7 @@ def ask(exe: Path) -> list[Mapping[str, Any]]:
             "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
         }
         core = subprocess.Popen(  # noqa: S603 - the build this script was pointed at
-            [str(exe)],
+            list(command),
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -93,17 +125,28 @@ def ask(exe: Path) -> list[Mapping[str, Any]]:
         )
         try:
             assert core.stdout is not None  # noqa: S101 - PIPE was asked for
-            port = _port(core.stdout)
-            try:
-                with connect(
-                    f"ws://127.0.0.1:{port}/ipc", origin=Origin(SHELL_ORIGIN), open_timeout=10
-                ) as shell:
-                    return _plugins(shell, token)
-            except (OSError, WebSocketException) as error:
-                raise SmokeError(f"the core refused the shell's connection: {error}") from error
+            yield Running(core, _port(core.stdout), token)
         finally:
             core.kill()
             core.wait(timeout=10)
+
+
+def _lend(models: Path, to: Path) -> None:
+    """Put the same files in a second folder. Deleting that one leaves the first."""
+    for source in models.rglob("*"):
+        if source.is_file():
+            target = to / source.relative_to(models)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(source, target)
+            except OSError:  # another drive
+                shutil.copyfile(source, target)
+
+
+def ask(exe: Path) -> list[Mapping[str, Any]]:
+    """Start the core, connect as the shell does, and return its plugin list."""
+    with running([str(exe)]) as core, core.shell() as shell:
+        return _plugins(shell, core.token)
 
 
 def _port(stdout: IO[str]) -> int:
@@ -130,10 +173,15 @@ def _port(stdout: IO[str]) -> int:
             return int(line.partition("=")[2])
 
 
+def hello(token: str) -> str:
+    """The first frame a shell sends."""
+    payload = HelloPayload(token=token, client="desktop-shell", client_version="0")
+    return Hello(payload=payload).model_dump_json()
+
+
 def _plugins(shell: ClientConnection, token: str) -> list[Mapping[str, Any]]:
     """Say hello, ask for the plugins, and wait for both answers."""
-    hello = Hello(payload=HelloPayload(token=token, client="desktop-shell", client_version="0"))
-    shell.send(hello.model_dump_json())
+    shell.send(hello(token))
     shell.send(PluginsRescan().model_dump_json())
 
     listed: list[Mapping[str, Any]] | None = None

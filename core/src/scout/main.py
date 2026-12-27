@@ -31,7 +31,7 @@ import time
 from asyncio import AbstractEventLoop
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -39,7 +39,8 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 
 from scout import __version__, models, offline, remote, setup
-from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
+from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad, VadError
+from scout.audio.hands_free import HandsFree
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
 from scout.brain.configure import budget_in_force, is_local
@@ -115,8 +116,9 @@ from scout.ipc.messages import (
 from scout.log import close_log_file, configure_logging, get_logger
 from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
+from scout.memory.notice import Noticer
 from scout.modes import ModeRunner
-from scout.pipeline import Outcomes, Pipeline
+from scout.pipeline import REMEMBER, Outcomes, Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import Decision, RuleRouter
 from scout.scheduler import Reminders
@@ -206,7 +208,9 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
         session = _Session(bus)
         try:
-            session.server = IpcServer(session.handle, offline=lambda: session.offline)
+            session.server = IpcServer(
+                session.handle, offline=lambda: session.offline, muted=lambda: session.muted
+            )
         except TokenMissingError as error:
             # Checked before the database is opened, because a core nobody can
             # talk to should not be unlocking the user's data -- and because
@@ -356,6 +360,8 @@ class _Session:
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
+        self._guard: Guard | None = None
+        self._noticer = Noticer()
         self.plugins: PluginRegistry | None = None
         self.memory: Keeper | None = None
         #: Which plugin each outstanding approval request is about (F10 §4.3).
@@ -366,6 +372,8 @@ class _Session:
         self.speaker: Speaker | None = None
         self._muted = False
         self._dictation = False
+        #: The wake word (F1). It opens nothing until `start`, and only if it is on.
+        self.wake = HandsFree(heard=self._woken, changed=self._wake_changed)
         self._settings: Settings | None = None
         self._turns: set[asyncio.Task[object]] = set()
         self.briefing: Briefing | None = None
@@ -402,6 +410,7 @@ class _Session:
         self._config_file = paths.config_file
 
         guard = Guard()
+        self._guard = guard
         self._folders = GrantedFolders(settings.file_folders, private=(paths.roaming, paths.local))
         host = PluginHost(guard, _capabilities(paths.cache_dir, self._folders))
         # Nothing is loaded by constructing this: `start()` discovers, and a
@@ -422,7 +431,12 @@ class _Session:
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
         self.modes = ModeRunner(
-            host, guard, connection=connection, send=self._send, reminders=self.reminders
+            host,
+            guard,
+            connection=connection,
+            send=self._send,
+            reminders=self.reminders,
+            zone=settings.timezone,
         )
         # The other one that needs the store: a task is a row, and a plugin
         # reaches it through the `tasks` scope rather than opening the database
@@ -461,6 +475,7 @@ class _Session:
             session_id=start_session(connection, channel="voice"),
             started=self._started,
             finished=self._finished,
+            busy=self.wake.set_busy,
             mask_sensitive=settings.mask_sensitive,
         )
         self.suggestions = Suggestions(
@@ -483,6 +498,10 @@ class _Session:
     def offline(self) -> bool:
         return self._settings is not None and self._settings.offline
 
+    @property
+    def muted(self) -> bool:
+        return self._muted
+
     async def start(self) -> None:
         """What has to happen before the first frame, not at build time.
 
@@ -495,6 +514,9 @@ class _Session:
             await self.reminders.start()
         if self.plugins is not None:
             self.plugins.discover()
+        if self._settings is not None:
+            # Beside the rest: loading the models takes longer than a start should.
+            self._start(self.wake.apply(self._settings))
 
     async def _send_state(self) -> None:
         """What a shell that just connected has to be told (T2.56).
@@ -506,6 +528,7 @@ class _Session:
         """
         await self._announce_provider()
         await self._announce_suggestions()
+        await self._announce_microphone()
         await self._announce_tasks()
         await self._announce_plugins()
         await self._announce_memories()
@@ -680,8 +703,7 @@ class _Session:
         F15 §4.2's second path in: "a proposal Scout makes at the end of a turn
         that the user approves". This is the core's side of it -- the proposal
         is held, the shell is told, and `memory.approved` decides. What is
-        worth proposing, at the end of which turn, is not decided here and is
-        not decided yet (T3.21).
+        worth proposing is `scout.memory.notice`'s to say (§4.8).
 
         Returns:
             The proposal, or None where the line may not be saved at all --
@@ -879,7 +901,7 @@ class _Session:
 
         if isinstance(frame, CaptureStart):
             self._dictation = frame.payload.dictation
-            self._start(self.pipeline.spoken(self._capture(), dictation=self._dictation))
+            self._start(self._listen(self.pipeline, dictation=self._dictation))
         elif isinstance(frame, CaptureStop):
             self.pipeline.stop_capture()
         elif isinstance(frame, CommandSubmit):
@@ -893,9 +915,7 @@ class _Session:
         elif await self._panel_frame(frame):
             pass
         elif isinstance(frame, MicMute):
-            self._muted = frame.payload.muted
-            if self.speaker is not None:
-                self.speaker.set_muted(self._muted)
+            await self._mute(self.pipeline, frame.payload.muted)
         else:
             log.info("ipc.frame.ignored", type=getattr(frame, "type", "?"))
 
@@ -1024,6 +1044,41 @@ class _Session:
                 await self.suggestions.after(outcomes, decision)
             except DatabaseError as error:
                 log.warning("suggestion.not_offered", problem=error)
+        await self._notice(outcomes)
+
+    async def _notice(self, outcomes: Outcomes) -> None:
+        """Offer to remember something the user said in passing (F15 §4.8).
+
+        Only after the brain's own turns, which are where people explain themselves,
+        and which never end with a suggestion as well. Only what the user said is
+        looked at, whatever the turn went on to read.
+        """
+        if (
+            self.memory is None
+            or self._settings is None
+            or not self._settings.suggestions
+            or outcomes.route != "llm"
+            or outcomes.status != "ok"
+            or outcomes.offered_memory
+            or self._forbidden(REMEMBER)
+        ):
+            return
+        line = self._noticer.notice(outcomes.transcript)
+        if line is None:
+            return
+        started = self.memory.now() - timedelta(milliseconds=outcomes.total_ms)
+        try:
+            if self.memory.saved_since(started) or self.memory.knows(line.content):
+                return
+            if await self.propose_memory(line.content, kind=line.kind) is not None:
+                self._noticer.offered(line)
+        except DatabaseError as error:
+            log.warning("memory.not_offered", problem=error)
+
+    def _forbidden(self, tool: str) -> bool:
+        """Whether the mode that is on leaves this tool out."""
+        allowed = None if self._guard is None else self._guard.allowed_tools
+        return allowed is not None and tool not in allowed
 
     async def _count(self, outcomes: Outcomes) -> None:
         """Count a command, and say so to an open dashboard (F23 §4.1)."""
@@ -1112,6 +1167,7 @@ class _Session:
 
     async def _erase_all(self, connection: Connection, *, keys: bool) -> list[str]:
         """Empty the store now, and leave the open files for when it is closed."""
+        await self.wake.close()
         await self._stop_turns()
         refs = [secret_ref_for("provider", kind) for kind in KINDS]
         refs += [row.secret_ref for row in Store(connection).providers.all() if row.secret_ref]
@@ -1151,6 +1207,48 @@ class _Session:
             # about -- a muted Scout shows the briefing and stays quiet.
             await self.speaker.say(" ".join(line.text for line in lines))
 
+    async def _mute(self, pipeline: Pipeline, muted: bool) -> None:
+        self._muted = muted
+        self.wake.set_muted(muted)
+        if muted:
+            # The device is released, and not only ignored (F1 §4.6).
+            pipeline.drop_capture()
+        if self.speaker is not None:
+            self.speaker.set_muted(muted)
+        await self._say_setting("mic.muted", muted)
+
+    async def _woken(self) -> None:
+        """The wake word was heard: the same capture the hotkey opens (F1 §4.4)."""
+        if self.pipeline is None or self.erased:
+            self.wake.set_busy(False)
+            return
+        self._start(self._listen(self.pipeline, dictation=False))
+
+    async def _listen(self, pipeline: Pipeline, *, dictation: bool) -> None:
+        try:
+            capture = self._capture()
+        except VadError as problem:
+            # Without the model that hears silence a recording would not end.
+            log.warning("capture.unavailable", problem=problem)
+            self.wake.set_busy(False)
+            await self._say_failed("Scout cannot listen yet: a speech model is missing.")
+            return
+        await pipeline.spoken(capture, dictation=dictation)
+
+    def _wake_changed(self, state: str) -> None:
+        self._start(self._say_setting("wake_word.state", state))
+
+    async def _announce_microphone(self) -> None:
+        """What the switches for listening have to show (F1 §4.4, §4.6)."""
+        if self._settings is None:
+            return
+        await self._say_setting("wake_word", self._settings.wake_word)
+        await self._say_setting("mic.muted", self._muted)
+        await self._say_setting("wake_word.state", self.wake.state)
+
+    async def _say_setting(self, key: str, value: str | bool) -> None:
+        await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=value)))
+
     def _capture(self) -> Capture:
         """A fresh capture. One per turn: a capture is used once."""
         # A fresh detector too: it carries state between frames, so a reused
@@ -1170,9 +1268,12 @@ class _Session:
 
     async def close(self) -> None:
         """Stop anything still running, so shutdown does not leave a turn."""
+        await self.wake.close()
         if self.reminders is not None:
             await self.reminders.stop()
         await self._stop_turns()
+        if self.modes is not None:
+            await self.modes.close()
 
     async def _stop_turns(self) -> None:
         if self.pipeline is not None:
@@ -1325,6 +1426,8 @@ class _Session:
             self.suggestions.drop()
         if key in {"offline", "provider", "stt_engine"}:
             await self._use_models(was=was, note=note)
+        if key in {"wake_word", "wake_word_on_battery"}:
+            self._start(self.wake.apply(updated))
         await self._send_setup_status()
 
     async def _send_setup_status(self) -> None:
@@ -1397,6 +1500,8 @@ class _Session:
             installed.append(model.name)
 
         still = [model.name for model in await asyncio.to_thread(models.missing)]
+        if installed and self._settings is not None:
+            await self.wake.apply(self._settings, again=True)
         await self._send(
             m.ModelsReady(
                 payload=m.ModelsReadyPayload(

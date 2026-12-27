@@ -142,10 +142,10 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     # Voice and language. `wake_word` is `off`, `bundled`, or
-    # `custom:<file>.onnx`; see WakeWordChoice. The design spec's default is a
-    # custom "Hey Scout" model, which does not exist until it is trained
-    # (T1.33), so the honest default until then is the bundled phrase.
-    wake_word: str = "bundled"
+    # `custom:<file>.onnx`; see WakeWordChoice. Off, because the design spec makes
+    # push-to-talk the default and the wake word something the user turns on: since
+    # T3.36 "on" means an open microphone for as long as Scout runs.
+    wake_word: str = "off"
     # The design spec's risk table: "wake word only when plugged in, unless the
     # user turns it on". An always-listening detector costs battery, so the
     # default protects a laptop that is not plugged in. T1.4 adds the rest of

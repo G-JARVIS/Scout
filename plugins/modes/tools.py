@@ -15,9 +15,9 @@ from __future__ import annotations
 from scout.sdk import Context, Result
 
 
-async def start_mode(ctx: Context, name: str) -> Result:
-    """Start a workspace mode by name, for example study or focus."""
-    started, message = await ctx.modes.start(name)
+async def start_mode(ctx: Context, name: str, minutes: int | None = None) -> Result:
+    """Start a workspace mode by name, for as long as the user said if they did."""
+    started, message = await ctx.modes.start(name, minutes)
     if not started:
         # The message names the step that failed, or says there is no such
         # mode. Either way it is the sentence the user hears.

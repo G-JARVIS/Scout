@@ -2,7 +2,7 @@
 
 > Status: Draft · Release: v0.1 · Priority: P0 · Owner role: VC
 > Tasks: T1.1 (hotkey), T1.2 (capture and silence), T1.3 and T1.4 (wake word),
-> T1.11 (hard mute), T1.33 (the custom phrase)
+> T1.11 (hard mute), T1.33 (the custom phrase), T3.36 (run by the core)
 
 ## 1. Problem
 
@@ -47,7 +47,8 @@ why no tier above T1 may be authorised by voice alone.
    flight, and the laptop is plugged in — or the user has asked for it on
    battery (`settings.wake_word_on_battery`). The first rule that fails is the
    one reported, so the tray can say why it is quiet.
-5. `settings.wake_word` carries the choice in one of three forms: `off`,
+5. `settings.wake_word` carries the choice in one of three forms: `off`, which is
+   the default because "on" is an open microphone for as long as Scout runs,
    `bundled`, or `custom:<file>.onnx` naming a model in Scout's models folder.
    A custom model is read from that folder only, never from a path the settings
    file points at. A change takes effect while Scout is running: turning the
@@ -55,8 +56,15 @@ why no tier above T1 may be authorised by voice alone.
 6. Hard mute (`mic.mute`) releases the microphone device and stops the wake-word
    listener. Nothing re-opens it until mute is lifted: a muted Scout is mute in
    the operating system's eyes too, not only in its own.
+   A recording that is going on ends there and is thrown away. A command that was
+   already heard goes on.
 7. If the microphone cannot be opened, the core answers with
    `error` / `mic_unavailable`, `retryable: true`, and the orb returns to idle.
+   The wake word tries again every five seconds, and says nothing meanwhile.
+8. The core tells the shell what is so, on every connection and on every change:
+   `settings.changed` with `wake_word`, with `mic.muted`, and with
+   `wake_word.state`, which is `listening`, `off`, `muted`, `on_battery` or
+   `unavailable`. A command in flight is not one of them: the orb is showing it.
 
 ## 5. Interfaces
 
@@ -68,6 +76,7 @@ why no tier above T1 may be authorised by voice alone.
 | → | `cancel` | `source: "escape"` abandons the capture |
 | ← | `state.changed` | `listening`, with `level` 0.0–1.0 |
 | ← | `error` | `mic_unavailable` |
+| ← | `settings.changed` | `wake_word`, `mic.muted` and `wake_word.state` (§4.8) |
 
 This feature adds no tools.
 
@@ -173,10 +182,12 @@ precedes a command. The trigger is recorded; the assertion is on the route.
   what vouches for it is the script that made it, which is in the repository
   and reproducible from a seed. Shipping the trained file in the installer is
   T2.46. Until then Scout does not claim to answer to "Hey Scout".
-- **Applying a changed phrase.** The gate and the device follow a settings
-  change immediately; swapping to a *different* model needs a detector built
-  from the new setting, which the request pipeline will pass in once it exists.
-  Until then a changed phrase takes effect on the next start.
+- ~~**Applying a changed phrase.**~~ Settled in T3.36: another phrase loads another
+  model while Scout runs.
+- **The tray** still starts from its own idea of what is on. The core now says what is
+  so; showing it belongs to the new interface (T3.33).
+- **A command said in one breath with the phrase** loses its first word, because the
+  recording opens after the phrase was recognised. Not measured with a voice yet.
 - No second hotkey is specified for dictation (F5). The command box uses
   `Ctrl+Space` (F3), so dictation currently needs a spoken route.
 - Whether a failed hotkey registration (another application owns the

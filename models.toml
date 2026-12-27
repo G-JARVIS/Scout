@@ -131,10 +131,13 @@ why = "the token vocabulary"
 # Face publishes for the file through its API, which is the sha256 of the
 # bytes it will serve; the `.json` was fetched and hashed here. Neither is a
 # digest somebody typed from the model card.
+#
+# At a commit since 2026-12-27, like the others (T3.7): both files there were
+# checked against the digests below.
 
 [piper_voice]
 file = "en_US-lessac-medium.onnx"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
 sha256 = "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
 bytes = 63201294
 licence = "MIT"
@@ -142,7 +145,7 @@ why = "spoken replies; offline, so no reply text leaves the machine to be spoken
 
 [piper_voice_config]
 file = "en_US-lessac-medium.onnx.json"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
 sha256 = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
 bytes = 4885
 licence = "MIT"
