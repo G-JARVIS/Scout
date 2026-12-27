@@ -34,9 +34,10 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
+import numpy as np
 import pytest
 import structlog.testing
 
@@ -44,6 +45,7 @@ import scout.pipeline as pipeline_module
 from scout.audio import FORMAT, Capture, MemorySource
 from scout.brain import Chunk, ChunkKind, Conversation, ToolRequest, ToolSchema, Usage
 from scout.guard import Guard
+from scout.ipc import messages as m
 from scout.ipc.messages import ConfirmationAnsweredPayload
 from scout.ipc.protocol import ConfirmationKind, Frame
 from scout.modes import ModeRunner
@@ -55,7 +57,8 @@ from scout.store import Connection, apply_migrations, open_database
 from scout.store.records import start_session, verify_chain
 from scout.stt import Transcript
 from scout.timing import Stage
-from scout.tts import Speaker
+from scout.tts import Playback, Speaker
+from scout.tts.voice import Spoken
 
 pytestmark = pytest.mark.asyncio
 
@@ -189,9 +192,28 @@ class FakeVoice:
     def __init__(self) -> None:
         self.said: list[str] = []
 
-    def speak(self, text: str) -> Any:
+    def speak(self, text: str) -> Spoken:
         self.said.append(text)
-        return None
+        return Spoken(samples=np.zeros(64, dtype=np.float32), sample_rate=22_050)
+
+
+class FakePlayback(Playback):
+    """Takes a moment to play, at one loudness, and opens no device."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stops = 0
+
+    @property
+    def level(self) -> float:
+        return 0.5
+
+    async def play(self, spoken: Spoken) -> bool:
+        await asyncio.sleep(0.06)
+        return True
+
+    def stop(self) -> None:
+        self.stops += 1
 
 
 class Recorder:
@@ -304,6 +326,7 @@ def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
 
     sent = Recorder()
     voice = FakeVoice()
+    playback = FakePlayback()
     transcriber = FakeTranscriber("open notepad")
 
     # Wired the way `scout.main` wires it: the mode runner needs the host, so
@@ -318,13 +341,14 @@ def built(  # noqa: PLR0917 - one fake per capability the shipped plugins use
         guard=guard,
         connection=store,
         transcriber=transcriber,
-        speaker=Speaker(voice),
+        speaker=Speaker(voice, playback),
         session_id=start_session(store, channel="voice"),
     )
     return {
         "pipeline": pipeline,
         "sent": sent,
         "voice": voice,
+        "playback": playback,
         "transcriber": transcriber,
         "host": host,
         "guard": guard,
@@ -370,6 +394,91 @@ async def test_the_shell_is_told_what_happened_in_order(
     assert types.index("command.routed") < types.index("reply.text")
     assert types.index("reply.text") < types.index("command.finished")
     assert types[-1] == "state.changed", "the orb goes back to idle last"
+
+
+def states(sent: Recorder) -> list[str]:
+    """What the orb showed, without the repeats that carry a level."""
+    shown: list[str] = []
+    for frame in sent.of("state.changed"):
+        state = str(cast("m.StateChanged", frame).payload.state)
+        if shown[-1:] != [state]:
+            shown.append(state)
+    return shown
+
+
+def levels(sent: Recorder, state: str) -> list[float]:
+    payloads = [cast("m.StateChanged", frame).payload for frame in sent.of("state.changed")]
+    return [each.level for each in payloads if each.state == state and each.level is not None]
+
+
+async def test_the_orb_is_told_each_thing_scout_is_doing(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    """F9 AC2: seven states nobody sends are seven states nobody sees."""
+    clip = wav_at(tmp_path / "open-notepad.wav")
+    capture = Capture(MemorySource([*read_frames(clip), QUIET, QUIET, QUIET]), ScriptedVad())
+
+    await built["pipeline"].spoken(capture)
+
+    assert states(built["sent"]) == ["listening", "transcribing", "acting", "speaking", "idle"]
+
+
+class Paced(MemorySource):
+    """Gives its frames with a little time between them, as a microphone does."""
+
+    async def frames(self) -> AsyncIterator[bytes]:
+        async for frame in super().frames():
+            await asyncio.sleep(0.005)
+            yield frame
+
+
+async def test_the_level_is_sent_only_while_there_is_a_sound_to_follow(
+    built: dict[str, Any], tmp_path: Path
+) -> None:
+    clip = wav_at(tmp_path / "open-notepad.wav")
+    capture = Capture(Paced([*read_frames(clip), QUIET, QUIET, QUIET]), ScriptedVad())
+
+    await built["pipeline"].spoken(capture)
+
+    sent = built["sent"]
+    assert levels(sent, "listening")
+    assert set(levels(sent, "speaking")) == {0.5}
+    for state in ("transcribing", "acting", "idle"):
+        assert levels(sent, state) == []
+
+
+async def test_the_reply_can_be_read_before_it_is_heard(built: dict[str, Any]) -> None:
+    """The text used to arrive when Scout had finished saying it."""
+    await built["pipeline"].typed("open notepad")
+
+    order = [
+        kind if kind != "tts.state" else f"playing {cast('m.TtsState', frame).payload.playing}"
+        for frame in built["sent"].frames
+        if (kind := Recorder._type(frame)) in {"reply.text", "tts.state", "command.finished"}
+    ]
+    assert order == ["reply.text", "playing True", "playing False", "command.finished"]
+    assert cast("m.ReplyText", built["sent"].of("reply.text")[0]).payload.spoken is True
+
+
+async def test_a_muted_reply_is_not_shown_as_spoken(built: dict[str, Any]) -> None:
+    built["pipeline"]._speaker.set_muted(True)
+    outcomes = await built["pipeline"].typed("open notepad")
+
+    assert "speaking" not in states(built["sent"])
+    assert built["sent"].of("tts.state") == []
+    assert outcomes.spoken is False
+
+
+async def test_a_new_command_stops_whatever_is_being_said(built: dict[str, Any]) -> None:
+    """F4 AC2, for speech that belongs to no command, such as the briefing."""
+    before = built["playback"].stops
+    await built["pipeline"].typed("open notepad")
+    assert built["playback"].stops > before
+
+
+async def test_speech_outside_a_command_leaves_the_orb_idle(built: dict[str, Any]) -> None:
+    await built["pipeline"]._speaker.say("Good morning.")
+    assert states(built["sent"]) == ["speaking", "idle"]
 
 
 async def test_the_reply_is_spoken(built: dict[str, Any], tmp_path: Path) -> None:

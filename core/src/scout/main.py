@@ -38,7 +38,7 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from scout import __version__, models, offline, remote, setup
+from scout import __version__, models, offline, preferences, remote, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad, VadError
 from scout.audio.hands_free import HandsFree
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
@@ -150,7 +150,8 @@ from scout.store.records import start_session, verify_chain
 from scout.store.usage import UsageFilter, count_command, count_what_is_kept, read_usage
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.suggest import Suggestions
-from scout.tts import PiperTts, Speaker, SpeechError
+from scout.tts import MAX_SENTENCES, PiperTts, Speaker, SpeechError
+from scout.tts.chime import DONE, WAKE, Chimes
 from scout.when import today_in
 
 __all__ = ["main", "run"]
@@ -370,6 +371,7 @@ class _Session:
         self.tasks: StoredTasks | None = None
         self.reminders: Reminders | None = None
         self.speaker: Speaker | None = None
+        self.chimes = Chimes(self._chime_wanted)
         self._muted = False
         self._dictation = False
         #: The wake word (F1). It opens nothing until `start`, and only if it is on.
@@ -456,7 +458,8 @@ class _Session:
             host.capabilities, modes=self.modes, tasks=self.tasks, memory=self.memory
         )
 
-        self.speaker = _speaker()
+        self.speaker = _speaker(self._in_force)
+        self._use_voice()
         provider = self._provider = _provider(settings, connection)
         self._transcriber = _transcriber(settings)
         self.pipeline = Pipeline(
@@ -476,7 +479,7 @@ class _Session:
             started=self._started,
             finished=self._finished,
             busy=self.wake.set_busy,
-            mask_sensitive=settings.mask_sensitive,
+            settings=self._in_force,
         )
         self.suggestions = Suggestions(
             connection,
@@ -493,6 +496,19 @@ class _Session:
             modes=len(self.modes.names()),
             provider=None if provider is None else provider.name,
         )
+
+    def _in_force(self) -> Settings:
+        """The settings now, for what reads them each time it is used."""
+        return self._settings or Settings()
+
+    def _use_voice(self) -> None:
+        """Speak, or not, and as much of a reply as the settings say (F4)."""
+        if self.speaker is None:
+            return
+        settings = self._in_force()
+        self.speaker.sentences = 1 if settings.reply_length == "short" else MAX_SENTENCES
+        if self.speaker.enabled != settings.spoken_replies:
+            self.speaker.set_enabled(settings.spoken_replies)
 
     @property
     def offline(self) -> bool:
@@ -526,6 +542,7 @@ class _Session:
         told does not need telling again because a window did. It comes after
         the tasks, since the panel it opens is the one that shows them.
         """
+        await self._announce_settings()
         await self._announce_provider()
         await self._announce_suggestions()
         await self._announce_microphone()
@@ -1038,6 +1055,10 @@ class _Session:
         """What happens once a command is over. None of it is worth a command that worked."""
         if self.erased:
             return
+        if outcomes.status == "ok" and not outcomes.spoken and decision.route != "panel":
+            # A reply that was read aloud has already said that it is done, and a
+            # click in a panel shows it.
+            self._start(self.chimes.play(DONE))
         await self._count(outcomes)
         if self.suggestions is not None:
             try:
@@ -1222,7 +1243,15 @@ class _Session:
         if self.pipeline is None or self.erased:
             self.wake.set_busy(False)
             return
+        # Beside the recording, which must not wait for a sound to finish.
+        self._start(self.chimes.play(WAKE))
         self._start(self._listen(self.pipeline, dictation=False))
+
+    def _chime_wanted(self, name: str) -> bool:
+        settings = self._settings
+        if settings is None or self._muted:
+            return False
+        return settings.chime_on_wake if name == WAKE else settings.chime_on_done
 
     async def _listen(self, pipeline: Pipeline, *, dictation: bool) -> None:
         try:
@@ -1292,9 +1321,9 @@ class _Session:
         wizard that needed a working Scout to set Scout up would never finish.
         """
         if isinstance(frame, m.SetupRefresh):
-            if self._provider is None:
-                # A key was stored, which the core cannot see happen.
-                await self._use_models()
+            # A key was stored or removed, which the core cannot see happen.
+            await self._use_models()
+            await self._announce_settings()
             await self._send_setup_status()
         elif isinstance(frame, m.SetupCompleted):
             if self._connection is not None:
@@ -1305,7 +1334,7 @@ class _Session:
         ):
             self._start(self._go_offline())
         elif isinstance(frame, m.SettingsSet):
-            await self._apply_setting(frame.payload.key, frame.payload.value)
+            await self._apply_setting(frame.payload.key, frame.payload.value, asked=frame.id)
         elif isinstance(frame, m.RemoteConfigChanged):
             await self._use_remote(frame.payload.config)
         elif isinstance(frame, m.ModelsEnsure):
@@ -1364,6 +1393,19 @@ class _Session:
         if self.plugins is not None and self.plugins.block(self._remote.blocked):
             await self._announce_plugins()
 
+    async def _announce_settings(self) -> None:
+        """Every setting as it is, so that a screen never shows a blank or a guess."""
+        if self._connection is None or self._settings is None:
+            return
+        await self._send(
+            m.SettingsListed(
+                payload=m.SettingsListedPayload(
+                    settings=preferences.listed(self._connection, self._settings),
+                    providers=preferences.providers(self._connection),
+                )
+            )
+        )
+
     async def _announce_suggestions(self) -> None:
         """Whether offers are on, which the switch in the panel has to show."""
         if self._settings is not None:
@@ -1390,7 +1432,9 @@ class _Session:
             )
         )
 
-    async def _apply_setting(self, key: str, value: object, *, note: str | None = None) -> None:
+    async def _apply_setting(
+        self, key: str, value: object, *, note: str | None = None, asked: UUID | None = None
+    ) -> None:
         """Write one setting and say what was written, or why it was not."""
         if self._connection is None or self._settings is None:
             return
@@ -1411,9 +1455,14 @@ class _Session:
             log.warning("setup.setting_refused", key=key, problem=problem)
             await self._send(
                 m.Error(
+                    # Which change it answers, so that the right control goes back.
+                    corr_id=asked,
                     payload=m.ErrorPayload(
-                        code="internal", message=str(problem), command_id=None, retryable=False
-                    )
+                        code="setting_refused",
+                        message=str(problem),
+                        command_id=None,
+                        retryable=False,
+                    ),
                 )
             )
             return
@@ -1424,10 +1473,17 @@ class _Session:
         await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
         if key == "suggestions" and not updated.suggestions and self.suggestions is not None:
             self.suggestions.drop()
-        if key in {"offline", "provider", "stt_engine"}:
+        if key in {"offline", "provider", "stt_engine", "daily_token_budget"} or key.startswith(
+            preferences.PROVIDER_PREFIX
+        ):
             await self._use_models(was=was, note=note)
+        if key in {"spoken_replies", "reply_length"}:
+            self._use_voice()
+        if key == "start_at_login":
+            self._start(_reconcile_autostart(updated))
         if key in {"wake_word", "wake_word_on_battery"}:
             self._start(self.wake.apply(updated))
+        await self._announce_settings()
         await self._send_setup_status()
 
     async def _send_setup_status(self) -> None:
@@ -1773,10 +1829,10 @@ def _transcriber(settings: Settings) -> Transcriber | None:
         return None
 
 
-def _speaker() -> Speaker | None:
+def _speaker(settings: Callable[[], Settings]) -> Speaker | None:
     """The voice, or None when it is not installed."""
     try:
-        return Speaker(PiperTts())
+        return Speaker(PiperTts(rate=lambda: settings().speech_rate))
     except SpeechError as error:
         log.warning("tts.unavailable", problem=error)
         return None

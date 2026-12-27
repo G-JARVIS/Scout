@@ -18,6 +18,7 @@ import pytest
 
 from scout.capabilities.files import GrantedFolders
 from scout.sdk import Capabilities
+from scout.tts.chime import Chimes
 
 
 class FakeMachine:
@@ -27,6 +28,8 @@ class FakeMachine:
         self.did: list[tuple[str, object]] = []
         self.folders: GrantedFolders | None = None
         """What the session made from the settings."""
+        self.chimes: list[str] = []
+        """The sounds it would have made."""
         self.capabilities = Capabilities(
             apps=_Apps(self),
             browser=_Browser(self),
@@ -105,5 +108,11 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> FakeMachine:
     monkeypatch.setattr("scout.main._capabilities", capabilities)
     # The voice is a capability in all but name: with a model installed, a
     # session built here would talk out of the speakers.
-    monkeypatch.setattr("scout.main._speaker", lambda: None)
+    monkeypatch.setattr("scout.main._speaker", lambda _settings: None)
+
+    async def chime(chimes: Chimes, name: str) -> None:
+        if chimes.wanted(name):
+            fake.chimes.append(name)
+
+    monkeypatch.setattr(Chimes, "play", chime)
     return fake

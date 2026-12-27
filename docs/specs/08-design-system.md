@@ -74,7 +74,8 @@ It is the hero, and the only thing that moves without being asked.
   measured and not assumed. It stops drawing when it is not visible.
 - Colour is never the only sign: every state also has its name in text for a screen
   reader, and the confirmation has its own card.
-- The core sends the microphone's level and the voice's level. It sends neither today.
+- The core sends the microphone's level and the voice's level, 20 times a second and
+  only while recording or speaking (`state.changed`). The orb draws the frames between.
 
 ## 5. Motion
 
@@ -90,9 +91,16 @@ breathing, turning or pulsing.
 
 ## 6. Sound
 
-One soft chime on wake and one on done. Each has its own switch in settings, and
-neither plays while Scout is muted. The wake chime is quiet and short enough not to be
-taken for speech by the recording that follows it, which is measured in T3.33.
+One soft chime on wake and one on done, each a quarter of a second: two notes going up,
+and two going down. The settings `chime_on_wake` and `chime_on_done` turn them off, and
+neither plays while Scout is muted.
+
+- The wake chime is for the wake word. Somebody holding the hotkey knows they are heard.
+- The done chime is for a command that worked and has no spoken reply: a reply that was
+  read aloud has already said so (ours).
+- The recording starts beside the wake chime and does not wait for it. The model that
+  hears speech does not take either chime for speech, even when the microphone hears it
+  as loudly as it was played. A test holds that.
 
 ## 7. Words
 

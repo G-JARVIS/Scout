@@ -90,6 +90,14 @@ be about tone.
 """
 
 
+HUMOUR: Final = (
+    "A little light humour is welcome when things go well. "
+    "When something failed, or the matter is serious, be plain."
+)
+NO_HUMOUR: Final = "Do not joke."
+"""`00-product.md` §5: upbeat, not cheesy, and never at the cost of a clear failure."""
+
+
 @dataclass(frozen=True, slots=True)
 class PromptInputs:
     """Everything the prompt may contain, and nothing else.
@@ -103,6 +111,7 @@ class PromptInputs:
 
     window_title: str = ""
     mode: str = "assistant"
+    humour: bool = False
     memories: tuple[str, ...] = ()
     history: tuple[Message, ...] = ()
     allowed_tools: tuple[ToolSchema, ...] = ()
@@ -178,7 +187,7 @@ def build(inputs: PromptInputs) -> Conversation:
 
 
 def _system_text(inputs: PromptInputs) -> str:
-    parts = [SYSTEM_RULES]
+    parts = [SYSTEM_RULES, HUMOUR if inputs.humour else NO_HUMOUR]
 
     if inputs.window_title:
         title = inputs.window_title[:MAX_WINDOW_TITLE]

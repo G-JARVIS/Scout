@@ -149,6 +149,7 @@ def test_no_secret_reaches_the_prompt() -> None:
         "request",
         "window_title",
         "mode",
+        "humour",
         "memories",
         "history",
         "allowed_tools",
@@ -160,3 +161,13 @@ def test_there_is_no_free_text_field() -> None:
     """The argument every prompt eventually grows."""
     with pytest.raises(TypeError):
         PromptInputs(request="hi", extra_context="anything")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("humour", [True, False])
+def test_humour_is_asked_for_only_when_it_is_wanted_and_never_about_a_failure(
+    humour: bool,
+) -> None:
+    text = build(PromptInputs(request="hi", humour=humour)).messages[0].text
+    assert ("light humour" in text) is humour
+    assert ("something failed" in text) is humour
+    assert ("Do not joke" in text) is not humour

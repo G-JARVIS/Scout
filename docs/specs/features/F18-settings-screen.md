@@ -39,30 +39,30 @@ which belongs to the design system (`08-design-system.md`).
 1. The screen opens from the tray. No tool opens it, for the reason F10 §6 gives:
    a model must not be able to put a user in front of a setting at a chosen
    moment.
-2. **The core sends the current values.** Today it sends a setting only after it
-   has changed, so a screen would open blank. A `settings.listed` frame on every
-   connection and after every change is proposed (§5). It never carries a secret.
+2. **The core sends the current values:** a `settings.listed` frame on every
+   connection and after every change (§5). It never carries a secret.
 3. A change is sent with `settings.set` when the user makes it; there is no Save
    button. The control shows the new value when `settings.changed` comes back,
    and goes back to the old one with the reason when the core refuses.
 4. A setting the running core has already read says "from the next start" beside
-   it. Which ones do is the core's to say, not the shell's to guess.
+   it. Which ones do is the core's to say, not the shell's to guess: the time zone,
+   starting minimised and the start-up briefing (`scout/preferences.py`).
 5. The sections:
 
 | Section | Holds | Exists today |
 | --- | --- | --- |
-| General | Name, language, time zone, hotkey, theme, start at login, start minimised, start-up briefing | All |
-| Voice | Scout's voice, speaking rate, spoken replies on or off, reply length, humour, reply language; where transcription happens | Only where transcription happens (`stt_engine`) |
+| General | Name, time zone, hotkey, theme, start at login, start minimised, start-up briefing | All |
+| Voice | Language, spoken replies on or off, speaking rate, reply length, humour, the two chimes; where transcription happens | All |
 | Wake word | Off, bundled, or a model file in Scout's models folder; whether to listen on battery | All |
-| Providers | The active provider, its model and address, its key, the daily token budget | The provider and the budget; storing a key |
+| Providers | The active provider, its model and address, its key, the daily token budget | All |
 | Privacy | Masking, how long each kind of data is kept, export, forget the last hour, sign out of all sites (F20), delete everything | All in the core except signing out, which comes with F20; no screen |
 | Plugins | F10's panel | All |
 | Modes | List, create, edit, delete | The table and the checks; no messages |
 
 6. **Keys.** A key is stored exactly as setup stores it (F18 setup §4.5): by the
    shell running `scout keys set --stdin`, never in a frame. The screen shows
-   "stored" or "missing" and never any part of a key. Removing one needs a second
-   command beside it, since the shell can only store today.
+   "stored" or "missing" and never any part of a key. Removing one runs
+   `scout keys remove`. The shell then sends `setup.refresh`, and the core looks again.
 7. **Sending audio away is said out loud.** Choosing cloud transcription states,
    before the change is made, that the recording itself goes to that company
    (`04-security-privacy.md` §6). Turning masking off says what will no longer be
@@ -81,19 +81,17 @@ which belongs to the design system (`08-design-system.md`).
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| ← | `settings.listed` | **Proposed.** Every setting the shell may change: key, value, whether it applies now or from the next start |
-| → | `settings.set` | One key and value |
+| ← | `settings.listed` | Every setting the shell may change: key, value, whether it applies now or from the next start |
+| → | `settings.set` | One key and value. `provider.<kind>` takes a model and an address |
 | ← | `settings.changed` | What was written |
-| ← | `error` | Why a change was refused |
+| ← | `error` | Why a change was refused: `setting_refused`, with the change's id as `corr_id` |
 | → | `data.export` / `data.erase` | Built in T2.72 |
 | ← | `data.export.ready` / `data.erased` | The path; what could not be removed |
 | → | `memories.forget_recent` | F15's own button, kept in the memory panel |
 | ← → | `modes.listed`, `modes.saved`, `modes.deleted` | Named by F11 §5; not in the protocol yet |
 | Tauri | `store_provider_key(provider, key)` | Exists |
-| Tauri | `remove_provider_key(provider)` | **Proposed.** Runs `scout keys remove` |
-
-`tts.enabled`, `tts.voice` and `tts.rate` are named by F4 §5, but the core
-refuses them today: `apply_setting` does not know the prefix.
+| Tauri | `remove_provider_key(provider)` | Runs `scout keys remove` |
+| Tauri | `set_hotkey(combination)` | Takes the new key from Windows before letting go of the old one |
 
 This feature adds no tools.
 
@@ -104,9 +102,14 @@ Changing a security setting is T4 for a tool (`04-security-privacy.md` §1).
 
 - No plugin and no model can read or change a setting, export or delete.
 - The set of keys the shell may write stays an allow-list (F18 setup §6).
-- A value is checked before it is stored. The `retention.*` keys are not checked
-  today: anything is stored, and an unreadable value quietly becomes the default.
-  A screen that shows "7 days" while 90 apply would be lying.
+- A value is checked before it is stored. How long things are kept is 7 days or
+  more, or for good, and the action log is never kept for less than conversations.
+- **The hotkey** is a letter or number with two of Ctrl, Alt and Shift, or Space or
+  a function key with one or none. Scout holds the key for as long as it runs, so
+  Ctrl+C would stop copying everywhere. Ctrl+Space is the command box's.
+- **A provider's address** begins with `https://`, or is this laptop, and holds no
+  name, password or query: the key and the words go there. Only `openai_compat` and
+  `ollama` have one to change.
 - The ceilings hold whatever is typed: eight steps, sixty seconds, a daily budget
   that cannot be "no limit".
 - A confirmation that arrives while the screen is open comes in front of it.
@@ -184,16 +187,11 @@ These stay out of the golden set for now (F17 §11).
 
 ## 12. Open questions
 
-- **What are the voices?** The design spec lists "voice" as a setting; one Piper
-  voice is pinned. A choice means pinning more in `models.toml`.
-- **What does "short or normal" reply length mean?** F4 §4 already caps a spoken
-  reply at two sentences. Assumed: short is one sentence, normal is F4's rule,
-  and the full text is always on screen.
-- **Does humour stop when something fails?** `00-product.md` asks the same.
-  Assumed: yes, a failure is always plain.
-- Reply language: the design spec has both "answers in the language the user
-  spoke" and a reply-language setting. Assumed: the setting is "same as mine",
-  English or Hinglish, and "same as mine" is the default.
+- **Decided (T3.33).** The language is Auto, English or Hinglish (F2 §10). Humour is
+  a switch, on to begin with, and a failure is always plain. A short reply is one
+  sentence aloud, a normal one is F4's two, and the full text is always on screen.
+  Scout's voice and the language of replies have no control: one voice is pinned, and
+  Scout answers in the language it was spoken to.
 - **Limits on retention.** The design spec gives "7 days to forever" for
   conversations only. Assumed: the audit log may be lengthened but not cut below
   conversations; metrics and logs take 7 days or more.

@@ -13,9 +13,9 @@
 
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// `Ctrl+Alt+Space` on Windows, as `docs/specs/features/F1-activation.md` says.
@@ -103,14 +103,70 @@ pub fn parse(combination: &str) -> Result<Shortcut, String> {
     Shortcut::from_str(combination).map_err(|_| format!("{combination} is not a valid hotkey"))
 }
 
+/// The push-to-talk hotkey in force, if Windows gave one.
+#[derive(Default)]
+pub struct Current(Mutex<Option<Shortcut>>);
+
+/// Use another push-to-talk hotkey, at once (F18 settings screen).
+///
+/// The new one is taken before the old one is given back, so that a combination
+/// another application holds leaves the user with the hotkey they had.
+///
+/// # Errors
+///
+/// Returns one sentence for the user when the combination cannot be used.
+#[tauri::command]
+pub fn set_hotkey(
+    app: AppHandle,
+    current: State<'_, Current>,
+    combination: String,
+) -> Result<(), String> {
+    let wanted = parse(&combination)?;
+    if parse(COMMAND_BOX_HOTKEY) == Ok(wanted) {
+        return Err("Ctrl+Space already opens the command box.".to_string());
+    }
+    let mut held = current
+        .0
+        .lock()
+        .map_err(|_| "The hotkey could not be changed.".to_string())?;
+    if *held == Some(wanted) {
+        return Ok(());
+    }
+    register(&app, wanted)
+        .map_err(|_| "Another app is using that hotkey. Choose a different one.".to_string())?;
+    if let Some(old) = held.replace(wanted) {
+        // A key held down while it is changed would never be let go of.
+        if let Some(state) = app.try_state::<Arc<PressState>>() {
+            state.release();
+        }
+        app.global_shortcut()
+            .unregister(old)
+            .map_err(|error| format!("The old hotkey could not be let go: {error}"))?;
+    }
+    Ok(())
+}
+
+/// Register the hotkey a new Scout has, until the core says what was chosen.
+///
+/// # Errors
+///
+/// Returns an error when Windows refuses it. [`set_hotkey`] can still be used.
+pub fn register_default<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let shortcut = parse(DEFAULT_HOTKEY)?;
+    register(app, shortcut)?;
+    if let Ok(mut held) = app.state::<Current>().0.lock() {
+        *held = Some(shortcut);
+    }
+    Ok(())
+}
+
 /// Register the push-to-talk hotkey and emit capture events while it is held.
 ///
 /// # Errors
 ///
-/// Returns an error when the combination cannot be parsed or Windows refuses
-/// it, which usually means another application already holds it.
-pub fn register<R: Runtime>(app: &AppHandle<R>, combination: &str) -> Result<(), String> {
-    let shortcut = parse(combination)?;
+/// Returns an error when Windows refuses it, which usually means another
+/// application already holds it.
+fn register<R: Runtime>(app: &AppHandle<R>, shortcut: Shortcut) -> Result<(), String> {
     let state: Arc<PressState> = app.try_state::<Arc<PressState>>().map_or_else(
         || Arc::new(PressState::new()),
         |state| state.inner().clone(),
@@ -141,7 +197,7 @@ pub fn register<R: Runtime>(app: &AppHandle<R>, combination: &str) -> Result<(),
                 }
             }
         })
-        .map_err(|error| format!("Windows refused the hotkey {combination}: {error}"))?;
+        .map_err(|error| format!("Windows refused the hotkey: {error}"))?;
 
     app.manage(state);
     Ok(())
@@ -199,6 +255,15 @@ mod tests {
     fn other_sensible_combinations_parse() {
         for combination in ["Alt+Space", "CmdOrCtrl+Shift+S", "F9"] {
             assert!(parse(combination).is_ok(), "{combination}");
+        }
+    }
+
+    #[test]
+    fn a_hotkey_reads_the_same_as_the_core_stores_it() {
+        // `scout.preferences` keeps one spelling, and this is what reads it.
+        assert_eq!(parse("ctrl+alt+space"), parse(DEFAULT_HOTKEY));
+        for stored in ["ctrl+shift+k", "ctrl+alt+shift+7", "alt+space", "f24"] {
+            assert!(parse(stored).is_ok(), "{stored}");
         }
     }
 

@@ -26,6 +26,7 @@ from enum import StrEnum
 from typing import Final
 
 from scout.audio.format import FORMAT, AudioFormat
+from scout.audio.level import loudness_of_pcm
 from scout.audio.source import AudioSource
 from scout.audio.vad import VoiceActivityDetector
 from scout.log import get_logger
@@ -162,6 +163,8 @@ class Capture:
         self._stop = asyncio.Event()
         self._stop_reason: StopReason = StopReason.REQUESTED
         self._used = False
+        self.level = 0.0
+        """How loud the last frame was, for the orb. Nothing once it is over."""
 
     def request_stop(self, reason: StopReason = StopReason.REQUESTED) -> None:
         """End the capture at the next frame boundary and keep the audio."""
@@ -206,6 +209,7 @@ class Capture:
                     break
 
                 chunks.append(frame)
+                self.level = loudness_of_pcm(frame)
                 samples += len(frame) // (audio_format.channels * 2)
                 frame_ms = audio_format.frame_ms
 
@@ -228,6 +232,7 @@ class Capture:
                     reason = StopReason.LIMIT
                     break
 
+        self.level = 0.0
         audio = bytearray(b"".join(chunks))
         if reason is StopReason.CANCELLED:
             # A cancelled capture keeps nothing: the user said to forget it.

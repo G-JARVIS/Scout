@@ -31,7 +31,8 @@ not the user's.
 ## 4. Behaviour
 
 1. The core produces a reply of at most two sentences and sends `reply.text`
-   with `spoken` set to whether it will be read aloud.
+   with `spoken` set to whether it will be read aloud. The text is sent before the
+   speech begins, so that it can be read meanwhile.
 2. Playback starts within 300 ms of the reply being ready and is reported with
    `tts.state` `playing: true`, then false when it ends.
 3. A new trigger (F1) while speech is playing stops playback immediately —
@@ -47,7 +48,7 @@ not the user's.
 | --- | --- | --- |
 | ← | `reply.text` | `spoken` false when muted or TTS is off |
 | ← | `tts.state` | `playing`, with the `command_id` it belongs to |
-| → | `settings.set` | `tts.enabled`, `tts.voice`, `tts.rate` |
+| → | `settings.set` | `spoken_replies`, `speech_rate` (0.5 to 2), `reply_length` (`short` is one sentence aloud, `normal` two). One voice is pinned, so there is none to choose |
 | → | `cancel` | Stops playback |
 
 This feature adds no tools. Muting is a setting, not an action the Guard rates.

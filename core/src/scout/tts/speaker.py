@@ -16,12 +16,15 @@ sound device has to:
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 
 from scout.log import get_logger
 from scout.tts.playback import Playback, PlaybackError
-from scout.tts.reply import short_form
-from scout.tts.voice import SpeechError, Voice
+from scout.tts.reply import MAX_SENTENCES, short_form
+from scout.tts.voice import SpeechError, Spoken, Voice
 
 __all__ = ["Reply", "Speaker"]
 
@@ -51,6 +54,16 @@ class Speaker:
         self._playback = playback or Playback()
         self._enabled = enabled
         self._muted = False
+        self._interruptions = 0
+        self.sentences = MAX_SENTENCES
+        """How much of a reply is read aloud: the user's choice of its length."""
+        self.around: Callable[[], AbstractAsyncContextManager[None]] = nullcontext
+        """Held while something plays: how the orb comes to be speaking."""
+
+    @property
+    def level(self) -> float:
+        """How loud Scout's voice is at this moment, from 0 to 1."""
+        return self._playback.level
 
     @property
     def muted(self) -> bool:
@@ -64,46 +77,62 @@ class Speaker:
         """Mute or unmute. Muting stops anything already playing (F4 §4.3)."""
         self._muted = muted
         if muted:
-            self._playback.stop()
+            self.interrupt()
         log.info("tts.mute_changed", muted=muted)
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = enabled
         if not enabled:
-            self._playback.stop()
+            self.interrupt()
 
     def interrupt(self) -> None:
         """Barge-in: a new trigger, or `cancel`, while Scout is speaking."""
+        self._interruptions += 1
         self._playback.stop()
 
-    async def say(self, text: str) -> Reply:
-        """Speak a reply, or explain in the return value why it was not spoken.
+    async def prepare(self, text: str) -> Spoken | None:
+        """Make the speech for a reply, or None when it will not be read.
 
-        Never raises for a speech problem: a reply the user cannot hear is
-        still a reply they can read, and that is the whole of F4 §4.5.
+        Apart from `play`, so that the text can be on the screen, marked as spoken or
+        not, before the first word is heard. Never raises for a speech problem: a
+        reply the user cannot hear is still one they can read (F4 §4.5).
         """
-        if self._muted or not self._enabled:
-            # Not synthesised at all, and not kept: unmuting replays nothing.
-            return Reply(text=text, spoken=False)
+        short = short_form(text, self.sentences)
+        if self._muted or not self._enabled or not short.strip():
+            # Not synthesised at all, and not kept: unmuting replays nothing. An
+            # empty reply would open the sound device to play nothing, which clicks.
+            return None
 
-        short = short_form(text)
-        if not short.strip():
-            # Checked here rather than left to the engine: whether a voice
-            # refuses empty text is the voice's business, and a Scout that
-            # opened a sound device to play nothing would still make the
-            # speakers click.
-            return Reply(text=text, spoken=False)
+        since = self._interruptions
         try:
-            spoken = self._voice.speak(short)
+            # In a thread: it takes a few hundred milliseconds, and the shell's
+            # frames, the clock and a cancel all wait for the loop.
+            made = await asyncio.to_thread(self._voice.speak, short)
         except SpeechError as error:
             # Once per reply, at INFO, with no reply text in it.
             log.info("tts.unavailable", problem=error)
-            return Reply(text=text, spoken=False)
+            return None
+        # Muted or interrupted while it was being made: there was nothing to stop yet.
+        return made if self._interruptions == since else None
 
-        try:
-            finished = await self._playback.play(spoken)
-        except PlaybackError as error:
-            log.info("tts.no_device", problem=error)
-            return Reply(text=text, spoken=False)
+    async def play(self, made: Spoken) -> bool | None:
+        """Play what `prepare` made.
 
-        return Reply(text=text, spoken=True, spoken_text=short if finished else "")
+        Returns:
+            Whether it was heard to the end, or None when there is no sound device.
+        """
+        async with self.around():
+            try:
+                return await self._playback.play(made)
+            except PlaybackError as error:
+                log.info("tts.no_device", problem=error)
+                return None
+
+    async def say(self, text: str) -> Reply:
+        """Speak a reply, or say in the return value that it was not spoken."""
+        made = await self.prepare(text)
+        finished = None if made is None else await self.play(made)
+        if finished is None:
+            return Reply(text=text, spoken=False)
+        read = short_form(text, self.sentences)
+        return Reply(text=text, spoken=True, spoken_text=read if finished else "")

@@ -9,7 +9,12 @@ the model is not there.
 from __future__ import annotations
 
 import asyncio
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -243,3 +248,88 @@ async def test_an_interrupted_reply_does_not_claim_to_have_been_said() -> None:
 
     assert reply.spoken is True
     assert reply.spoken_text == ""
+
+
+# Making the speech, and being seen to speak (T3.33)
+
+
+async def test_the_core_goes_on_while_the_speech_is_made() -> None:
+    """Making it takes a few hundred milliseconds, and frames arrive meanwhile."""
+    where: list[bool] = []
+
+    class Slow(FakeVoice):
+        def speak(self, text: str) -> Spoken:
+            where.append(threading.current_thread() is threading.main_thread())
+            return super().speak(text)
+
+    await Speaker(Slow(), FakePlayback()).say("Chrome is open.")
+
+    assert where == [False]
+
+
+async def test_an_interruption_while_the_speech_is_made_is_not_lost() -> None:
+    playback = FakePlayback()
+
+    class Interrupted(FakeVoice):
+        def speak(self, text: str) -> Spoken:
+            speaker.interrupt()
+            return super().speak(text)
+
+    speaker = Speaker(Interrupted(), playback)
+    reply = await speaker.say("Chrome is open.")
+
+    assert playback.played == []
+    assert reply.spoken is False
+
+
+async def test_whoever_watches_is_told_only_while_something_plays() -> None:
+    seen: list[str] = []
+
+    @asynccontextmanager
+    async def around() -> AsyncIterator[None]:
+        seen.append("begins")
+        yield
+        seen.append("ends")
+
+    class Playing(FakePlayback):
+        async def play(self, spoken: Spoken) -> bool:
+            seen.append("plays")
+            return await super().play(spoken)
+
+    speaker = Speaker(FakeVoice(), Playing())
+    speaker.around = around
+    await speaker.say("Chrome is open.")
+    speaker.set_muted(True)
+    await speaker.say("Chrome is open.")
+
+    assert seen == ["begins", "plays", "ends"]
+
+
+# What the user chose about the voice (T3.33)
+
+
+async def test_a_short_reply_is_one_sentence_aloud_and_whole_on_the_screen() -> None:
+    playback = FakePlayback()
+    speaker = Speaker(FakeVoice(), playback)
+    speaker.sentences = 1
+    reply = await speaker.say("Chrome is open. The volume is at thirty.")
+    assert reply.spoken_text == "Chrome is open."
+    assert reply.text == "Chrome is open. The volume is at thirty."
+
+
+def test_the_speed_is_read_each_time_something_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Twice as fast is half as long, which is how Piper counts."""
+    asked: list[float] = []
+
+    class Piper:
+        def synthesize(self, text: str, config: Any) -> list[Any]:
+            asked.append(config.length_scale)
+            return [SimpleNamespace(audio_float_array=np.zeros(8), sample_rate=22_050)]
+
+    rate = [1.0]
+    voice = PiperTts(rate=lambda: rate[0])
+    monkeypatch.setattr(voice, "_load", Piper)
+    voice.speak("Hello.")
+    rate[0] = 2.0
+    voice.speak("Hello.")
+    assert asked == [1.0, 0.5]

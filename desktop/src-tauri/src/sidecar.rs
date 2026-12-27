@@ -262,22 +262,9 @@ pub fn store_provider_key(app: AppHandle, provider: String, key: String) -> Resu
     if key.trim().is_empty() {
         return Err("no key was entered".to_string());
     }
-    if !provider
-        .chars()
-        .all(|character| character.is_ascii_lowercase() || character == '_')
-    {
-        // The provider name is the one part of this that becomes an argument,
-        // so it is checked rather than trusted: the wizard offers a fixed list.
-        return Err(format!("{provider} is not a provider name"));
-    }
-
     let (program, mut args) = core_command(&app)?;
-    args.extend([
-        "keys".to_string(),
-        "set".to_string(),
-        provider,
-        "--stdin".to_string(),
-    ]);
+    args.extend(key_command("set", provider)?);
+    args.push("--stdin".to_string());
 
     let mut child = Command::new(&program)
         .args(&args)
@@ -312,9 +299,63 @@ pub fn store_provider_key(app: AppHandle, provider: String, key: String) -> Resu
     }
 }
 
+/// Remove a provider key from Credential Manager (F18 settings screen §4.6).
+///
+/// The core does it, for the reason it stores one: there is a single way in and
+/// out. It is asked to look again afterwards with `setup.refresh`.
+///
+/// # Errors
+///
+/// Returns a message when the core cannot be started or exits non-zero.
+#[tauri::command]
+pub fn remove_provider_key(app: AppHandle, provider: String) -> Result<(), String> {
+    let (program, mut args) = core_command(&app)?;
+    args.extend(key_command("remove", provider)?);
+    let done = Command::new(&program)
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("could not run the Scout core ({program}): {error}"))?;
+    if done.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the core could not remove the key (exit {})",
+            done.status.code().unwrap_or(-1)
+        ))
+    }
+}
+
+/// The arguments for `scout keys`, once the provider is certain to be a name.
+///
+/// It is the one part that comes from the webview and becomes an argument, so it
+/// is checked rather than trusted.
+fn key_command(action: &str, provider: String) -> Result<[String; 3], String> {
+    let named = !provider.is_empty()
+        && provider
+            .chars()
+            .all(|character| character.is_ascii_lowercase() || character == '_');
+    if named {
+        Ok(["keys".to_string(), action.to_string(), provider])
+    } else {
+        Err(format!("{provider} is not a provider name"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::choose_core;
+    use super::{choose_core, key_command};
+
+    #[test]
+    fn only_a_provider_s_name_becomes_an_argument() {
+        assert_eq!(
+            key_command("remove", "openai_compat".to_string()),
+            Ok(["keys", "remove", "openai_compat"].map(String::from))
+        );
+        for odd in ["", "--stdin", "groq --stdin", "Groq", "..\\groq", "groq\n"] {
+            assert!(key_command("remove", odd.to_string()).is_err(), "{odd:?}");
+        }
+    }
 
     fn some(path: &str) -> Option<String> {
         Some(path.to_string())

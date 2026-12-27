@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Final
 
+from scout.audio.level import loudness
 from scout.log import get_logger
 from scout.tts.voice import Spoken
 
@@ -43,6 +44,12 @@ class Playback:
     def __init__(self) -> None:
         self._cancelled = asyncio.Event()
         self._playing = False
+        self._level = 0.0
+
+    @property
+    def level(self) -> float:
+        """How loud what is playing now is, for the orb. Nothing between replies."""
+        return self._level
 
     @property
     def playing(self) -> bool:
@@ -75,11 +82,13 @@ class Playback:
                 if self._cancelled.is_set():
                     break
                 block = spoken.samples[start : start + BLOCK_FRAMES]
+                self._level = loudness(block)
                 await asyncio.to_thread(stream.write, block.reshape(-1, 1))
             else:
                 finished = True
         finally:
             self._playing = False
+            self._level = 0.0
             await asyncio.to_thread(stream.stop)
             await asyncio.to_thread(stream.close)
         return finished
