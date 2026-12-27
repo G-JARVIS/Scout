@@ -47,6 +47,7 @@ from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
 from scout.cancel import Cancellation, CancelledBy, is_stop_word
 from scout.capabilities.cleanup import presses_a_key
+from scout.config import Settings
 from scout.guard import (
     MODES_PLUGIN,
     Confirmation,
@@ -78,7 +79,7 @@ from scout.store.records import (
     record_command,
     record_message,
 )
-from scout.stt import Transcriber, Transcript, transcribe_capture
+from scout.stt import Transcriber, Transcript, engine_language, transcribe_capture
 from scout.timing import Stage, Timeline
 from scout.tts import Speaker
 
@@ -292,7 +293,7 @@ class Pipeline:
         finished: Finished | None = None,
         busy: Callable[[bool], None] = lambda _busy: None,
         clock: Callable[[], float] = time.monotonic,
-        mask_sensitive: bool = True,
+        settings: Callable[[], Settings] = Settings,
     ) -> None:
         self._send = send
         self._host = host
@@ -310,7 +311,7 @@ class Pipeline:
         self._finished = finished
         self._busy = busy
         self._clock = clock
-        self._mask = mask_sensitive
+        self._settings = settings
 
         self._running: asyncio.Task[Outcomes] | None = None
         self._capture: Capture | None = None
@@ -668,7 +669,8 @@ class Pipeline:
         if self._transcriber is None:
             log.warning("transcribe.unavailable")
             return None
-        return await transcribe_capture(capture, self._transcriber)
+        language = engine_language(self._settings())
+        return await transcribe_capture(capture, self._transcriber, language=language)
 
     # The three routes
 
@@ -888,6 +890,7 @@ class Pipeline:
             PromptInputs(
                 request=text,
                 mode=self._guard.mode or "assistant",
+                humour=self._settings().humour,
                 allowed_tools=tools,
                 memories=() if self._memory is None else await self._memory.for_prompt(text),
             )
@@ -1084,7 +1087,7 @@ class Pipeline:
         content** (F12 §4.8). The preview and the row are built from the same
         facts and are deliberately not the same dict.
         """
-        masked = mask(disclosure.text) if self._mask else None
+        masked = mask(disclosure.text) if self._settings().mask_sensitive else None
         shared = (masked.text if masked is not None else disclosure.text)[:MOST_SHARED]
         where = self._provider.name if self._provider is not None else "nowhere"
         picture = await _picture(disclosure.image)

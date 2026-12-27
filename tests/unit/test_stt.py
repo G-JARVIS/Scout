@@ -31,6 +31,7 @@ from scout.stt import (
     Transcript,
     TranscriptionError,
     confidence_of,
+    engine_code,
     engine_language,
     hint_for,
     language_of,
@@ -129,6 +130,17 @@ def test_the_setting_maps_to_an_engine_code() -> None:
     assert engine_language(Settings(language="en")) == "en"
     assert engine_language(Settings(language="hi")) == "hi"
     assert engine_language(Settings(language="auto")) is None, "auto must let Whisper decide"
+    assert engine_language(Settings(language="hinglish")) == "hinglish"
+
+
+def test_hinglish_is_decoded_as_english_and_keeps_the_hint() -> None:
+    """No engine has a code for it. Named, it takes half as long (F2 §10), and the
+    hint is what keeps "chrome kholo" from becoming "Chrome Cola"."""
+    assert engine_code("hinglish") == "en"
+    assert engine_code("en") == "en"
+    assert engine_code(None) is None
+    assert hint_for("hinglish") == hint_for(None) is not None
+    assert hint_for("en") is None
 
 
 # Confidence

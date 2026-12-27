@@ -76,7 +76,8 @@ confidence is still a real tie and still goes to the brain.
 
 The LLM is given, and only:
 
-- system rules,
+- system rules, with one line on whether light humour is wanted (never about a
+  failure),
 - the active window title,
 - the current mode,
 - the top 5 relevant memories, in a message of their own and never among the

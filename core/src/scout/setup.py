@@ -51,7 +51,9 @@ from scout.config import (
 )
 from scout.log import get_logger
 from scout.models import Model, missing, required
+from scout.preferences import APPLIES, PROVIDER_PREFIX, checked, keep_provider, keep_window
 from scout.store import Connection, Store
+from scout.store.retention import WINDOW_KEYS
 from scout.version import core_version
 
 __all__ = [
@@ -71,6 +73,12 @@ COMPLETED_KEY: Final = "setup.completed"
 
 PROFILE_KEYS: Final = ("profile.display_name", "profile.language")
 """Keys that belong to the single `profile` row rather than to a settings store."""
+
+REFUSED: Final = "That cannot be used for this setting."
+"""What the user reads. What was typed is not repeated, here or in a log."""
+
+REASONS: Final = {"file_folders": r"A folder has to be a full path on this computer, like C:\Work."}
+"""Where the user can do better than try again."""
 
 Step = Literal["name", "provider", "models", "privacy", "demo"]
 """The steps the core can tell are outstanding.
@@ -226,19 +234,26 @@ def apply_setting(
     if key in PROFILE_KEYS:
         return settings, _apply_to_profile(connection, key, value)
 
-    if key in type(settings).model_fields:
-        updated = with_setting(settings, **{key: value})
+    if key in type(settings).model_fields and key in APPLIES:
+        value = checked(key, value)
+        try:
+            updated = with_setting(settings, **{key: value})
+        except ConfigError as error:
+            # The reason the model gives quotes the value, and is several lines.
+            raise ConfigError(REASONS.get(key, REFUSED)) from error
         save_settings(config_file or app_paths().config_file, updated)
         log.info("setup.setting_saved", key=key)
         return updated, getattr(updated, key)
 
-    if key.startswith(("retention.", "setup.", "ui.")):
-        # The `settings` table, for keys that are not part of `Settings` and
-        # not about who the user is: retention windows (T2.26) and whatever the
-        # panel keeps between runs. The prefixes are an allow-list on purpose.
-        Store(connection).settings.set_value(key, value)
+    if key in WINDOW_KEYS.values():
+        kept = keep_window(connection, key, value)
         log.info("setup.setting_saved", key=key)
-        return settings, value
+        return settings, kept
+
+    if key.startswith(PROVIDER_PREFIX):
+        given = keep_provider(connection, key.removeprefix(PROVIDER_PREFIX), value)
+        log.info("setup.setting_saved", key=key)
+        return settings, given
 
     raise ConfigError(f"{key} is not a setting the shell may change")
 
@@ -256,7 +271,7 @@ def _apply_to_profile(connection: Connection, key: str, value: object) -> str:
     try:
         store.profile.put(profile.model_copy(update={field: text}))
     except ValueError as error:
-        raise ConfigError(f"{value!r} is not a valid {field}: {error}") from error
+        raise ConfigError(REFUSED) from error
     log.info("setup.profile_saved", field=field)
     return text
 

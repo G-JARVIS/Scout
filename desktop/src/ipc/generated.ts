@@ -47,7 +47,7 @@ export type MemoryKind = "fact" | "preference" | "note" | "episode";
 
 export type SetupStep = "name" | "provider" | "models" | "privacy" | "demo";
 
-export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "not_undoable" | "bad_query" | "internal";
+export type ErrorCode = "provider_unavailable" | "budget_exceeded" | "mic_unavailable" | "plugin_timeout" | "admin_window_blocked" | "model_missing" | "db_locked" | "not_undoable" | "bad_query" | "setting_refused" | "internal";
 
 export interface HelloPayload {
   /** Hex token from SCOUT_IPC_TOKEN */
@@ -288,6 +288,29 @@ export interface SettingsSetPayload {
 export interface RemoteConfigPayload {
   /** The signed file's text. The shell checked the signature */
   config: string;
+}
+
+export interface SettingsListedPayload {
+  settings: SettingValue[];
+  providers: ProviderSetting[];
+}
+
+export interface SettingValue {
+  key: string;
+  /** Null where null is a choice, as in keeping things for good */
+  value: unknown;
+  /** When a change to it is in force */
+  applies: "now" | "next_start";
+}
+
+export interface ProviderSetting {
+  kind: string;
+  model: string | null;
+  address: string | null;
+  has_key: boolean;
+  needs_key: boolean;
+  /** Whether this version can use it */
+  supported: boolean;
 }
 
 export interface SettingsChangedPayload {
@@ -673,6 +696,11 @@ export interface RemoteConfigChangedMessage extends EnvelopeBase {
   payload: RemoteConfigPayload;
 }
 
+export interface SettingsListedMessage extends EnvelopeBase {
+  type: "settings.listed";
+  payload: SettingsListedPayload;
+}
+
 export interface SettingsChangedMessage extends EnvelopeBase {
   type: "settings.changed";
   payload: SettingsChangedPayload;
@@ -881,6 +909,7 @@ export type ToShellMessage =
   | PluginStateChangedMessage
   | PluginsListedMessage
   | ModeChangedMessage
+  | SettingsListedMessage
   | SettingsChangedMessage
   | ProviderChangedMessage
   | SetupStatusMessage

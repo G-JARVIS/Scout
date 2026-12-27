@@ -299,5 +299,5 @@ async def test_the_folders_in_settings_are_the_folders_scout_uses(
     assert machine.folders.roots() == (desk.elsewhere,)
 
     await choose(["Documents"])
-    assert "not a valid setting" in desk.last(m.Error).payload.message
+    assert "full path" in desk.last(m.Error).payload.message
     assert machine.folders.roots() == (desk.elsewhere,)

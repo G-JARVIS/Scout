@@ -225,9 +225,9 @@ def test_the_language_the_transcriber_uses_goes_to_the_profile(connection: Conne
 
 
 def test_a_retention_window_goes_to_the_settings_table(connection: Connection) -> None:
-    apply_setting(connection, Settings(), "retention.actions_days", 30)
+    apply_setting(connection, Settings(), "retention.actions_days", 365)
 
-    assert Store(connection).settings.value("retention.actions_days") == 30
+    assert Store(connection).settings.value("retention.actions_days") == 365
 
 
 def test_an_invalid_value_is_refused_rather_than_coerced(

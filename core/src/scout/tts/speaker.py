@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from scout.log import get_logger
 from scout.tts.playback import Playback, PlaybackError
-from scout.tts.reply import short_form
+from scout.tts.reply import MAX_SENTENCES, short_form
 from scout.tts.voice import SpeechError, Spoken, Voice
 
 __all__ = ["Reply", "Speaker"]
@@ -55,6 +55,8 @@ class Speaker:
         self._enabled = enabled
         self._muted = False
         self._interruptions = 0
+        self.sentences = MAX_SENTENCES
+        """How much of a reply is read aloud: the user's choice of its length."""
         self.around: Callable[[], AbstractAsyncContextManager[None]] = nullcontext
         """Held while something plays: how the orb comes to be speaking."""
 
@@ -95,7 +97,7 @@ class Speaker:
         not, before the first word is heard. Never raises for a speech problem: a
         reply the user cannot hear is still one they can read (F4 §4.5).
         """
-        short = short_form(text)
+        short = short_form(text, self.sentences)
         if self._muted or not self._enabled or not short.strip():
             # Not synthesised at all, and not kept: unmuting replays nothing. An
             # empty reply would open the sound device to play nothing, which clicks.
@@ -132,4 +134,5 @@ class Speaker:
         finished = None if made is None else await self.play(made)
         if finished is None:
             return Reply(text=text, spoken=False)
-        return Reply(text=text, spoken=True, spoken_text=short_form(text) if finished else "")
+        read = short_form(text, self.sentences)
+        return Reply(text=text, spoken=True, spoken_text=read if finished else "")

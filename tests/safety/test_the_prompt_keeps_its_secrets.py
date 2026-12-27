@@ -87,6 +87,7 @@ def test_the_prompt_has_no_field_for_whatever_the_caller_likes() -> None:
         "request",
         "window_title",
         "mode",
+        "humour",
         "memories",
         "history",
         "allowed_tools",

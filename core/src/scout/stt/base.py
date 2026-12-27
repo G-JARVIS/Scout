@@ -146,7 +146,7 @@ class Transcriber(Protocol):
             audio: The capture, as `AudioFormat` describes it. A `bytearray`
                 because that is what a capture holds: it can be overwritten
                 when the turn is done (T1.7).
-            language: An engine language code to force, or None to let the
+            language: `en`, `hi` or `hinglish` to name it, or None to let the
                 engine decide — which is what Hinglish needs, since it is not a
                 language any engine has a code for.
         """
