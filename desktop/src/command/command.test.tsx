@@ -213,7 +213,10 @@ describe("the box inside the shell", () => {
     render(
       <App
         link={{
-          send: (type, payload) => sent.push({ type, payload }),
+          send: (type, payload) => {
+      sent.push({ type, payload });
+      return undefined;
+    },
           onFrame: () => () => undefined,
           onStatus: (handler) => {
             handler({ state: "running", port: 51515 });
@@ -248,7 +251,10 @@ describe("the box inside the shell", () => {
     render(
       <App
         link={{
-          send: (type) => sent.push({ type }),
+          send: (type) => {
+        sent.push({ type });
+        return undefined;
+      },
           onFrame: (handler) => {
             deliver = handler as (frame: unknown) => void;
             return () => undefined;

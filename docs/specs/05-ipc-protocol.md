@@ -278,14 +278,14 @@ One question only; the session stays open.
 | `accepts` | array of enum | Allowed kinds: `voice`, `click`, `typed`. |
 | `args_preview` | object | The arguments, with every parameter the manifest marks `sensitive` replaced by `***` (ADR 0009, T2.37). A disclosure's preview carries `to`, `source`, `characters`, `masked`, `preview`, and for a picture `image` (its path in the cache folder) and `image_bytes`. |
 | `untrusted` | boolean | True when this turn involved untrusted content. |
-| `reason` | string or null | Why the Guard asked: "T3 needs click_or_typed". A second line under the question. Null for a disclosure, whose summary already says it. |
+| `reason` | string or null | Why the Guard asked: "Scout always asks before it does something like this.". A second line under the question. Null for a disclosure, whose summary already says it. |
 
 ```json
 {"protocol":"1.0","id":"e02...","ts":"2026-12-21T09:14:05.110Z","type":"confirmation.requested","corr_id":null,
  "payload":{"confirmation_id":"f77...","command_id":"c90...","plugin_id":"files","tool":"move",
             "summary":"Move 3 files to D:\\Archive","risk_tier":2,"accepts":["click","voice"],
             "args_preview":{"count":3,"destination":"D:\\Archive"},"untrusted":true,
-            "reason":"this turn read web, so a T2 action needs a click"}}
+            "reason":"Scout read web for this, so only a click or a typed yes counts."}}
 ```
 
 ### `confirmation.answered` →

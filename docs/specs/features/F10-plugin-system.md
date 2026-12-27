@@ -230,7 +230,7 @@ Settled in T2.1 to T2.6:
   scope that was not granted, and the error says which scope is missing instead
   of "AttributeError" -- the message holds a plugin id and a scope and nothing
   else, so it is safe to show (AC7).
-- **The plugins screen is a click in Scout's window.** §6 says every path into
+- **The plugins screen is a part of the settings (F18), opened by a click.** §6 says every path into
   approving a plugin is a click, and no tool opens it. The screen also opens itself when the core asks about a
   pending plugin.
 

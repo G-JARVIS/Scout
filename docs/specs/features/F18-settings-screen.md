@@ -36,7 +36,7 @@ which belongs to the design system (`08-design-system.md`).
 
 ## 4. Behaviour
 
-1. The screen opens from the tray. No tool opens it, for the reason F10 §6 gives:
+1. The screen opens from the tray and from Scout's window. No tool opens it, for the reason F10 §6 gives:
    a model must not be able to put a user in front of a setting at a chosen
    moment.
 2. **The core sends the current values:** a `settings.listed` frame on every
@@ -68,9 +68,9 @@ which belongs to the design system (`08-design-system.md`).
    (`04-security-privacy.md` §6). Turning masking off says what will no longer be
    hidden.
 8. **Export** sends `data.export` and shows the path of the zip when it is ready.
-9. **Delete.** The user picks the last hour, all memories, or everything. Each is
-   its own button with what will go in plain words. All three need the word
-   `DELETE` typed. "Everything" also asks whether the provider keys go too, with
+9. **Delete.** The user picks all memories or everything. Each is its own button
+   with what will go in plain words, and needs the word `DELETE` typed. "Forget the
+   last hour" is one click, and is about memories only, as in the memory panel (F15). "Everything" also asks whether the provider keys go too, with
    the box unticked. Anything the core could not remove is listed by name. After
    "everything" the core stops, the shell starts a new one, and setup begins.
 10. **Modes.** The editor offers only tools that a mode may use: T0 and T1, from
@@ -202,5 +202,9 @@ These stay out of the golden set for now (F17 §11).
   screen picks an existing file only.
 - Which settings can apply at once? Assumed: whatever the core can rebuild
   between commands, and T3.5 lists the rest.
-- Erasing "memories" and "the last hour" is also in the memory panel (F15), where
-  no word is typed. Two rules for one action need to become one.
+- **Decided (T3.33).** Forgetting the last hour of memories is one click in both
+  places. `data.erase` with `last_hour`, which takes the conversations too, has no
+  control yet.
+- **Decided (T3.33).** Scout starts with its window closed when `start_minimised` is
+  on, except when there is no `config.toml` yet, setup is not finished, or the core
+  cannot start.

@@ -30,6 +30,7 @@ import type {
   BriefingLine,
   BriefingReadyPayload,
   ConfirmationKind,
+  DataErasedPayload,
   ConfirmationRequestedPayload,
   DraftReadyPayload,
   MemoriesListedPayload,
@@ -54,8 +55,22 @@ import type { OrbView } from "../orb/state";
 import { readUsage, type Usage } from "../usage/usage";
 
 /** What the window can show. One at a time, in the order the top bar has them. */
-export const SCREENS = ["talk", "log", "tasks", "memory", "plugins", "usage"] as const;
+export const SCREENS = ["talk", "log", "tasks", "memory", "usage", "settings"] as const;
 export type Screen = (typeof SCREENS)[number];
+
+/** The parts of the settings screen (F18 §4.5). */
+export const SECTIONS = ["general", "voice", "wake", "model", "privacy", "plugins"] as const;
+export type Section = (typeof SECTIONS)[number];
+
+/** What became of an export or a delete. */
+export interface DataState {
+  waiting: "export" | "erase" | null;
+  /** Where the last export is. */
+  path: string;
+  problem: string;
+  erased: DataErasedPayload | null;
+}
+const NO_DATA: DataState = { waiting: null, path: "", problem: "", erased: null };
 
 export interface SessionState {
   view: OrbView;
@@ -112,6 +127,12 @@ export interface SessionState {
   setup: SetupStatusPayload | null;
   /** Every setting as it is now, for the settings screen (F18). Null until told. */
   settings: SettingsListedPayload | null;
+  section: Section;
+  /** The changes not answered yet: the frame that asked, and what it would change. */
+  settingAsked: Record<string, string>;
+  /** Why the last change of a setting was refused, in the core's words, by its key. */
+  settingRefused: Record<string, string>;
+  data: DataState;
   /** The model download, while one is running (step 5 of §12). */
   download: ModelsProgressPayload | null;
   /** How the last download run ended, or null if none has. */
@@ -179,6 +200,10 @@ export const INITIAL: SessionState = {
   briefing: [],
   setup: null,
   settings: null,
+  section: "general",
+  settingAsked: {},
+  settingRefused: {},
+  data: NO_DATA,
   download: null,
   models: null,
   logRows: [],
@@ -200,7 +225,7 @@ export type Action =
   | { kind: "disconnected"; failed?: string }
   | { kind: "frame"; frame: UnknownFrame }
   | { kind: "answered" }
-  | { kind: "go"; to: Screen }
+  | { kind: "go"; to: Screen; section?: Section }
   | { kind: "box.open" }
   | { kind: "box.submitted"; id: string; text: string }
   | { kind: "briefing.dismissed" }
@@ -210,7 +235,8 @@ export type Action =
   | { kind: "log.asked"; page: "first" | "more" }
   | { kind: "log.checking" }
   | { kind: "log.undoing" }
-  | { kind: "provider.asked" }
+  | { kind: "setting.asked"; key: string; id: string | undefined }
+  | { kind: "data.asked"; what: "export" | "erase" }
   | { kind: "suggestion.over" };
 
 /**
@@ -245,6 +271,8 @@ export function reduce(state: SessionState, action: Action): SessionState {
         logRows: state.logRows.filter((row) => row.status !== "running"),
         logAsked: [],
         logCheck: state.logCheck === "checking" ? null : state.logCheck,
+        settingAsked: {},
+        data: { ...state.data, waiting: null },
       };
 
     case "answered":
@@ -256,7 +284,14 @@ export function reduce(state: SessionState, action: Action): SessionState {
         open: action.to,
         // An old answer to "does the log add up?" says nothing about now.
         ...(action.to === "log" ? { logNote: "", logCheck: null } : {}),
-        ...(action.to === "usage" ? { providerProblem: "" } : {}),
+        ...(action.to === "settings"
+          ? {
+              section: action.section ?? state.section,
+              settingRefused: {},
+              providerProblem: "",
+              data: { ...NO_DATA, waiting: state.data.waiting },
+            }
+          : {}),
       };
 
     case "box.open":
@@ -316,8 +351,23 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "suggestion.over":
       return { ...state, suggestion: null };
 
-    case "provider.asked":
-      return { ...state, providerProblem: "" };
+    case "setting.asked": {
+      const refused = Object.fromEntries(
+        Object.entries(state.settingRefused).filter(([key]) => key !== action.key),
+      );
+      return {
+        ...state,
+        providerProblem: "",
+        settingRefused: refused,
+        settingAsked:
+          action.id === undefined
+            ? state.settingAsked
+            : { ...state.settingAsked, [action.id]: action.key },
+      };
+    }
+
+    case "data.asked":
+      return { ...state, data: { ...NO_DATA, waiting: action.what } };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -410,6 +460,21 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       return { ...state, settings: frame.payload as unknown as SettingsListedPayload };
     }
 
+    case "data.export.ready":
+      return { ...state, data: { ...NO_DATA, path: String(frame.payload["path"]) } };
+
+    case "data.erased": {
+      const erased = frame.payload as unknown as DataErasedPayload;
+      const data = { ...NO_DATA, erased };
+      // The core stops after this one, and the next is a first start.
+      if (erased.scope === "all") return { ...INITIAL, muted: state.muted, data };
+      return {
+        ...state,
+        data,
+        conversation: erased.scope === "last_hour" ? [] : state.conversation,
+      };
+    }
+
     case "briefing.ready": {
       const payload = frame.payload as unknown as BriefingReadyPayload;
       return { ...state, briefing: [...payload.lines] };
@@ -443,7 +508,8 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       const payload = frame.payload as unknown as PluginPermissionRequestedPayload;
       return {
         ...state,
-        open: "plugins",
+        open: "settings",
+        section: "plugins",
         pluginRequests: { ...state.pluginRequests, [payload.plugin_id]: payload.request_id },
       };
     }
@@ -528,7 +594,19 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       if (code === "provider_unavailable" && !command_id && typeof message === "string") {
         return { ...state, providerProblem: message };
       }
-      if (typeof message !== "string" || code === "setting_refused") return state;
+      if (typeof message !== "string") return state;
+      if (code === "setting_refused") {
+        const { [frame.corr_id ?? ""]: key, ...settingAsked } = state.settingAsked;
+        if (key === undefined) return state;
+        return {
+          ...state,
+          settingAsked,
+          settingRefused: { ...state.settingRefused, [key]: message },
+        };
+      }
+      if (code === "internal" && !command_id && state.data.waiting !== null) {
+        return { ...state, data: { ...NO_DATA, problem: message } };
+      }
       const conversation =
         code === "bad_query" ? state.conversation : said(state, frame, "problem", message);
       if (code !== "not_undoable" && code !== "bad_query") return { ...state, conversation };

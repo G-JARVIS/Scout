@@ -23,6 +23,28 @@ extern "system" {
 #[derive(Default)]
 pub struct Raised(AtomicBool);
 
+/// Whether Scout starts with its window closed (`settings.start_minimised`).
+///
+/// Read from the file, because the core has not started yet. No file is a new Scout,
+/// which has questions to ask, and the core's default for a file that does not say is on.
+fn starts_closed(config: Option<&str>) -> bool {
+    config
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|table| {
+            table
+                .get("start_minimised")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(true)
+        })
+}
+
+/// Open the window at the start, unless the user wants it closed.
+pub fn at_start<R: Runtime>(app: &AppHandle<R>) {
+    if !starts_closed(crate::updates::config_text(app).as_deref()) {
+        open(app);
+    }
+}
+
 /// Show Scout and give it the focus, because the user asked for it.
 pub fn open<R: Runtime>(app: &AppHandle<R>) {
     app.state::<Raised>().0.store(false, Ordering::Relaxed);
@@ -91,5 +113,23 @@ pub fn settle_scout<R: Runtime>(
 pub fn hide_scout<R: Runtime>(app: AppHandle<R>) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.hide();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::starts_closed;
+
+    #[test]
+    fn a_new_scout_opens_its_window() {
+        assert!(!starts_closed(None));
+        assert!(!starts_closed(Some("this is not toml =")));
+    }
+
+    #[test]
+    fn after_that_it_does_as_the_setting_says() {
+        assert!(starts_closed(Some("language = \"en\"")));
+        assert!(starts_closed(Some("start_minimised = true")));
+        assert!(!starts_closed(Some("start_minimised = false")));
     }
 }

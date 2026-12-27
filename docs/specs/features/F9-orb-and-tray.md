@@ -43,7 +43,7 @@ the usage dashboard (F23).
    draggable until it is let go; where it was left is the setting
    `orb_position`. A place on a screen that is no longer there is not used: the
    orb goes back to its corner, bottom right, above the taskbar.
-3. The tray menu offers: open Scout, turn the microphone off or on, turn the wake
+3. The tray menu offers: open Scout, settings, turn the microphone off or on, turn the wake
    word on or off, move the orb, and quit. What it says about the microphone and the
    wake word is what the core last said. A click on the icon opens Scout. Closing Scout's window puts
    it away and leaves Scout running, because the connection to the core lives in
@@ -63,7 +63,7 @@ the usage dashboard (F23).
 5. **Scout's window** shows the conversation: what was said, what Scout answered, and
    each action as it runs, with Undo where the core offers it. Only what has happened
    since the window was opened is there, the last 200 entries, and dictated text never
-   is. The log is the record (F17). Activity, tasks, memory, plugins and usage are a
+   is. The log is the record (F17). Activity, tasks, memory, usage and settings are a
    click away in the same window, and no tool opens any of them.
 6. If the core connection drops, the orb shows a disconnected state rather than
    idle — a dead core must not look like a resting one. The shell reconnects

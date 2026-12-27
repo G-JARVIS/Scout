@@ -7,7 +7,7 @@
  * The chart is also a table: a bar is a height, and a height cannot be read out
  * loud or checked.
  */
-import { useState, type JSX, type ReactNode } from "react";
+import { useState, type JSX } from "react";
 
 import {
   ROUTE_WORDS,
@@ -23,29 +23,26 @@ import {
 export interface UsagePanelProps {
   /** Null until the core has answered. */
   usage: Usage | null;
-  /** The privacy switches, which come first. */
-  children?: ReactNode;
   onClose: () => void;
 }
 
-export function UsagePanel({ usage, children, onClose }: UsagePanelProps): JSX.Element {
+export function UsagePanel({ usage, onClose }: UsagePanelProps): JSX.Element {
   const [span, setSpan] = useState<Span>(7);
   const nothing = usage?.days.every((each) => each.commands === 0) ?? false;
 
   return (
     <section
       data-testid="usage-panel"
-      aria-label="Usage and privacy"
+      aria-label="Usage"
       className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-title font-semibold">Usage and privacy</h2>
+        <h2 className="text-title font-semibold">Usage</h2>
         <button type="button" aria-label="Close usage" onClick={onClose} className="text-label">
           Close
         </button>
       </header>
 
-      {children}
       {usage === null ? (
         <p className="text-label text-quiet">Counting...</p>
       ) : (

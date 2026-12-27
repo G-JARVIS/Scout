@@ -13,6 +13,7 @@
  *
  * The buttons send; the core decides. Nothing here grants anything.
  */
+import { Button } from "../ui/Button";
 import type { JSX } from "react";
 
 import type { PluginRow } from "../ipc/generated";
@@ -24,7 +25,6 @@ export interface PluginsPanelProps {
   onSetEnabled: (pluginId: string, enabled: boolean) => void;
   onRemove: (pluginId: string) => void;
   onRescan: () => void;
-  onClose: () => void;
 }
 
 const WHAT_STATE_MEANS: Record<PluginRow["state"], string> = {
@@ -49,25 +49,15 @@ export function PluginsPanel({
   onSetEnabled,
   onRemove,
   onRescan,
-  onClose,
 }: PluginsPanelProps): JSX.Element {
   return (
     <section
       data-testid="plugins-panel"
       aria-label="Plugins"
-      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
-      <header className="mb-3 flex items-center justify-between">
-        <h2 className="text-title font-semibold">Plugins</h2>
-        <span className="flex gap-2">
-          <button type="button" onClick={onRescan} className="text-label">
-            Look again
-          </button>
-          <button type="button" aria-label="Close plugins" onClick={onClose} className="text-label">
-            Close
-          </button>
-        </span>
-      </header>
+      <div className="mb-4">
+        <Button onClick={onRescan}>Look again</Button>
+      </div>
 
       {plugins.length === 0 ? (
         <p data-testid="no-plugins" className="text-label text-quiet">
