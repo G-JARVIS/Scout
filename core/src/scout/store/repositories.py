@@ -224,6 +224,9 @@ class ProviderRepository(Repository[Provider]):
         rows = self.where("is_default = 1 LIMIT 1")
         return rows[0] if rows else None
 
+    def of_kind(self, kind: str) -> Provider | None:
+        return next((row for row in self.all() if row.kind == kind), None)
+
 
 class ModeRepository(Repository[Mode]):
     model = Mode

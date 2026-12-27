@@ -73,6 +73,7 @@ function wizard(overrides: Partial<Parameters<typeof SetupWizard>[0]> = {}) {
     status: status(),
     downloading: null,
     problem: null,
+    offlineProblem: "",
     onSetting: vi.fn(),
     onKey: vi.fn<(provider: string, key: string) => Promise<void>>(() => Promise.resolve()),
     onRefresh: vi.fn(),
@@ -141,6 +142,7 @@ describe("the seven steps of §12", () => {
         status={status({ remaining: ["provider", "models", "privacy", "demo"] })}
         downloading={null}
         problem={null}
+        offlineProblem=""
         onSetting={vi.fn()}
         onKey={vi.fn(() => Promise.resolve())}
         onRefresh={vi.fn()}
@@ -256,8 +258,15 @@ describe("step 4, the provider key", () => {
 
     fireEvent.click(screen.getByTestId("offline"));
 
-    expect(onSetting).toHaveBeenCalledWith("provider", "ollama");
+    expect(onSetting).toHaveBeenCalledWith("offline", true);
     expect(onKey).not.toHaveBeenCalled();
+  });
+
+  it("F22 AC5: says why it could not go offline, and stays on the step", () => {
+    wizard({ status: atProvider, offlineProblem: "Ollama is not running on this laptop." });
+
+    expect(screen.getByTestId("offline-problem").textContent).toContain("not running");
+    expect(screen.getByTestId("store-key")).toBeTruthy();
   });
 
   it("says where the key is kept, because that is the question users ask", () => {
@@ -286,6 +295,7 @@ describe("step 5, the download", () => {
         status={atModels}
         downloading={0.4}
         problem={null}
+        offlineProblem=""
         onSetting={vi.fn()}
         onKey={vi.fn(() => Promise.resolve())}
         onRefresh={vi.fn()}

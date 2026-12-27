@@ -12,8 +12,10 @@ from scout.brain.configure import (
     MODELS,
     SUPPORTED,
     ensure_provider,
+    is_local,
     provider_for,
     provider_from,
+    use_ollama,
 )
 from scout.brain.loop import (
     MAX_FAILURES,
@@ -28,6 +30,7 @@ from scout.brain.loop import (
     Turn,
 )
 from scout.brain.messages import Conversation, Image, Message, Role, ToolRequest, ToolSchema
+from scout.brain.ollama import OLLAMA_URL, find_model, is_this_laptop
 from scout.brain.prompt import (
     MAX_MEMORIES,
     MAX_TURNS,
@@ -59,6 +62,7 @@ __all__ = [
     "MAX_TURNS",
     "MODELS",
     "MODES",
+    "OLLAMA_URL",
     "REQUEST_SECONDS",
     "SUPPORTED",
     "SYSTEM_RULES",
@@ -87,7 +91,11 @@ __all__ = [
     "build",
     "collect",
     "ensure_provider",
+    "find_model",
+    "is_local",
+    "is_this_laptop",
     "provider_for",
     "provider_from",
     "tools_for",
+    "use_ollama",
 ]

@@ -101,7 +101,7 @@ class IpcServer:
             setup status wait for.
         token: The expected token. Taken from the environment when omitted,
             which is how the shell passes it.
-        state: What `hello.ok` should report about the core.
+        offline: Whether the offline switch is on, for `hello.ok`.
     """
 
     def __init__(
@@ -110,6 +110,7 @@ class IpcServer:
         *,
         token: str | None = None,
         host: str = "127.0.0.1",
+        offline: Callable[[], bool] = lambda: False,
     ) -> None:
         self._on_frame = on_frame
         self._token = token if token is not None else os.environ.get(TOKEN_VARIABLE, "")
@@ -119,6 +120,7 @@ class IpcServer:
                 "the core is started by the shell, which owns the token"
             )
         self._host = host
+        self._offline = offline
         self._server: Server | None = None
         self._connection: ServerConnection | None = None
         self._closed = asyncio.Event()
@@ -288,7 +290,7 @@ class IpcServer:
                 profile_name="default",
                 state="idle",
                 mode=None,
-                offline=False,
+                offline=self._offline(),
                 muted=False,
             ),
         )

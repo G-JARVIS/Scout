@@ -37,11 +37,11 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from scout import __version__, models, setup
+from scout import __version__, models, offline, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
-from scout.brain import KINDS, Provider, ensure_provider, provider_for
-from scout.brain.configure import budget_in_force
+from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
+from scout.brain.configure import budget_in_force, is_local
 from scout.briefing import Briefing
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
@@ -204,7 +204,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
         session = _Session(bus)
         try:
-            session.server = IpcServer(session.handle)
+            session.server = IpcServer(session.handle, offline=lambda: session.offline)
         except TokenMissingError as error:
             # Checked before the database is opened, because a core nobody can
             # talk to should not be unlocking the user's data -- and because
@@ -374,6 +374,9 @@ class _Session:
         #: Where the user's files may be reached (F19). Not on any plugin's `ctx`.
         self._folders: GrantedFolders | None = None
         self._downloading = False
+        #: What thinks and what transcribes, kept to say which they are (F22).
+        self._provider: Provider | None = None
+        self._transcriber: Transcriber | None = None
         #: Set when the core should stop by itself.
         self.stopped = asyncio.Event()
         #: The rows are gone, and the files are to go once nothing has them open.
@@ -433,7 +436,8 @@ class _Session:
         )
 
         self.speaker = _speaker()
-        provider = _provider(settings, connection)
+        provider = self._provider = _provider(settings, connection)
+        self._transcriber = _transcriber(settings)
         self.pipeline = Pipeline(
             send=self._send,
             host=host,
@@ -442,7 +446,7 @@ class _Session:
             router=RuleRouter([*host.rules, *self.modes.rules()]),
             guard=guard,
             connection=connection,
-            transcriber=_transcriber(settings),
+            transcriber=self._transcriber,
             speaker=self.speaker,
             provider=provider,
             memory=self.memory,
@@ -458,6 +462,10 @@ class _Session:
             modes=len(self.modes.names()),
             provider=None if provider is None else provider.name,
         )
+
+    @property
+    def offline(self) -> bool:
+        return self._settings is not None and self._settings.offline
 
     async def start(self) -> None:
         """What has to happen before the first frame, not at build time.
@@ -480,6 +488,7 @@ class _Session:
         told does not need telling again because a window did. It comes after
         the tasks, since the panel it opens is the one that shows them.
         """
+        await self._announce_provider()
         await self._announce_tasks()
         await self._announce_plugins()
         await self._announce_memories()
@@ -1141,11 +1150,18 @@ class _Session:
         wizard that needed a working Scout to set Scout up would never finish.
         """
         if isinstance(frame, m.SetupRefresh):
+            if self._provider is None:
+                # A key was stored, which the core cannot see happen.
+                await self._use_models()
             await self._send_setup_status()
         elif isinstance(frame, m.SetupCompleted):
             if self._connection is not None:
                 setup.complete(self._connection)
             await self._send_setup_status()
+        elif isinstance(frame, m.SettingsSet) and (
+            frame.payload.key == "offline" and frame.payload.value is True
+        ):
+            self._start(self._go_offline())
         elif isinstance(frame, m.SettingsSet):
             await self._apply_setting(frame.payload.key, frame.payload.value)
         elif isinstance(frame, m.ModelsEnsure):
@@ -1154,7 +1170,54 @@ class _Session:
             return False
         return True
 
-    async def _apply_setting(self, key: str, value: object) -> None:
+    async def _go_offline(self) -> None:
+        """Turn the switch on, once it is certain that there is a model (F22 §4.5)."""
+        if self._connection is None:
+            return
+        try:
+            note = await offline.prepare(self._connection)
+        except ProviderError as problem:
+            log.info("offline.not_ready")
+            await self._send(
+                m.Error(
+                    payload=m.ErrorPayload(
+                        code="provider_unavailable",
+                        message=str(problem),
+                        command_id=None,
+                        retryable=True,
+                    )
+                )
+            )
+            return
+        await self._apply_setting("offline", True, note=note)
+
+    async def _use_models(self, *, was: Settings | None = None, note: str | None = None) -> None:
+        """Think and transcribe with what the settings name now, and say what it is."""
+        if self._connection is None or self._settings is None or self.pipeline is None:
+            return
+        self._provider = _provider(self._settings, self._connection)
+        if was is not None and was.speech_stays_here != self._settings.speech_stays_here:
+            # Only then: a model that is loaded takes seconds to load again.
+            self._transcriber = _transcriber(self._settings)
+        self.pipeline.models_changed(self._provider, self._transcriber)
+        await self._announce_provider(note)
+
+    async def _announce_provider(self, note: str | None = None) -> None:
+        if self._settings is None:
+            return
+        await self._send(
+            m.ProviderChanged(
+                payload=m.ProviderChangedPayload(
+                    name=None if self._provider is None else self._provider.name,
+                    local=is_local(self._provider),
+                    speech_local=self._settings.speech_stays_here,
+                    offline=self.offline,
+                    note=note,
+                )
+            )
+        )
+
+    async def _apply_setting(self, key: str, value: object, *, note: str | None = None) -> None:
         """Write one setting and say what was written, or why it was not."""
         if self._connection is None or self._settings is None:
             return
@@ -1182,10 +1245,12 @@ class _Session:
             )
             return
 
-        self._settings = updated
+        was, self._settings = self._settings, updated
         if self._folders is not None:
             self._folders.choose(updated.file_folders)
         await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
+        if key in {"offline", "provider", "stt_engine"}:
+            await self._use_models(was=was, note=note)
         await self._send_setup_status()
 
     async def _send_setup_status(self) -> None:

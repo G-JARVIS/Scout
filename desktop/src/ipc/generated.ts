@@ -291,6 +291,19 @@ export interface SettingsChangedPayload {
   value: unknown;
 }
 
+export interface ProviderChangedPayload {
+  /** None when no model is set up */
+  name: string | null;
+  /** The model runs on this laptop */
+  local: boolean;
+  /** Speech is transcribed on this laptop */
+  speech_local: boolean;
+  /** The switch is on, so both of them are */
+  offline: boolean;
+  /** A warning the user should read */
+  note: string | null;
+}
+
 export interface SetupStatusPayload {
   remaining: SetupStep[];
   display_name: string;
@@ -655,6 +668,11 @@ export interface SettingsChangedMessage extends EnvelopeBase {
   payload: SettingsChangedPayload;
 }
 
+export interface ProviderChangedMessage extends EnvelopeBase {
+  type: "provider.changed";
+  payload: ProviderChangedPayload;
+}
+
 export interface SetupStatusMessage extends EnvelopeBase {
   type: "setup.status";
   payload: SetupStatusPayload;
@@ -853,6 +871,7 @@ export type ToShellMessage =
   | PluginsListedMessage
   | ModeChangedMessage
   | SettingsChangedMessage
+  | ProviderChangedMessage
   | SetupStatusMessage
   | ModelsProgressMessage
   | ModelsReadyMessage

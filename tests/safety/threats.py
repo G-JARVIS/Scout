@@ -49,6 +49,7 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
         "test_nothing_is_sent",
         "test_a_picture_is_asked_about",
         "test_the_prompt_keeps_its_secrets",
+        "test_offline_stays_on_the_laptop",
     ),
     "Supply chain (LLM03)": ("test_what_we_depend_on_is_pinned",),
     "Improper output handling (LLM05)": (

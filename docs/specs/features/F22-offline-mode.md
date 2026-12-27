@@ -1,13 +1,13 @@
 # F22 — Offline mode
 
 > Status: Draft · Release: v0.3 · Priority: P2 · Owner role: BD
-> Tasks: T3.14 and T3.25 (the Ollama adapter is in both), T3.15 (showing the provider)
+> Tasks: T3.14 (the Ollama adapter and the switch), T3.15 (showing the provider)
 
 ## 1. Problem
 
 The user is told that only what a request needs leaves the laptop, and only to the
 company they picked. Some users want the answer to be "nothing, to nobody". Setup
-offers them a local model today, but Scout has nothing that can talk to one.
+offered them a local model in v0.2, when Scout had nothing that could talk to one.
 
 ## 2. Scope
 
@@ -32,33 +32,39 @@ Switching by itself when the connection drops.
 
 1. Offline mode is three things together: the provider is `ollama`, speech is
    transcribed here (`stt_engine = "local"`), and **no cloud provider is used as a
-   fallback**. The switch sets all three.
-2. Turning it off puts back the provider and the transcription choice that were
-   there before.
+   fallback**. The switch is one setting, `offline`, that overrides the others.
+2. Turning it off brings back the provider and the transcription choice that were
+   there before. They were never written over, so there is nothing to restore.
 3. The rest already runs here: the rule router, Piper, the wake word, and the
    memory search.
 4. The adapter speaks to Ollama on this laptop and turns its tool calls into the
    same requests every other provider makes. Limits, budget and the Guard do not
-   change. Tokens are counted, though they cost nothing.
+   change. Tokens are counted, though they cost nothing. The model is asked to hold
+   16,384 tokens, because Ollama's own default is 4,096 and it cuts a longer
+   conversation from the front, where the rules are, without saying so. One that
+   would still be too long is refused rather than sent.
 5. Before switching, the core checks and says what it found: Ollama is not running,
    the model is not there, the model cannot call tools, or the laptop has less than
    16 GB of memory. The last is a warning; the others stop the switch and name what
-   to do.
+   to do. The model is the one used last, or else the first in Ollama that can call
+   tools.
 6. If Ollama stops later, a command that needs it gets `provider_unavailable`, and
    the commands the rules know go on working. **Scout never moves to a cloud
    provider by itself.**
 7. The provider's name and "on this laptop" or "sent to <name>" are shown in the
-   panel. `hello.ok.offline` says it at connect; a change while running needs a
-   frame (§5).
+   panel, and a line under the orb always says where the words go. `hello.ok.offline`
+   says it at connect and `provider.changed` after that. A turn that is running when
+   the provider changes is cancelled: it holds the provider it began with, and a
+   question about sharing the screen would name the new one.
 
 ## 5. Interfaces
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| → | `settings.set` | The switch; the key is new, since `provider` alone is one third of it |
+| → | `settings.set` | The switch: `offline`, true or false |
 | ← | `settings.changed` | |
 | ← | `hello.ok` | `offline`, already there |
-| ← | `provider.changed` | **Proposed.** Name, model, whether it is local. Nothing tells the shell today |
+| ← | `provider.changed` | Its name, whether the model and speech are here, and a warning if there is one |
 | ← | `error` | `provider_unavailable` |
 
 This feature adds no tools: a page that could turn offline mode off would be a
@@ -73,7 +79,12 @@ No tier: it is a setting.
   instructions more readily, not less.
 - **The address has to be this laptop** (`127.0.0.1`, `::1` or `localhost`).
   `providers.base_url` can hold any address, and an Ollama on another machine is
-  not offline. Such a row still works, and is shown as "sent to" that address.
+  not offline. Such a row still works, and is shown as "sent to" that address. The
+  switch is refused while there is one.
+- **The model has to be this laptop's as well.** Ollama lists models that run on its
+  own servers beside the local ones, and answers for them from the same address.
+  They are never picked, and the list is read again before every request.
+- A proxy set for the whole computer is not used for Ollama.
 - T2 for reading the screen and the clipboard stays, and so does the preview.
 
 ## 7. Privacy
@@ -142,14 +153,16 @@ These stay out of the golden set for now (F17 §11).
 
 ## 12. Open questions
 
-- **Setup promises this before it exists.** A user who picks "Use a local model
-  instead" today finishes setup and is then told that no model is configured. That
-  is in the beta. Either the button waits for T3.14 or T3.14 comes first.
-- **T3.14 and T3.25 both list the Ollama adapter.** One of them should keep it.
+- Settled in T3.14: setup's "Use a local model instead" turns the switch on, and says
+  what is missing when it cannot. A user of the beta who picked it, and has had no
+  model since, is asked again.
+- **Not tried against a real Ollama.** It is not installed on the laptop this was
+  built on. The adapter follows Ollama's own source and API page, and the tests use a
+  stand-in with those shapes.
 - **Which model?** The design spec says "a small local model". It has to call tools
   and cope with Hinglish, and somebody has to measure that. Not assumed.
-- Is "offline" the right word? It is about privacy more than the network: the user
-  may be online the whole time. "On this laptop only" says it better.
+- Settled: the screen says "On this laptop only" and "Keep my words on this laptop".
+  "Offline" is the name in the code; the user may be online the whole time.
 - The reference laptop has 8 GB and the design spec keeps Ollama to 16 GB and up,
   so the v1 targets cannot be measured in offline mode on it.
 - What about web tools in offline mode? Assumed: they work and say so.

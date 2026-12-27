@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from scout.brain import use_ollama
 from scout.config import ConfigError, Settings, secret_ref_for, write_secret
 from scout.setup import COMPLETED_KEY, Model, apply_setting, complete, status
 from scout.store import Connection, Store, apply_migrations, open_database
@@ -96,17 +97,32 @@ def test_a_stored_key_answers_the_provider_step(
     assert not state.needs_provider
 
 
-def test_choosing_ollama_answers_it_without_a_key(
+def test_going_offline_answers_it_without_a_key(
     connection: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The offline choice. A local model needs no key, and asking for one
-    would be asking for a key the user has already said they do not want."""
-    offline = Settings(provider="ollama")
+    """A local model needs no key, and asking for one would be asking for a key
+    the user has already said they do not want."""
+    offline = Settings(offline=True)
 
     state = status(connection, offline, models=installed(tmp_path, monkeypatch, present=False))
 
     assert state.offline
     assert not state.needs_provider
+
+
+def test_naming_ollama_answers_it_only_once_there_is_a_model(
+    connection: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setup of v0.2 took the name for an answer, and left a user with no model."""
+    named = Settings(provider="ollama")
+    models = installed(tmp_path, monkeypatch, present=False)
+    assert status(connection, named, models=models).needs_provider
+
+    use_ollama(connection, "qwen3:4b")
+
+    state = status(connection, named, models=models)
+    assert not state.needs_provider
+    assert not state.offline, "it may be another computer, and speech may go to a cloud"
 
 
 def test_a_key_for_another_provider_does_not_answer_a_chosen_one(

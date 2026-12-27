@@ -122,7 +122,7 @@ def transcriber_for(settings: Settings) -> Transcriber:
             so choosing it cannot fail here — it fails when it is used, which
             is where a network failure belongs.
     """
-    if settings.stt_engine == "groq":
+    if not settings.speech_stays_here:
         log.info("stt.selected", engine="groq", language=settings.language, on_device=False)
         return with_local_fallback(GroqWhisper(), settings)
 

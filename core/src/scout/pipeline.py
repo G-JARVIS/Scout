@@ -335,6 +335,18 @@ class Pipeline:
         """
         self._router = router
 
+    def models_changed(self, provider: Provider | None, transcriber: Transcriber | None) -> None:
+        """Think and transcribe with these from now on (F22 §4.7).
+
+        A turn that is running ends here. It holds the provider it began with, so
+        it would go on sending words where they are no longer to go, and a question
+        about sharing the screen would name the new one while the old one was sent it.
+        """
+        if self._provider is not None or self._transcriber is not None:
+            self.cancel(CancelledBy.SHELL)
+        self._provider = provider
+        self._transcriber = transcriber
+
     async def spoken(self, capture: Capture, *, dictation: bool = False) -> Outcomes:
         """Run one spoken request: capture, transcribe, route, act, reply."""
         self._capture = capture

@@ -111,7 +111,10 @@ per-launch secret token. Connections from other origins are rejected. See
   modification time, not only by name — a dump written to the same path every
   turn is invisible to a comparison by name alone.
 - The user **sees which AI provider receives their text** and can switch to
-  offline mode.
+  offline mode. While that is on, a provider that is not on this laptop is refused
+  rather than used, and so is a model that Ollama runs on its own servers
+  (`tests/safety/test_offline_stays_on_the_laptop.py`). It covers what the user
+  says: a web search still sends its words to a search engine, and the screen says so.
 - **One-click export** of all data and **one-click delete** of all data.
 - **Logs never contain API keys**, and arguments marked sensitive are masked.
 

@@ -32,6 +32,7 @@ import type {
   PluginPermissionRequestedPayload,
   PluginRow,
   PluginsListedPayload,
+  ProviderChangedPayload,
   QueryResultPayload,
   SetupStatusPayload,
   StateChangedPayload,
@@ -153,6 +154,10 @@ export interface SessionState {
   usage: Usage | null;
   /** Goes up when a command is counted, so that an open panel asks again. */
   usageCounted: number;
+  /** Where the user's words go, or null until the core has said (F22, T3.15). */
+  provider: ProviderChangedPayload | null;
+  /** Why the last change of provider was refused, in the core's words. */
+  providerProblem: string;
 }
 
 export const INITIAL: SessionState = {
@@ -187,6 +192,8 @@ export const INITIAL: SessionState = {
   usageOpen: false,
   usage: null,
   usageCounted: 0,
+  provider: null,
+  providerProblem: "",
 };
 
 export type Action =
@@ -213,7 +220,8 @@ export type Action =
   | { kind: "log.checking" }
   | { kind: "log.undoing" }
   | { kind: "usage.open" }
-  | { kind: "usage.close" };
+  | { kind: "usage.close" }
+  | { kind: "provider.asked" };
 
 /**
  * The next state after something happens.
@@ -238,6 +246,8 @@ export function reduce(state: SessionState, action: Action): SessionState {
         confirmation: null,
         draft: null,
         partial: "",
+        // A core that is gone sends nothing anywhere, and the next may differ.
+        provider: null,
         // Nothing is running any more, and nothing asked will be answered. The
         // rows stay: they happened.
         logRows: state.logRows.filter((row) => row.status !== "running"),
@@ -322,7 +332,10 @@ export function reduce(state: SessionState, action: Action): SessionState {
       return { ...state, logNote: "" };
 
     case "usage.open":
-      return { ...state, usageOpen: true };
+      return { ...state, usageOpen: true, providerProblem: "" };
+
+    case "provider.asked":
+      return { ...state, providerProblem: "" };
 
     case "usage.close":
       return { ...state, usageOpen: false };
@@ -481,6 +494,13 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       };
     }
 
+    case "provider.changed":
+      return {
+        ...state,
+        provider: frame.payload as unknown as ProviderChangedPayload,
+        providerProblem: "",
+      };
+
     case "metrics.updated":
       return { ...state, usageCounted: state.usageCounted + 1 };
 
@@ -488,7 +508,11 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       return { ...state, logCheck: frame.payload as unknown as ActionsVerifiedPayload };
 
     case "error": {
-      const { code, message } = frame.payload;
+      const { code, message, command_id } = frame.payload;
+      // One that names a command is about that command, and not the switch.
+      if (code === "provider_unavailable" && !command_id && typeof message === "string") {
+        return { ...state, providerProblem: message };
+      }
       if ((code !== "not_undoable" && code !== "bad_query") || typeof message !== "string") {
         return state;
       }

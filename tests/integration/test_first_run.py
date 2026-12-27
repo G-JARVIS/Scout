@@ -234,10 +234,14 @@ async def test_a_key_stored_outside_ipc_is_noticed_when_asked(
     assert "provider" not in shell.latest.payload.remaining
 
 
-async def test_choosing_the_offline_provider_answers_the_step(
-    shell: Shell, one_model: Path
+async def test_going_offline_answers_the_step(
+    shell: Shell, one_model: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await shell.send(SettingsSet(payload=SettingsSetPayload(key="provider", value="ollama")))
+    async def found(_: Connection) -> None:
+        """There is a model in Ollama, and enough memory for it."""
+
+    monkeypatch.setattr("scout.offline.prepare", found)
+    await shell.send(SettingsSet(payload=SettingsSetPayload(key="offline", value=True)))
 
     assert shell.latest.payload.offline is True
     assert "provider" not in shell.latest.payload.remaining

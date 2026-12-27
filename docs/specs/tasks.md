@@ -185,8 +185,8 @@ for, not promises the beta is breaking.
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
 | T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
 | T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
-| T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Not started |
-| T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Not started |
+| T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Done, not yet tried against a real Ollama |
+| T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Done |
 | T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Done |
 | T3.17 | Usage stats dashboard: commands a day, how many finished without a problem, the median time of each route, and tokens against the limit | F23 | IP | Done |
 | T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
@@ -196,7 +196,7 @@ for, not promises the beta is breaking.
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
 | T3.24 | Privacy notice and the Astro website on GitHub Pages | INF | IP | Not started |
-| T3.25 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence (was T2.32). **Moved:** the beta ships with `gemini` and `groq` working, and a second cloud provider is a choice the beta does not need to offer. | F8 | VC | Not started |
+| T3.25 | The `anthropic` adapter (was T2.32). `ollama` was here too and is done in T3.14. **Moved:** the beta ships with `gemini` and `groq` working, and a second cloud provider is a choice the beta does not need to offer. | F8 | VC | Not started |
 | T3.26 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus (was T2.44). **Moved:** waiting on somebody else's release, and the code reached is a Linux backend Scout never runs. | F14 | SC | Not started |
 | T3.27 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses (was T2.47). **Moved:** waiting on an upstream release, and the vulnerable path is one Scout does not call. | F15 | SC | Not started |
 | T3.28 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left (was T2.48). **Moved:** explain-screen works on `gemini`, which is what the beta ships with; this widens it rather than enabling it. | F12 | VC | Not started |

@@ -118,7 +118,7 @@ Direction in the tables below: **→** shell to core, **←** core to shell.
 | `profile_name` | string | `profile.display_name`. |
 | `state` | enum | Current orb state (§5). |
 | `mode` | string or null | Active mode name. |
-| `offline` | boolean | True when the active provider is local. |
+| `offline` | boolean | The offline switch is on: the model and speech are both on this laptop (F22). |
 | `muted` | boolean | Hard mute state. |
 
 ```json
@@ -460,6 +460,25 @@ Which store a key is written to depends on the key, and the core decides
 `ui.*` key to the `settings` table. Anything else is **refused** rather than
 stored -- the set of keys the shell can reach is a boundary, not a convenience.
 
+`offline` = `true` is the one that can be turned down for a reason outside the
+frame. The core looks for a model in Ollama first; when there is none it changes
+nothing, sends `error` with `provider_unavailable` and no `command_id`, and no
+`settings.changed`.
+
+### `provider.changed` ←
+
+Sent when the shell connects, and when a setting or a new key changes what the
+core uses (F22 §4.7). A turn that was running is cancelled first, because it holds
+the provider it began with.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string or null | As the preview before sharing a screen names it. Null when no model is set up |
+| `local` | boolean | The model runs on this laptop. An Ollama at another address does not |
+| `speech_local` | boolean | Speech is transcribed on this laptop |
+| `offline` | boolean | The switch is on |
+| `note` | string or null | A warning to show, such as too little memory |
+
 ### First-run setup (T2.41)
 
 `07-quality.md` §12's seven steps need three messages that no other screen
@@ -790,7 +809,7 @@ database, and never logged at any level: it is read once and dropped.
 | `actions.verified` | ← |
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
-| `mode.changed`, `settings.changed` | ← |
+| `mode.changed`, `settings.changed`, `provider.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |

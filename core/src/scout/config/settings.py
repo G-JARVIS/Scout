@@ -174,11 +174,16 @@ class Settings(BaseModel):
     # settings and the active one is shown in the panel". The row in the
     # `providers` table holds the model, the base URL and the budget (ADR
     # 0003); this names which of those rows to use, and None means the one
-    # marked `is_default`. A kind with no adapter yet -- `anthropic`,
-    # `ollama` -- is accepted and reported as unavailable at start-up rather
+    # marked `is_default`. A kind with no adapter yet -- `anthropic` --
+    # is accepted and reported as unavailable at start-up rather
     # than rejected here, because the settings file is not the place to learn
     # which adapters this build happens to ship.
     provider: Literal["gemini", "groq", "openai_compat", "anthropic", "ollama"] | None = None
+
+    # Keep what the user says on this laptop (F22): the model in Ollama and local
+    # speech, whatever the two settings above name. They are left as they are, so
+    # that turning this off brings them back.
+    offline: bool = False
 
     # What a day of the model may cost, over every provider. A provider's own row
     # may name another figure. There is no value for "no limit": the point of it
@@ -241,6 +246,11 @@ class Settings(BaseModel):
     def _canonical_wake_word(cls, value: str) -> str:
         """Reject a value the audio package could not act on, and tidy the rest."""
         return str(WakeWordChoice.parse(value))
+
+    @property
+    def speech_stays_here(self) -> bool:
+        """Whether speech is transcribed on this laptop."""
+        return self.offline or self.stt_engine == "local"
 
     @property
     def wake_word_choice(self) -> WakeWordChoice:

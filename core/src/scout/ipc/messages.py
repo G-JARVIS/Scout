@@ -512,6 +512,22 @@ class SettingsChangedPayload(Payload):
     value: Any = Field(description="Masked for sensitive keys")
 
 
+class ProviderChangedPayload(Payload):
+    """Which model answers, and whether what the user says stays here (F22 §4.7)."""
+
+    name: str | None = Field(description="None when no model is set up")
+    local: bool = Field(description="The model runs on this laptop")
+    speech_local: bool = Field(description="Speech is transcribed on this laptop")
+    offline: bool = Field(description="The switch is on, so both of them are")
+    note: str | None = Field(default=None, description="A warning the user should read")
+
+
+class ProviderChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["provider.changed"] = "provider.changed"
+    payload: ProviderChangedPayload
+
+
 class SettingsChanged(Frame):
     direction: ClassVar[Direction] = "to_shell"
     type: Literal["settings.changed"] = "settings.changed"
@@ -1079,6 +1095,7 @@ ToShellMessage = Annotated[
     | PluginsListed
     | ModeChanged
     | SettingsChanged
+    | ProviderChanged
     | SetupStatus
     | ModelsProgress
     | ModelsReady
@@ -1141,6 +1158,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     ModeChanged,
     SettingsSet,
     SettingsChanged,
+    ProviderChanged,
     SetupStatus,
     SetupRefresh,
     SetupCompleted,

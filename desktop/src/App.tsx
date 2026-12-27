@@ -18,6 +18,8 @@ import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
+import { PrivacySettings } from "./privacy/PrivacySettings";
+import { WhereItGoes } from "./privacy/WhereItGoes";
 import { PluginsPanel } from "./plugins/PluginsPanel";
 import { MemoryPanel } from "./memory/MemoryPanel";
 import { MemoryProposal } from "./memory/MemoryProposal";
@@ -260,6 +262,14 @@ export default function App({
     [link, state],
   );
 
+  const changeSetting = useCallback(
+    (key: string, value: unknown) => {
+      dispatch({ kind: "provider.asked" });
+      link?.send("settings.set", { key, value });
+    },
+    [link],
+  );
+
   const storeKey = useCallback(
     async (provider: string, key: string): Promise<void> => {
       if (storeProviderKey === undefined) {
@@ -279,9 +289,8 @@ export default function App({
           status={state.setup}
           downloading={state.download === null ? null : downloadFraction(state)}
           problem={state.models?.error ?? null}
-          onSetting={(key, value) => {
-            link?.send("settings.set", { key, value });
-          }}
+          offlineProblem={state.providerProblem}
+          onSetting={changeSetting}
           onKey={storeKey}
           onRefresh={() => {
             link?.send("setup.refresh", {});
@@ -303,6 +312,7 @@ export default function App({
   return (
     <main data-testid="scout-root" className="h-full w-full">
       <Orb view={state.view} level={state.level} />
+      <WhereItGoes provider={state.provider} />
       <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
@@ -389,7 +399,13 @@ export default function App({
           onClose={() => {
             dispatch({ kind: "usage.close" });
           }}
-        />
+        >
+          <PrivacySettings
+            provider={state.provider}
+            problem={state.providerProblem}
+            onSetting={changeSetting}
+          />
+        </UsagePanel>
       )}
       {!state.tasksOpen ? null : (
         <TaskPanel
