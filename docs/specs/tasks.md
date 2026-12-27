@@ -178,7 +178,7 @@ for, not promises the beta is breaking.
 | T3.4 | Time the seven setup steps on a clean Windows 11 account against the ten-minute target; the wizard itself landed in T2.41 | F18 | IP | Not started |
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
 | T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
-| T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
+| T3.7 | Model download from pinned URLs with SHA-256 verification. Built in T1.2, T2.41 and T2.45: https only, checked before it is put in place and again when it is loaded. What was left was the voice, which was fetched from a branch and is now at a commit like the rest | F18 | VC | Done |
 | T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2), delete (T3) | F19 | IP | Done |
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
