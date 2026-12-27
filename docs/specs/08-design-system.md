@@ -77,8 +77,8 @@ picture of itself. A computer without WebGL shows a plain circle in the state's 
 - 60 frames a second, using under 5% of the processor on the reference laptop,
   measured and not assumed. It stops drawing when it is not visible.
   Measured so far on one laptop (i5-12500H, Iris Xe), every process of the shell counted:
-  idle 1.6%, acting 1.3% and listening 3.1%, at 60 frames a second. The reference laptop
-  has not been measured.
+  idle 1.6%, acting 1.3% and listening 3.1%. The frames were counted while acting: 60 a
+  second. The reference laptop has not been measured.
 - Colour is never the only sign: every state also has its name in text for a screen
   reader, and the confirmation has its own card.
 - The core sends the microphone's level and the voice's level, 20 times a second and
