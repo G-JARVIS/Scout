@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from scout.sdk import Context, Result
+from scout.sdk import DETAIL, Context, Result
 from scout.when import spoken
 
 MOST_READ_BACK: Final = 10
@@ -79,6 +79,9 @@ async def list_tasks(ctx: Context, status: str | None = None) -> Result:
         status=wanted,
         count=len(rows),
         ids=[row.id for row in named],
+        # Every one, and not only those read out: the user may name one that was
+        # only counted. One line each, whatever is in the title.
+        **{DETAIL: "\n".join(f"{row.id}: {' '.join(row.title.split())}" for row in rows)},
     )
 
 
