@@ -171,7 +171,7 @@ for, not promises the beta is breaking.
 
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T3.0 | Feature specs for F17 to F23 from the template, and the design system: tokens, type scale, motion, orb behaviour, sound, accessibility rules. The specs are written; the design system is waiting for its source text | F17–F23 | All | In progress |
+| T3.0 | Feature specs for F17 to F23 from the template, and the design system (`08-design-system.md`): colour, type, shape, orb, motion, sound, words and accessibility | F17–F23 | All | Done |
 | T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Done in T1.29 and T2.71 |
 | T3.2 | Action log panel listing every action with tier, confirmation and outcome, live while a command runs, with a Verify button | F17 | IP | Done |
 | T3.3 | Undo for reversible actions from `undo_json`, as a new row that names the old one (ADR 0013). A closed app is not reopened, because no tool closes one | F17 | BD | Done |
@@ -182,7 +182,7 @@ for, not promises the beta is breaking.
 | T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2), delete (T3) | F19 | IP | Done |
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
-| T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
+| T3.11 | `browser` plugin: Playwright driving Windows' own Edge with a separate profile that is kept between tasks; banks, payment and government sign-in pages refused; "Sign out of all sites", and the profile in delete-everything. Decided in F20 §12 | F20 | IP | Not started |
 | T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
 | T3.13 | Suggestions: at most one per command and one in ten minutes, silence counts as no | F21 | BD | Done |
 | T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Done, not yet tried against a real Ollama |

@@ -1,0 +1,113 @@
+# 08 — Design system
+
+> Source: [`docs/design/scout-design-spec.md`](../design/scout-design-spec.md) —
+> Interface design.
+
+How Scout looks, moves and sounds. The design spec gives the direction; the values
+marked *ours* were chosen to follow it, and are the ones to change when a screen shows
+that they are wrong. Built in T3.33. The orb's states and the messages behind them are
+F9's.
+
+## 1. Colour
+
+Dark first, light second. Everything is a neutral grey except one accent.
+
+| Token | Dark | Light | Used for |
+| --- | --- | --- | --- |
+| `bg` | `#0B0B0F` | `#F6F6F8` | The window |
+| `raised` | `#16161D` | `#FFFFFF` | Cards, menus, inputs |
+| `glass` | `#16161D` at 72% | `#FFFFFF` at 72% | Panels, over a subtle blur |
+| `hairline` | white at 10% | black at 10% | 1 px borders |
+| `text` | `#F4F4F6` | `#17171C` | Reading |
+| `text-quiet` | `#A9A9B4` | `#5B5B66` | Labels, times, help |
+| `accent` | `#2563EB` to `#7C3AED` | the same | The orb, focus and primary actions, and **nothing else** |
+| `focus` | `#6D8DFF` | `#2563EB` | The focus ring |
+| `asking` | `#F5B041` | `#B45309` | The orb while it waits for a confirmation |
+
+The dark `bg` is the design spec's; the other values are ours.
+
+- A failure is said in words, with an icon. There is no red, and no green for success.
+- Depth comes from `raised` and a soft shadow, not from more colours.
+- Contrast is WCAG AA: 4.5 to 1 for text and 3 to 1 for borders of controls and focus.
+  The lowest pair here is `asking` on the light window, at 4.65. White on the accent is
+  5.17 at its blue end and 5.70 at its violet end.
+- `glass` may stand over anything, so its text is measured against the panel with the
+  brightest and the darkest thing behind it. Without blur it is solid `raised`.
+
+## 2. Type
+
+Inter, shipped with the app and never fetched. Devanagari falls back to the font
+Windows has for it (Nirmala UI).
+
+| Size | Line height | Used for |
+| --- | --- | --- |
+| 13 px | 20 px | Labels, times, help |
+| 15 px | 24 px | Reading: the conversation, settings, buttons |
+| 20 px | 28 px | A panel's title, the question on a confirmation |
+| 28 px | 36 px | One line on a setup screen |
+
+Four sizes and no others. No all-caps. Weight 400, and 600 for titles and buttons.
+
+## 3. Shape and space
+
+- Glass panels with a 1 px hairline border. Corners are 16 px on panels and 12 px on
+  cards, inputs and buttons.
+- Space in steps of 4 px. 16 px inside a card and 24 px inside a panel.
+- A thing to click is at least 32 px high.
+
+## 4. The orb
+
+It is the hero, and the only thing that moves without being asked.
+
+| State (F9) | What it does |
+| --- | --- |
+| `idle` | Breathes: slow, small, dim |
+| `listening` | Follows the microphone's level |
+| `transcribing`, `thinking`, `acting` | Turns slowly, and does not follow anything |
+| `confirming` | Turns amber and holds still |
+| `speaking` | Pulses with Scout's voice |
+| disconnected | Grey, and does not breathe |
+
+- 60 frames a second, using under 5% of the processor on the reference laptop,
+  measured and not assumed. It stops drawing when it is not visible.
+- Colour is never the only sign: every state also has its name in text for a screen
+  reader, and the confirmation has its own card.
+- The core sends the microphone's level and the voice's level. It sends neither today.
+
+## 5. Motion
+
+| What | How long |
+| --- | --- |
+| A control changing | 150 ms |
+| A card or a panel coming or going | 200 ms |
+| The orb changing state | 250 ms |
+
+Ease-out, and nothing bouncy. With "reduce motion" on in Windows, panels appear
+without moving, and the orb shows its state by colour and brightness without
+breathing, turning or pulsing.
+
+## 6. Sound
+
+One soft chime on wake and one on done. Each has its own switch in settings, and
+neither plays while Scout is muted. The wake chime is quiet and short enough not to be
+taken for speech by the recording that follows it, which is measured in T3.33.
+
+## 7. Words
+
+Calm and short. No emojis, no exclamation marks, no jargon. A button says what it
+does ("Allow", "Move the file"), and a question names the thing it is about.
+
+## 8. Keyboard and accessibility
+
+- Everything works from the keyboard, in the order it is read. Esc closes what is open
+  and cancels what is running.
+- The focus ring is always visible when the keyboard is used: 2 px, 2 px away.
+- A confirmation takes the focus, and "Allow" is never the button that Enter presses
+  before the user has moved to it.
+- Windows' high contrast colours win over all of §1.
+
+## 9. What is not decided
+
+- Where the switches for the two sounds are stored: they need settings of their own.
+- The name of the theme setting's third value, "same as Windows", and whether it is
+  the default. Dark is, until it is.

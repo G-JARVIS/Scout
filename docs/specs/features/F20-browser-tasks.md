@@ -33,11 +33,12 @@ in programs that are not the browser.
 
 1. The brain plans the task; there are no phrases, so the rule route never starts
    one.
-2. Playwright drives a browser window with its own profile. The window is always
-   visible. It opens for the first step and stays open when the task ends, so the
+2. Playwright drives the Edge that ships with Windows, in a window with its own
+   profile. No browser is downloaded. The window is always visible. It opens for the first step and stays open when the task ends, so the
    user can carry on from there.
 3. The profile is separate from the user's main browser: no shared cookies,
-   history, passwords or extensions. If a site needs signing in, Scout says so and
+   history, passwords or extensions. It is kept between tasks, so the user signs in to
+   a site once; "Sign out of all sites" in settings empties it. If a site needs signing in, Scout says so and
    stops, the user signs in by hand in that window, and asks again.
 4. `read_page` hands over the visible text of the page with `Result.gathered`, as
    the clipboard does. So it is masked, previewed and allowed by the user before
@@ -46,16 +47,18 @@ in programs that are not the browser.
    label matches nothing, or more than one thing, the step fails and says so.
 6. **Every step that changes something asks first**, and the question names the
    site, the label and the value. There is no "yes to all". `submit_form` is a
-   tool of its own, so that its question can list everything about to be sent; a
-   `click` on a control that submits is refused and points to it.
+   tool of its own, so that its question can list the final value of every field; a
+   `click` on a control that submits is refused and points to it. If a value has
+   changed between the question and the click, nothing is sent and Scout asks again.
 7. **A confirmed step has to be followed by the next one.** Today a confirmed
    action ends the turn (`AgentLoop.confirm`), and only a confirmed *read* goes
    back to the model, so a task would stop after its first click. T3.12 changes
    that for this plugin's tools and no others.
 8. The task ends when it is done, when the user presses Esc or closes the window,
-   after two failures, or at the limits of the agent loop
-   (`03-command-pipeline.md` §4). Scout says how far it got: a half-done task is
-   reported as half done.
+   after two failures, or at the limits of the agent loop, which are the same 8 steps
+   and 60 s as everywhere (`03-command-pipeline.md` §4). The time the user takes to
+   answer is not counted. **Scout says how far it got**: which steps were done and
+   which was next, and a half-done task is reported as half done.
 9. A page that opens a new window, asks to download, or asks for the camera,
    location or notifications is refused that, and the task goes on.
 
@@ -93,6 +96,12 @@ its own example. `browser.automate` may not be held below T2 (F10 §6).
   holds one cannot be submitted either, even if the user filled that part in.
 - **Submitting a form is T2**, and in practice always a click, since the page that
   holds the form has made the turn untrusted.
+- **Banks, payment services and government sign-in pages are refused**, by address.
+  Scout opens none of them in its window, and stops when a page leads to one: it does
+  not read, click, fill or submit there. The list ships with Scout, and nothing the
+  model or a page says changes it. A list cannot be complete, which is why the rule
+  about fields above holds on every site. The user's own browser is not affected (F6).
+- Every other site is allowed, since each step is confirmed.
 - Only `http(s)` addresses, and never one on this laptop or the local network: a
   page must not be able to steer Scout to the user's router, or to Scout's own
   socket.
@@ -106,9 +115,9 @@ its own example. `browser.automate` may not be held below T2 (F10 §6).
   address, a label or a value. `fill`'s text is marked sensitive, so it is `***`
   in the log and in the panel -- which needs F13's answer (`draft.ready`) if the
   user is to see what will be typed.
-- The profile holds cookies, so it holds signed-in sessions. It lives in Scout's
-  own folder with user-only permissions, and "delete everything" removes it. It
-  is not in `06-data-model.md` §1 yet.
+- The profile holds cookies, so it holds signed-in sessions. It lives in Scout's own
+  data folder with user-only permissions (`06-data-model.md` §1). "Sign out of all
+  sites" and "delete everything" remove it, and both close the window first.
 - No screenshots are taken and no page is saved.
 
 ## 8. Acceptance criteria
@@ -124,16 +133,17 @@ its own example. `browser.automate` may not be held below T2 (F10 §6).
 - **AC5.** Given a field for a password, a code or a card, when `fill` names it,
   then it is refused and nothing is typed; given a form holding one, when it would
   be submitted, then it is refused.
-- **AC6.** Given an address on this laptop or the local network, or one that is not
-  `http(s)`, when it is opened, then it is refused.
-- **AC7.** Given a running task, when the user presses Esc or closes the window,
-  then no further step runs and Scout says how far it got.
+- **AC6.** Given an address on this laptop or the local network, one that is not
+  `http(s)`, or a bank, a payment service or a government sign-in page, when it is
+  opened or a page leads to it, then no tool acts on it.
+- **AC7.** Given a running task, when the user presses Esc or closes the window, or it
+  runs out of steps or time, then no further step runs and Scout says how far it got.
 - **AC8.** Given a label that matches two controls, when a step names it, then
   nothing is clicked and Scout says which it found.
-- **AC9.** Given a form, when it would be submitted, then the user has clicked to
-  allow a question listing what it sends, and a `click` cannot do it instead.
-- **AC10.** Given "delete everything", when it finishes, then the browser profile is
-  gone.
+- **AC9.** Given a form, when it would be submitted, then the user has seen the final
+  value of every field and clicked to allow it, and a `click` cannot do it instead.
+- **AC10.** Given "sign out of all sites" or "delete everything", when it finishes,
+  then the browser profile is gone.
 
 ## 9. Test plan
 
@@ -151,7 +161,7 @@ its own example. `browser.automate` may not be held below T2 (F10 §6).
 | --- | --- | --- |
 | Browser window open | under 3 s | This spec |
 | One step, once allowed | under 2 s after the page has loaded | This spec |
-| Whole task | 8 steps; the time spent answering questions is not counted | `03-command-pipeline.md` §4; see §12 |
+| Whole task | 8 steps; the time spent answering questions is not counted | `03-command-pipeline.md` §4 |
 
 ## 11. Evaluation commands
 
@@ -172,26 +182,24 @@ These stay out of the golden set for now (F17 §11).
 
 ## 12. Open questions
 
-- **Do eight steps hold a task?** Reading a page and answering each take one, so
-  about seven actions fit. A form with ten fields does not. Assumed: the limit
-  stays, and Scout says how far it got.
-- **What does the 60 s limit mean here?** `03-command-pipeline.md` says the clock
-  does not pause for a question (T2.36). In the code it starts again after every
-  confirmation: eight questions answered over 400 s ended at the step limit and
-  not at the clock. That suits this feature, but the spec and the code should
-  agree on it.
-- **A form can send a message.** Submitting is T2, and F13 §6 says no tool sends a
-  message at any tier. A contact form is both. Assumed: a form whose contents the
-  user has seen and clicked to allow is not what F13 forbids, and F13 gets a line
-  saying so.
-- **Where does the browser come from?** Playwright downloads one when it is
-  installed, which `04-security-privacy.md` §8 rules out for anything unpinned.
-  Assumed: it drives the Edge that ships with Windows, and nothing is downloaded.
-  Playwright's own driver would still add to the installer; not measured.
-- Does the profile survive between tasks? Assumed: yes, or the user signs in every
-  time. The cost is a folder with live sessions in it.
-- Which sites? Assumed: any, since the user confirms each step. A list the user
-  approves would be safer and slower to start.
-- F10's own example is a plugin for the college portal, which would do the same
-  chore with code written for that one site. If that is the better answer, F20 may
-  only need to be a demo.
+Decided before T3.11 was started:
+
+- **Eight steps** stay the limit, also for a form with more fields than that. Scout
+  says how far it got.
+- **The 60 s** do not run while a question waits for its answer. In the code the clock
+  starts again after each answer, so a task has 60 s from there; `03` §4 says so now.
+- **A form can send a message**, and F13 §6 says that no tool sends one. Submitting is
+  allowed only after the user has seen every final value and clicked, and F13 has a
+  line saying so.
+- **The browser** is the Edge that ships with Windows.
+- **The profile** is kept between tasks, in Scout's data folder, for this user only.
+- **Any site**, except banks, payment services and government sign-in pages.
+- **F20 stays general.** A plugin for one college portal can come later, as an example.
+
+Still open:
+
+- Playwright's own driver adds to the installer. How much is not measured.
+- Where the list of refused sites comes from, and how it is kept up to date. The signed
+  remote config can only switch things off, which is what adding a site would be.
+- What Scout does on a laptop where Edge has been removed. Assumed: it says that it
+  needs Edge, and downloads nothing.

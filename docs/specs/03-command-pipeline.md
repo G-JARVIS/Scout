@@ -113,7 +113,7 @@ instead (ADR 0011). Full model in `04-security-privacy.md`.
 | Steps per request | 8 |
 | Tool calls per request | 8 — one answer from the model is one step, however many calls it holds |
 | Size of one model reply | 2,000,000 characters |
-| Wall clock per request | 60 s, a reply still arriving included |
+| Wall clock per request | 60 s, a reply still arriving included. The wait for a confirmation is not counted, and the clock starts again after the answer |
 | Consecutive failures before stopping | 2 |
 | Plugin execution timeout | 10 s |
 | Capture limit | 30 s |
@@ -170,7 +170,7 @@ confirmation kind, status and undo data. Schema in `06-data-model.md`.
 - ~~"Confidence of 0.85 or more" — the spec does not define how router confidence is computed or normalised across pattern and alias matches.~~ **Answered in ADR 0008** (T1.12): the similarity of the words the phrase fixed, less 0.12 for every word nobody accounted for; two rules within 0.05 of each other go to the brain instead, unless the better one has strictly fewer slots (T2.42).
 - `F2-speech-to-text.md` §11 expects "what's the time" to take the **rule** route and call **no tool**. Nothing in F1 to F9 declares a tool that answers it, and a rule names a plugin and a tool, so there is currently nothing for that row to route to. Either a plugin declares a clock tool or the rule route needs a reply-only kind of rule. Not invented either way (T1.12).
 - Clean-up in the dictation route ("removes fillers, adds punctuation, optional Hinglish-to-English") is not specified as local or LLM-assisted. If it calls the LLM, the dictation route is not AI-free.
-- ~~The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?~~ **Answered in T2.36:** it does not pause. `commands.total_ms` is the whole turn including the wait, because a turn is what the user lived through; the wait is recorded separately as the `confirm` stage so that a latency report can take it out. The confirmation's own 60 s timeout already bounds it.
+- ~~The 60 s per-request budget and the 10 s plugin timeout can collide with a T2/T3 confirmation wait. Does the clock pause while waiting for the user?~~ **Answered:** the limit does not run while Scout waits, and starts again after the answer. What is **recorded** does include the wait (T2.36): `commands.total_ms` is the whole turn including the wait, because a turn is what the user lived through; the wait is recorded separately as the `confirm` stage so that a latency report can take it out. The confirmation's own 60 s timeout already bounds it.
 - ~~"Stops after two failures" — whether two failures of the same tool or two failures anywhere in the loop is not stated.~~ **Answered in T1.18:** two failures anywhere in the request. A model that cannot get one tool to work usually tries a different tool next, so counting per tool would let a turn fail five times before stopping, and three failures in a row costs the same latency either way.
 - Partial transcripts are shown in the UI (`transcript.partial`) but the spec does not say whether local speech-to-text streams or only returns a final result.
 - Nothing defines behaviour when the active window changes between transcription and typing in the dictation route.

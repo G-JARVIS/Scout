@@ -74,6 +74,9 @@ Guard rules specific to this feature:
 
 - **No tool may send a message, in any plugin, at any tier.** Sending is the
   one thing a mistaken draft cannot be taken back from.
+- **A form on a web page is the one exception, and only this far** (F20): it may be
+  submitted after the user has seen every field's final value and clicked to allow it.
+  Password, card, CVV and one-time code fields are never filled; the user types those.
 - Typed text never holds or is followed by Enter, Tab or any other key: a draft
   must not submit itself. The keyboard capability refuses such text as well.
 - The confirmation shows the whole draft, not a summary of it.
