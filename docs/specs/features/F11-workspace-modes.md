@@ -68,6 +68,13 @@ A **mode** is a named list of steps the user defines once and starts by voice.
    last (T2.42): the golden set had "start work mode" and "work mode shuru
    karo" in it from the beginning and both went to the brain, because the mode
    they name did not exist.
+8. A mode can be started **for a while** (T3.29): "run focus mode for an hour". From
+   one minute to ten hours, and the reply says when it ends, so that a wrong hour is
+   heard at once. When the time is up the mode ends as `stop_mode` would: the ceiling
+   goes and nothing is closed. The hour replaces the mode's own timer, or adds one, so
+   one reminder says that the time is up. Starting a mode again, or another one,
+   replaces the end. The end does not survive a restart, and neither does the mode;
+   the reminder does.
 
 ## 5. Interfaces
 
@@ -76,7 +83,7 @@ A **mode** is a named list of steps the user defines once and starts by voice.
 | ← | `modes.listed` | id, name, phrases, steps, allowed tools |
 | → | `modes.saved` | Create or update; the core validates and replies |
 | → | `modes.deleted` | id |
-| Tool | `start_mode(name)` | Runs a mode. Tier 1; asks first in a turn that read something (ADR 0010) |
+| Tool | `start_mode(name, minutes)` | Runs a mode, for `minutes` when given (§4.8). Tier 1; asks first in a turn that read something (ADR 0010) |
 | Tool | `stop_mode()` | Leaves the active mode and its ceiling. Tier 1; asks first in a turn that read something |
 | Tool | `list_modes()` | Names and phrases. Tier 0 |
 | → | `mode.activate` | Starts a mode from the shell (T2.8) |
@@ -143,6 +150,9 @@ consequences follow in code:
 - **AC9.** Given a first run, then study, coding, focus and work exist, each
   with an English and a Hinglish trigger phrase, and each runs on the plugins
   that ship with Scout.
+- **AC10.** Given "run focus mode for an hour", when the hour is up, then the mode
+  ends, its ceiling is gone, nothing was closed, and one reminder says so. A mode that
+  was stopped or started again in between is left alone.
 
 ## 9. Test plan
 
