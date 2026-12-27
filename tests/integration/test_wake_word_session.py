@@ -11,8 +11,10 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from tests.integration.conftest import FakeMachine
 
 from scout import main as core
 from scout.audio import FORMAT, AudioFormat, MicrophoneError, hands_free
@@ -22,6 +24,8 @@ from scout.config import Settings
 from scout.ipc import Frame
 from scout.ipc import messages as m
 from scout.main import _Session
+from scout.pipeline import Outcomes
+from scout.router import Decision
 from scout.store import Connection, apply_migrations, open_database
 from scout.stt import Transcript
 
@@ -184,6 +188,45 @@ async def test_ac5_the_phrase_opens_a_capture(desk: Any) -> None:
 
     at.room.says.append(PHRASE)
     await at.until(lambda: "listening" in at.states)
+
+
+@pytest.mark.parametrize(("wanted", "heard"), [(True, ["wake"]), (False, [])])
+async def test_the_wake_chime_is_heard_once_unless_it_is_off(
+    desk: Any, machine: FakeMachine, wanted: bool, heard: list[str]
+) -> None:
+    """08-design-system.md §6."""
+    at = await desk(Settings(wake_word="bundled", chime_on_wake=wanted))
+    at.room.says.append(PHRASE)
+    await at.until(lambda: "listening" in at.states)
+    assert machine.chimes == heard
+
+
+@pytest.mark.parametrize(
+    ("over", "heard"),
+    [
+        (Outcomes(uuid4(), "", "rule", "ok", total_ms=1), ["done"]),
+        (Outcomes(uuid4(), "", "rule", "ok", total_ms=1, spoken=True), []),
+        (Outcomes(uuid4(), "", "rule", "failed", total_ms=1), []),
+        (Outcomes(uuid4(), "", "panel", "ok", total_ms=1), []),
+    ],
+)
+async def test_the_done_chime_is_for_what_nothing_else_has_said(
+    desk: Any, machine: FakeMachine, over: Outcomes, heard: list[str]
+) -> None:
+    at = await desk(Settings())
+    route: Any = over.route
+    await at.session._finished(over, Decision(route=route, reason="a test"))
+    await asyncio.sleep(0)
+    assert machine.chimes == heard
+
+
+async def test_a_muted_scout_makes_no_sound(desk: Any, machine: FakeMachine) -> None:
+    at = await desk(Settings())
+    await at.mute(True)
+    over = Outcomes(uuid4(), "", "rule", "ok", total_ms=1)
+    await at.session._finished(over, Decision(route="rule", reason="a test"))
+    await asyncio.sleep(0)
+    assert machine.chimes == []
 
 
 async def test_ac6_nothing_listens_until_it_is_asked_to(desk: Any) -> None:

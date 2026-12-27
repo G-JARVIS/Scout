@@ -151,6 +151,7 @@ from scout.store.usage import UsageFilter, count_command, count_what_is_kept, re
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.suggest import Suggestions
 from scout.tts import PiperTts, Speaker, SpeechError
+from scout.tts.chime import DONE, WAKE, Chimes
 from scout.when import today_in
 
 __all__ = ["main", "run"]
@@ -370,6 +371,7 @@ class _Session:
         self.tasks: StoredTasks | None = None
         self.reminders: Reminders | None = None
         self.speaker: Speaker | None = None
+        self.chimes = Chimes(self._chime_wanted)
         self._muted = False
         self._dictation = False
         #: The wake word (F1). It opens nothing until `start`, and only if it is on.
@@ -1038,6 +1040,10 @@ class _Session:
         """What happens once a command is over. None of it is worth a command that worked."""
         if self.erased:
             return
+        if outcomes.status == "ok" and not outcomes.spoken and decision.route != "panel":
+            # A reply that was read aloud has already said that it is done, and a
+            # click in a panel shows it.
+            self._start(self.chimes.play(DONE))
         await self._count(outcomes)
         if self.suggestions is not None:
             try:
@@ -1222,7 +1228,15 @@ class _Session:
         if self.pipeline is None or self.erased:
             self.wake.set_busy(False)
             return
+        # Beside the recording, which must not wait for a sound to finish.
+        self._start(self.chimes.play(WAKE))
         self._start(self._listen(self.pipeline, dictation=False))
+
+    def _chime_wanted(self, name: str) -> bool:
+        settings = self._settings
+        if settings is None or self._muted:
+            return False
+        return settings.chime_on_wake if name == WAKE else settings.chime_on_done
 
     async def _listen(self, pipeline: Pipeline, *, dictation: bool) -> None:
         try:

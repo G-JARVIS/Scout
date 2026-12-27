@@ -31,7 +31,8 @@ not the user's.
 ## 4. Behaviour
 
 1. The core produces a reply of at most two sentences and sends `reply.text`
-   with `spoken` set to whether it will be read aloud.
+   with `spoken` set to whether it will be read aloud. The text is sent before the
+   speech begins, so that it can be read meanwhile.
 2. Playback starts within 300 ms of the reply being ready and is reported with
    `tts.state` `playing: true`, then false when it ends.
 3. A new trigger (F1) while speech is playing stops playback immediately —
