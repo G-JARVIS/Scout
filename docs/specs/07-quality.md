@@ -115,17 +115,30 @@ runners.
 2. A merge to `main` needs one review from a teammate.
 3. A version tag (`vX.Y.Z`, semantic versioning) starts the release workflow.
 4. The workflow builds the core exe with PyInstaller, bundles it into the Tauri
-   installer, signs it, and generates a software bill of materials.
-5. It publishes a GitHub Release plus a signed update manifest (`latest.json`)
-   for the beta channel.
-6. After a clean beta week, the same build is promoted to stable.
+   installer, signs it, and generates a software bill of materials (SPDX).
+5. It drafts a GitHub Release with a signed update manifest (`latest.json`). A person
+   tries it (§12) and approves the `beta` environment, and the beta channel has it.
+6. After a clean beta week, the `promote` workflow gives the same files to stable. It
+   refuses before seven days, and without a valid Windows signature (§11).
+
+Who may sign what, and why the channels are worked out from the releases, is
+ADR 0014. How to do a release is `docs/release/keys.md`.
 
 ## 8. Auto-update
 
-- The app checks the update manifest **at launch and every 6 hours**.
-- It **verifies the signature** before anything is installed.
-- It installs **only after the user agrees**.
-- Rollback: re-publish the previous version as the latest.
+- The app checks the update manifest **at launch and every 6 hours**, by the clock,
+  so that a laptop that slept notices. A check that fails is not mentioned.
+- It **verifies the signature** before anything is installed, and that the version in
+  the signature is the one that was offered.
+- It installs **only after the user agrees**. The notice says which version and what
+  changed, and waits.
+- `update_channel` in `config.toml` is `stable`, or `beta`.
+- Rollback: turn the bad release back into a draft, and both channels offer the one
+  before it. **Scout never installs a lower version**, because an updater that did
+  could be made to bring back an old weakness, so whoever already has the bad one gets
+  the fix under a higher number.
+- An update removes the old core's folder before it writes the new one, and Scout's
+  own plugins stay approved unless one asks for a new permission (F10 §4.4).
 
 ## 9. Feature flags and kill switch
 
@@ -134,7 +147,18 @@ supported version and a kill switch for a broken plugin.
 
 - It only turns code that has **already shipped** on or off.
 - It **never delivers new code**.
-- The app works normally if the file can't be reached.
+- The app works normally if the file can't be reached. It uses the last copy that was
+  in order, checked again, and otherwise its defaults, which switch nothing off.
+- It can name a feature from a fixed list in the code, a plugin and which versions of
+  it, and the oldest supported version. Nothing else in it is read: not a setting, a
+  tier, a permission or an address.
+- It can only take away. What the user turned off stays off.
+- Its `serial` has to rise, so an old copy cannot bring back what was switched off.
+- Below the oldest supported version a notice stays on the screen, and Scout keeps
+  working.
+
+The file is `config/remote.json`. It changes in a pull request, and the
+`remote config` workflow signs and publishes it.
 
 ## 10. Models
 
@@ -167,21 +191,21 @@ What the beta ships (T2.24), and what follows from being unsigned:
 - The installer is a per-user NSIS build: no administrator, nothing written
   outside the user's own profile. `04-security-privacy.md` §2 rules out any
   other kind, and that is in the executable's manifest as well as in the code.
-- A version tag builds it and drafts a GitHub Release with the installer and a
-  bill of materials attached. **Drafted, never published**: an unsigned
-  installer should be walked through §12's seven steps on a clean account by a
-  person before anyone else is handed the link.
+- A version tag builds it and **drafts** a GitHub Release, with the installer and a bill
+  of materials attached: a person walks §12's seven steps on a clean account before
+  anyone else is handed the link, and says so by approving the `beta` environment.
 - Every file attached to a release is listed in `SHA256SUMS`, and covered by a
   build attestation: a statement signed through GitHub that this workflow built
   it from this commit (T2.73). Windows shows the same warning for the real
   installer and for a fake one, so the release notes say how to check both. The
   job that signs it runs nothing that a dependency brought along.
-- **Updating is manual** until there is a certificate (T3.21) and a signed
-  manifest (T3.18): the release notes say so, the shell has no updater, and no
-  `latest.json` is published. §8 verifies a signature before anything is
-  installed, and an update channel nobody can verify is worse than none --
-  users stop looking for updates. `tests/safety/test_an_update_cannot_be_faked.py`
-  is what keeps that true.
+- **Updates are signed with Scout's own key** (T3.18), which has nothing to do with
+  Windows and works without a certificate. So the beta updates itself, and Windows
+  warns once, about the first installer. `tests/safety/test_an_update_cannot_be_faked.py`
+  and the tests in `desktop/src-tauri/src/updates.rs` keep that true.
+- **Nothing becomes stable unsigned.** The `promote` workflow reads the installer's
+  Windows signature and refuses without one. The step that asks SignPath for it is in
+  `release.yml` and runs once the account exists (T3.21).
 
 ## 12. First-run setup
 

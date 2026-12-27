@@ -16,8 +16,9 @@ disk, and with `tasks.md`. So:
 - a threat with no control yet is written down as `Pending(task=...)`, and
   fails once that task is marked Done.
 
-No row is pending today. **Fake update** is tested as it stands, with no update
-channel at all; the checks on a signed manifest arrive with one (T3.18).
+No row is pending today. **Fake update** is in two halves: the refusals run in Rust,
+against the real updater (`desktop/src-tauri/src/updates.rs`), and what is here checks
+that nothing was set up to get round them.
 
 ## The pass condition
 

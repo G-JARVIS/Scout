@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -31,7 +32,7 @@ def spec() -> str:
 
 
 @pytest.fixture
-def bundle() -> dict[str, object]:
+def bundle() -> dict[str, Any]:
     conf = json.loads(CONF.read_text(encoding="utf-8"))
     assert isinstance(conf["bundle"], dict)
     return conf["bundle"]
@@ -228,22 +229,33 @@ def test_the_release_builds_the_core_before_the_installer(release: str) -> None:
 
 
 def test_the_release_is_a_draft(release: str) -> None:
-    """Unsigned until T3.21, so a person installs it on a clean account and
-    walks §12 before anybody else is handed the link."""
+    """A person installs it on a clean account and walks §12 before anybody else is
+    handed the link."""
     assert "--draft" in release
 
 
-def test_no_update_manifest_is_published_unsigned(release: str) -> None:
-    """§8 verifies a signature before anything is installed. Until there is
-    something to sign with, there is no manifest -- and this is the assertion
-    that keeps a well-meaning "just publish latest.json" out."""
-    assert "latest.json" not in release.split("The update manifest", maxsplit=1)[0]
-
-
-def test_every_action_is_pinned_to_a_digest(release: str) -> None:
-    for line in release.splitlines():
+@pytest.mark.parametrize(
+    "workflow", sorted(RELEASE.parent.glob("*.yml")), ids=lambda path: path.name
+)
+def test_every_action_is_pinned_to_a_digest(workflow: Path) -> None:
+    for line in workflow.read_text(encoding="utf-8").splitlines():
         if "uses:" in line and "./." not in line:
             assert re.search(r"@[0-9a-f]{40}\b", line), line.strip()
+
+
+def test_an_update_leaves_nothing_of_the_old_core(bundle: dict[str, Any]) -> None:
+    """The installer only adds files. A plugin's file that the next version does not
+    have would stay, and make that plugin look like one somebody had edited."""
+    hooks = (CONF.parent / bundle["windows"]["nsis"]["installerHooks"]).read_text(encoding="utf-8")
+    assert re.findall(r"^\s*(?:RMDir|Delete)\b.*$", hooks, re.M) == ['  RMDir /r "$INSTDIR\\core"']
+    assert "NSIS_HOOK_PREINSTALL" in hooks
+
+
+def test_the_build_knows_its_own_plugins(spec: str) -> None:
+    """T2.57: worked out by the function that will compare them, over what is carried."""
+    assert "PluginRegistry.folder_checksum" in spec
+    assert 'frozenset({"tests"})' in spec
+    assert 'hiddenimports.append("scout_shipped")' in spec
 
 
 def test_the_version_is_the_tag_and_all_three_manifests_agree(release: str) -> None:

@@ -27,8 +27,7 @@ per-user installer; the release workflow that produces it.
 **Out.** The settings screen for an installed Scout, which has a spec of its own:
 [F18-settings-screen.md](F18-settings-screen.md) (every setting here is written
 through the same path; the screen was T2.54 and is now T3.32). Code signing
-(T3.21) and the signed update manifest (T3.18): §11 makes both manual for the
-friends beta. The plugins screen, which is F10's. Anything that downloads the
+(T3.21), and updates (T3.18), which are `07-quality.md` §8. The plugins screen, which is F10's. Anything that downloads the
 weights outside setup.
 
 ## 3. User stories
@@ -217,9 +216,8 @@ Settled in T2.41 and T2.24:
 - **The release is drafted, never published.** The installer is unsigned until
   T3.21, so somebody installs it on a clean account and walks these seven steps
   before anyone else is handed the link.
-- **No `latest.json` is published.** §8 verifies a signature before anything is
-  installed, so until there is something to sign with, updating is downloading
-  the new installer.
+- **Updates have a signature of their own** (T3.18), which does not wait for the
+  Windows one: `07-quality.md` §8 and §11.
 
 Still open:
 

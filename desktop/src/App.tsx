@@ -28,6 +28,8 @@ import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
 import { UsagePanel } from "./usage/UsagePanel";
 import { DAYS } from "./usage/usage";
+import { UpdateNotice } from "./updates/UpdateNotice";
+import type { Updates } from "./updates/updates";
 import type { CoreLink } from "./shell/link";
 import {
   INITIAL,
@@ -80,6 +82,8 @@ export interface AppProps {
    * a Credential Manager anywhere near it.
    */
   storeProviderKey?: (provider: string, key: string) => Promise<void>;
+  /** New versions of Scout: what is on offer, and how to take it (T3.18). */
+  updates?: Updates;
 }
 
 /** F17 §4.1: how many rows of the action log are asked for at a time. */
@@ -94,6 +98,7 @@ export default function App({
   onUsageRequested,
   notify,
   storeProviderKey,
+  updates,
 }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
 
@@ -327,6 +332,7 @@ export default function App({
     <main data-testid="scout-root" className="h-full w-full">
       <Orb view={state.view} level={state.level} />
       <WhereItGoes provider={state.provider} />
+      {updates === undefined ? null : <UpdateNotice updates={updates} />}
       {suggestion === null ? null : (
         <SuggestionCard
           offer={suggestion}

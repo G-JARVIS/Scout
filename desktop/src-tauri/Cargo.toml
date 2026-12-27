@@ -5,7 +5,7 @@ description = "Scout desktop shell: tray, orb, panels, settings and onboarding"
 authors = ["Scout contributors"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.90"
 
 [lib]
 name = "scout_desktop_lib"
@@ -27,6 +27,21 @@ tauri-plugin-global-shortcut = "2"
 # Reminders (F14 §4.4). Windows toasts, raised by the webview when the core
 # says a reminder fired.
 tauri-plugin-notification = "2"
+# Checking for a new version, and installing one the user agreed to (T3.18).
+tauri-plugin-updater = "2.14"
+# The remote config (T3.19) is fetched and checked with the same parts the updater
+# brings, so these four add no new code to the build.
+base64 = "0.23"
+minisign-verify = "0.3"
+reqwest = { version = "0.13", default-features = false }
+semver = "1"
+# `update_channel` is read from the user's config.toml.
+toml = "1"
+
+[dev-dependencies]
+# Makes the throwaway keys the tests sign with.
+minisign = "0.7"
+tauri = { version = "2", features = ["test"] }
 
 [profile.release]
 codegen-units = 1

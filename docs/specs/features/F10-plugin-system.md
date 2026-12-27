@@ -62,6 +62,18 @@ side of them.
    what was wrong, and the plugin is not loaded. One bad plugin never stops the
    others loading.
 
+**An update changes Scout's own plugins, and does not ask again (T2.57).** The build
+writes the digest of each plugin it was made with into the executable. After an update,
+a shipped plugin that matches is Scout's next version of it: the approval is carried
+over, and one the user turned off stays off. One that asks for a permission it did not
+have, or that does not match, is pending like any other. A plugin the user added is
+never covered.
+
+**A plugin can be kept off from outside (T3.19).** The signed file in `07-quality.md`
+§9 can name a plugin, or some versions of it. It is listed as off with the reason, it
+cannot be turned on, and it returns by itself, as the user left it, when it is no
+longer named.
+
 ## 5. Interfaces
 
 | Direction | Message or tool | Notes |

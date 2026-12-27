@@ -198,6 +198,11 @@ class Settings(BaseModel):
     # list is no folder at all.
     file_folders: Annotated[tuple[str, ...], Field(max_length=20)] | None = None
 
+    # Which releases to be offered (`07-quality.md` §6). The shell reads this one
+    # from the file by itself, because it looks for an update whether or not the
+    # core starts: a release whose core does not start is one to get away from.
+    update_channel: Literal["stable", "beta"] = "stable"
+
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True

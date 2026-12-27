@@ -80,6 +80,10 @@ feature request:
 - No raw audio is ever stored; screenshots are deleted right after use.
 - The audit log is append-only and hash-chained.
 - Scout never runs as administrator and never asks for elevation.
+- An update is installed only if Scout's own key signed it as that version, it is newer
+  than the one installed, and the user agreed.
+- The signed file that can switch features off can only take away: it cannot change a
+  setting, a permission or a tier.
 
 The full model, with the OWASP LLM Top 10 mapping, is in
 [`docs/specs/04-security-privacy.md`](docs/specs/04-security-privacy.md).
@@ -94,3 +98,5 @@ latest stable release and the current beta are supported.
 Keys belong in Windows Credential Manager and should never appear in this
 repository. If you find one, report it privately as above and do not use it.
 `gitleaks` runs in pre-commit and in CI, but please assume it can miss something.
+What the maintainers do about a leaked signing key is in
+[`docs/release/keys.md`](docs/release/keys.md).

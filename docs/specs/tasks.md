@@ -136,7 +136,7 @@ means infrastructure with no feature ID of its own.
 | T2.52 | The confirmation kind the shell sends is checked against the verdict (T2.22 fix): add the same check at the IPC boundary, so a frame with an impossible kind is dropped before it reaches a tool at all | F4 | BD | Done |
 | T2.55 | Make the installed app start: shipped plugins read from the bundle and never from the user's folder, the installed shell's origin accepted, `hello` handed on so the briefing and setup status are sent, a logon entry that starts the shell and needs no administrator, the files the build left out, and a release step that runs the built core | F9, F10, F16 | VC | Done |
 | T2.56 | What the core sends as it starts is sent before the shell has connected, and dropped: the open tasks, the plugin list with its approval requests, and any reminder that came due while Scout was off. Send them when the shell says `hello`, as the briefing is | F10, F14 | VC | Done |
-| T2.57 | Decide what an update does to the shipped plugins: their files change with the release, so the checksum rule (F10 §4.4) puts each changed one back to pending and asks the user to approve Scout's own plugins again | F10 | IP | Not started |
+| T2.57 | An update keeps Scout's own plugins approved when they match the build and ask for nothing new; the installer clears the old core's folder first | F10 | IP | Done |
 | T2.58 | `memories.listed` is specified as sent once per connection and was only sent after a change, so the memory panel was empty until the first one. It goes out with the rest of the state when the shell connects | F15 | VC | Done |
 | T2.59 | The retention job completes in a running core: it uses the store connection on the thread that opened it, and only the log files are removed on a worker thread. Before this SQLite refused the connection on every start, so nothing past its window was removed | INF | BD | Done |
 | T2.60 | The confirmation panel names the action it is about: a question built from the tool's `ask` line, the plugin and tool under it, and the Guard's rule as a second line | F9 | IP | Done |
@@ -189,10 +189,10 @@ for, not promises the beta is breaking.
 | T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Done |
 | T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Done |
 | T3.17 | Usage stats dashboard: commands a day, how many finished without a problem, the median time of each route, and tokens against the limit | F23 | IP | Done |
-| T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
-| T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
-| T3.20 | `release.yml` beyond the beta: sign the installer and publish the release outright instead of drafting it (build, bundle and SBOM landed in T2.24) | INF | VC | Not started |
-| T3.21 | Code signing: SignPath Foundation application or a purchased certificate | INF | VC | Not started |
+| T3.18 | Signed updates: look at launch and every 6 hours, on the channel the user chose, and install only after a click (ADR 0014). Tried with the real signing tool and throwaway keys; the installer itself has not been run | INF | VC | Done, waiting for the keys (`docs/release/keys.md`) |
+| T3.19 | The signed remote config: features that can be switched off, the oldest supported version, and plugins to keep off | INF | VC | Done, waiting for the keys |
+| T3.20 | `release.yml` signs the update and drafts the release, a person lets beta have it, and `promote.yml` gives the same files to stable after a week. The bill of materials is SPDX | INF | VC | Done, not yet run on GitHub |
+| T3.21 | Code signing: apply to SignPath Foundation, which wants a project that has been released. The workflow asks it to sign the installer once `SIGNPATH_ORGANIZATION_ID` is set; signing the program files inside the installer is still to build | INF | VC | Not started |
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
 | T3.24 | Privacy notice and the Astro website on GitHub Pages | INF | IP | Not started |

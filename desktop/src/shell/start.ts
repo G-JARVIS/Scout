@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { connect } from "../ipc/client";
 import { Supervisor, randomToken, type Endpoint, type Host } from "../core/supervisor";
+import { installUpdate, readStatus, type Updates } from "../updates/updates";
 import { SupervisorLink } from "./link";
 
 /** The shell's own version, reported in the handshake. */
@@ -111,7 +112,11 @@ export async function storeProviderKey(provider: string, key: string): Promise<v
 }
 
 /** Start the core, connect to it, and return the link the interface uses. */
-export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
+export function startShell(): {
+  link: SupervisorLink;
+  supervisor: Supervisor;
+  updates: Updates;
+} {
   const link = new SupervisorLink();
 
   const host: Host = {
@@ -135,11 +140,21 @@ export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
     now: () => performance.now(),
   };
 
+  const passOn = (config: unknown): void => {
+    if (typeof config === "string") supervisor.send("remote.config", { config });
+  };
+
   const supervisor = new Supervisor({
     host,
     clientVersion: CLIENT_VERSION,
     onFrame: link.deliver,
-    onStatus: link.report,
+    onStatus: (status) => {
+      link.report(status);
+      // What the core was started with may be older than this by now (T3.19).
+      if (status.state === "running") {
+        void invoke("remote_config").then(passOn);
+      }
+    },
   });
   link.attach(supervisor);
 
@@ -167,6 +182,33 @@ export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
     supervisor.send("capture.stop", { reason: "hotkey_released" });
   });
 
+  void listen("scout://remote-config", (event) => {
+    passOn(event.payload);
+  });
+
+  const updates: Updates = {
+    status: async () => readStatus(await invoke("update_status")),
+    onChange: (listener) => {
+      const pending = listen("scout://update", () => {
+        listener();
+      });
+      return () => {
+        void pending.then((unlisten) => {
+          unlisten();
+        });
+      };
+    },
+    install: (version) =>
+      installUpdate(
+        version,
+        {
+          download: () => invoke("download_update", { version }),
+          install: () => invoke("install_update"),
+        },
+        supervisor,
+      ),
+  };
+
   void supervisor.start();
-  return { link, supervisor };
+  return { link, supervisor, updates };
 }

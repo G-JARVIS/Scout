@@ -14,7 +14,7 @@ the brain. It is driven by the settings screen, over IPC, and by start-up.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,6 +81,9 @@ class PluginRegistry:
         changed: Called after anything here changes which tools are loaded, so
             the router can be rebuilt. A newly approved plugin whose phrases
             never reach the router is a plugin that looks broken.
+        built_with: The digest of each plugin this build was made with. An update
+            changes them, and one that matches is Scout's own next version rather
+            than something that edited itself (T2.57). Empty in a checkout.
     """
 
     def __init__(
@@ -91,8 +94,11 @@ class PluginRegistry:
         shipped: Path,
         user: Path,
         changed: Callable[[], None] | None = None,
+        built_with: Mapping[str, str] | None = None,
     ) -> None:
         self._host = host
+        self._built_with = dict(built_with or {})
+        self._blocked: dict[str, tuple[str, ...] | None] = {}
         self._store = Store(connection)
         self._roots: tuple[tuple[Path, Literal["builtin", "local"]], ...] = (
             (shipped, "builtin"),
@@ -111,14 +117,16 @@ class PluginRegistry:
     # --- Reading -----------------------------------------------------------
 
     @staticmethod
-    def folder_checksum(folder: Path) -> str:
-        """One SHA-256 over every file in the folder.
+    def folder_checksum(folder: Path, *, without: frozenset[str] = frozenset()) -> str:
+        """One SHA-256 over every file in the folder, but for the folders in `without`.
 
         Over the contents *and* the paths: a plugin that moves its code to a
         file with another name has changed, even if every byte is still there.
         """
         digest = hashlib.sha256()
         for name, file_digest in sorted(PluginRegistry.file_checksums(folder).items()):
+            if without.intersection(name.split("/")[:-1]):
+                continue
             digest.update(name.encode("utf-8"))
             digest.update(file_digest.encode("ascii"))
         return digest.hexdigest()
@@ -188,6 +196,28 @@ class PluginRegistry:
         return found
 
     # --- Changing ------------------------------------------------------------
+
+    def block(self, blocked: Mapping[str, tuple[str, ...] | None]) -> bool:
+        """Keep these plugins off, and let go of any that are no longer named (T3.19).
+
+        Args:
+            blocked: Which versions of each, or None for every one. What the user
+                approved or turned off is not touched, so a plugin that is let go
+                is as they left it.
+
+        Returns:
+            Whether anything changed.
+        """
+        was, self._blocked = self._blocked, dict(blocked)
+        changed = [
+            plugin_id
+            for plugin_id in was.keys() | self._blocked.keys()
+            if plugin_id in self._folders
+            and was.get(plugin_id, ()) != self._blocked.get(plugin_id, ())
+        ]
+        for plugin_id in changed:
+            self._reload(plugin_id)
+        return bool(changed)
 
     def approve(self, plugin_id: str, permissions: list[str]) -> PluginState | None:
         """Record the user's approval and load the plugin (§4.3, AC2).
@@ -267,6 +297,7 @@ class PluginRegistry:
             self._unload(manifest.id)
             return _state(manifest, source, "pending", list(manifest.permissions))
 
+        row, problem = self._after_an_update(manifest, source, row, files, digest)
         if row.sha256 != digest:
             self._unload(manifest.id)
             return _state(
@@ -274,7 +305,7 @@ class PluginRegistry:
                 source,
                 "pending",
                 list(manifest.permissions),
-                problem=_what_changed(row.files_json, files),
+                problem=problem or _what_changed(row.files_json, files),
             )
 
         if not row.enabled:
@@ -289,6 +320,34 @@ class PluginRegistry:
 
         return self._loaded(manifest, source, frozenset(row.granted_permissions_json), files)
 
+    def _after_an_update(
+        self,
+        manifest: Manifest,
+        source: Literal["builtin", "local"],
+        row: Plugin,
+        files: dict[str, str],
+        digest: str,
+    ) -> tuple[Plugin, str | None]:
+        """Carry the approval of a shipped plugin over to its next version (T2.57).
+
+        Only to the one this build was made with, and only when it asks for nothing
+        the user has not already given it.
+
+        Returns:
+            The row to go by, and why the approval was not carried over, if the
+            reason is one to tell the user.
+        """
+        if row.sha256 == digest or source != "builtin":
+            return row, None
+        if self._built_with.get(manifest.id) != digest:
+            return row, None
+        wanted = set(manifest.permissions)
+        if not wanted <= set(row.granted_permissions_json):
+            return row, "The new version of this plugin asks for a new permission."
+        self._record(manifest, source, granted=sorted(wanted), enabled=row.enabled, files=files)
+        log.info("plugins.updated", plugin=manifest.id, version=manifest.version)
+        return self._store.plugins.get(manifest.id) or row, None
+
     def _loaded(
         self,
         manifest: Manifest,
@@ -297,6 +356,17 @@ class PluginRegistry:
         files: dict[str, str],
     ) -> PluginState:
         folder = manifest.folder
+        versions = self._blocked.get(manifest.id, ())
+        if versions is None or manifest.version in versions:
+            self._unload(manifest.id)
+            log.warning("plugins.blocked", plugin=manifest.id, version=manifest.version)
+            return _state(
+                manifest,
+                source,
+                "disabled",
+                sorted(granted),
+                problem="This plugin has a known problem, so Scout is keeping it off for now.",
+            )
         try:
             self._host.load(folder, approved=True, granted=granted, checksums=files)
         except PluginLoadError as error:

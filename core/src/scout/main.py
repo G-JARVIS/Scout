@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import contextlib
 import getpass
+import importlib
 import platform
 import signal
 import sys
@@ -37,7 +38,7 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from scout import __version__, models, offline, setup
+from scout import __version__, models, offline, remote, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
@@ -379,6 +380,8 @@ class _Session:
         self._provider: Provider | None = None
         self._transcriber: Transcriber | None = None
         self.suggestions: Suggestions | None = None
+        #: What the signed file on the website says, if there is one (T3.19).
+        self._remote = remote.from_environment()
         #: Set when the core should stop by itself.
         self.stopped = asyncio.Event()
         #: The rows are gone, and the files are to go once nothing has them open.
@@ -409,7 +412,9 @@ class _Session:
             shipped=_shipped_plugins(),
             user=paths.plugins_dir,
             changed=self._rules_changed,
+            built_with=_built_with(),
         )
+        self.plugins.block(self._remote.blocked)
 
         # A mode's timer is a reminder like any other, so both go through one
         # scheduler (T2.16).
@@ -463,7 +468,7 @@ class _Session:
             host=host,
             guard=guard,
             send=self._send,
-            wanted=lambda: self._settings is not None and self._settings.suggestions,
+            wanted=self._offers_wanted,
             modes=self.modes.names,
         )
         log.info(
@@ -1200,6 +1205,8 @@ class _Session:
             self._start(self._go_offline())
         elif isinstance(frame, m.SettingsSet):
             await self._apply_setting(frame.payload.key, frame.payload.value)
+        elif isinstance(frame, m.RemoteConfigChanged):
+            await self._use_remote(frame.payload.config)
         elif isinstance(frame, m.ModelsEnsure):
             self._start(self._download_models())
         else:
@@ -1237,6 +1244,24 @@ class _Session:
             self._transcriber = _transcriber(self._settings)
         self.pipeline.models_changed(self._provider, self._transcriber)
         await self._announce_provider(note)
+
+    def _offers_wanted(self) -> bool:
+        return (
+            self._settings is not None
+            and self._settings.suggestions
+            and self._remote.allows("suggestions")
+        )
+
+    async def _use_remote(self, text: str) -> None:
+        """The signed file changed while Scout was running (T3.19)."""
+        self._remote = remote.read(text)
+        log.info(
+            "remote.changed", serial=self._remote.serial, plugins_blocked=len(self._remote.blocked)
+        )
+        if not self._offers_wanted() and self.suggestions is not None:
+            self.suggestions.drop()
+        if self.plugins is not None and self.plugins.block(self._remote.blocked):
+            await self._announce_plugins()
 
     async def _announce_suggestions(self) -> None:
         """Whether offers are on, which the switch in the panel has to show."""
@@ -1474,6 +1499,21 @@ def _shipped_plugins() -> Path:
     if bundled:
         return Path(str(bundled)) / "plugins"
     return Path(__file__).resolve().parents[3] / "plugins"
+
+
+def _built_with() -> dict[str, str]:
+    """The digest of each plugin this build was made with (T2.57).
+
+    In a module that `scout-core.spec` writes into the executable, and not in a
+    file beside the plugins, where whatever changed them could change it too. A
+    checkout has no such module: there the plugins change because somebody edits
+    them.
+    """
+    try:
+        shipped = importlib.import_module("scout_shipped")
+    except ModuleNotFoundError:
+        return {}
+    return dict(shipped.DIGESTS)
 
 
 def _capabilities(cache_dir: Path, folders: GrantedFolders) -> Capabilities:

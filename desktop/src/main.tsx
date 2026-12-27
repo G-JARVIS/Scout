@@ -21,7 +21,7 @@ if (container === null) {
 
 // The core is started before the interface is drawn, so the orb's first state
 // is the real one rather than a guess that has to be corrected.
-const { link } = startShell();
+const { link, updates } = startShell();
 
 createRoot(container).render(
   <StrictMode>
@@ -33,6 +33,7 @@ createRoot(container).render(
       onLogRequested={onLogRequested}
       onUsageRequested={onUsageRequested}
       storeProviderKey={storeProviderKey}
+      updates={updates}
       notify={(title, body) => {
         void notifyReminder(title, body);
       }}
