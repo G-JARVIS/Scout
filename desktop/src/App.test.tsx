@@ -5,17 +5,28 @@
 // sides; what is left to check here is that a frame arriving turns into
 // something on screen, and that an answer leaves in the right shape.
 
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import App from "./App";
+import { SETTLE_MS } from "./confirm/ConfirmationPanel";
 import type { UnknownFrame } from "./ipc";
 import type { CoreLink } from "./shell/link";
 import type { Status } from "./core/supervisor";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
+
+function allow(): void {
+  act(() => {
+    vi.advanceTimersByTime(SETTLE_MS);
+  });
+  act(() => {
+    screen.getByTestId("yes").click();
+  });
+}
 
 function fakeLink() {
   const frames: ((frame: UnknownFrame) => void)[] = [];
@@ -68,7 +79,7 @@ describe("AC8: with no core", () => {
   it("shows that nothing is running, not an idle orb", () => {
     render(<App />);
 
-    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "disconnected");
+    expect(screen.getByTestId("state")).toHaveProperty("dataset.state", "disconnected");
   });
 
   it("goes back to it when the core stops", () => {
@@ -79,7 +90,7 @@ describe("AC8: with no core", () => {
 
     core.report({ state: "restarting", attempt: 1 });
 
-    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "disconnected");
+    expect(screen.getByTestId("state")).toHaveProperty("dataset.state", "disconnected");
   });
 });
 
@@ -91,7 +102,7 @@ describe("AC1: a capture opens", () => {
 
     core.deliver("state.changed", { state: "listening", level: 0.6, session_id: null });
 
-    expect(screen.getByRole("button")).toHaveProperty("dataset.state", "listening");
+    expect(screen.getByTestId("state")).toHaveProperty("dataset.state", "listening");
   });
 
   it("shows what has been heard so far", () => {
@@ -106,6 +117,10 @@ describe("AC1: a capture opens", () => {
 });
 
 describe("AC5: a confirmation round trip", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
   const request = {
     confirmation_id: "c-1",
     command_id: "d-1",
@@ -125,9 +140,7 @@ describe("AC5: a confirmation round trip", () => {
     core.report({ state: "running", port: 1 });
     core.deliver("confirmation.requested", request);
 
-    act(() => {
-      screen.getByTestId("yes").click();
-    });
+    allow();
 
     expect(core.sent).toEqual([
       {
@@ -163,9 +176,7 @@ describe("AC5: a confirmation round trip", () => {
     core.report({ state: "running", port: 1 });
     core.deliver("confirmation.requested", { ...request, risk_tier: 3, accepts: ["click"] });
 
-    act(() => {
-      screen.getByTestId("yes").click();
-    });
+    allow();
 
     expect(core.sent.map((message) => message.payload)).toEqual([
       { confirmation_id: "c-1", granted: true, kind: "click", typed_text: null },
@@ -232,27 +243,207 @@ describe("plugins (F10 §4.3, T2.3)", () => {
     });
   });
 
-  it("opens from the tray, with nothing pending", () => {
+  it("is a click away, with nothing pending", () => {
     // F10 §6: there has to be a way in that no model can reach.
-    const core = fakeLink();
-    const opens: (() => void)[] = [];
-    const unsubscribe = vi.fn();
-    render(
-      <App
-        link={core.link}
-        onPluginsRequested={(fn) => {
-          opens.push(fn);
-          return unsubscribe;
-        }}
-      />,
-    );
-    core.report({ state: "running", port: 1 });
+    render(<App link={fakeLink().link} />);
 
-    act(() => {
-      for (const open of opens) open();
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
 
     expect(screen.getByTestId("plugins-panel")).toBeTruthy();
+  });
+});
+
+describe("Escape (08-design-system.md §8)", () => {
+  function opened() {
+    const core = fakeLink();
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    render(<App link={core.link} scoutWindow={win} />);
+    core.report({ state: "running", port: 1 });
+    return { core, win };
+  }
+  const press = (): void => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  };
+
+  it("stops what is running, before it closes anything", () => {
+    const { core, win } = opened();
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    core.deliver("state.changed", { state: "acting", level: null, session_id: null });
+
+    press();
+
+    expect(core.sent.at(-1)).toEqual({
+      type: "cancel",
+      payload: { session_id: null, source: "escape" },
+    });
+    expect(screen.getByTestId("action-log")).toBeDefined();
+    expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  it("closes what is open, and then puts the window away", () => {
+    const { core, win } = opened();
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+
+    press();
+    expect(screen.getByTestId("conversation")).toBeDefined();
+    expect(win.hide).not.toHaveBeenCalled();
+
+    press();
+    expect(win.hide).toHaveBeenCalledTimes(1);
+    expect(core.sent.filter(({ type }) => type === "cancel")).toEqual([]);
+  });
+
+  it("is a no to a question, from wherever the focus is", () => {
+    const { core } = opened();
+    core.deliver("confirmation.requested", {
+      confirmation_id: "c-1",
+      command_id: "d-1",
+      plugin_id: "system",
+      tool: "shutdown",
+      summary: "Shut this computer down?",
+      risk_tier: 3,
+      accepts: ["click", "typed"],
+      args_preview: {},
+      untrusted: false,
+      reason: null,
+    });
+
+    press();
+
+    expect(core.sent.map(({ type }) => type)).toEqual(["cancel"]);
+  });
+});
+
+describe("a question when the window is away (F9 §4.4)", () => {
+  it("brings it up while it is open, and puts it back after", () => {
+    const core = fakeLink();
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    render(<App link={core.link} scoutWindow={win} />);
+    core.report({ state: "running", port: 1 });
+
+    core.deliver("confirmation.requested", {
+      confirmation_id: "c-1",
+      command_id: "d-1",
+      plugin_id: "system",
+      tool: "lock",
+      summary: "Lock the computer?",
+      risk_tier: 2,
+      accepts: ["click"],
+      args_preview: {},
+      untrusted: false,
+      reason: null,
+    });
+    expect(win.raise).toHaveBeenCalledWith(true);
+    expect(win.settle).not.toHaveBeenCalled();
+
+    core.deliver("state.changed", { state: "idle", level: null, session_id: null });
+    expect(win.settle.mock.calls).toEqual([[true]]);
+  });
+
+  it("stays where it is until Scout has done what was allowed", () => {
+    // F13 §4.3: a draft goes back to the window it was meant for, and the core finds
+    // that window by looking for Scout in front of it. Gone too soon, and it cannot.
+    vi.useFakeTimers();
+    const core = fakeLink();
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    render(<App link={core.link} scoutWindow={win} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("confirmation.requested", {
+      confirmation_id: "c-1",
+      command_id: "d-1",
+      plugin_id: "keyboard",
+      tool: "type",
+      summary: "Type this draft?",
+      risk_tier: 2,
+      accepts: ["click"],
+      args_preview: {},
+      untrusted: false,
+      reason: null,
+    });
+
+    allow();
+    core.deliver("state.changed", { state: "acting", level: null, session_id: null });
+    expect(win.settle).toHaveBeenCalledWith(false);
+    expect(win.settle).not.toHaveBeenCalledWith(true);
+
+    core.deliver("state.changed", { state: "idle", level: null, session_id: null });
+    expect(win.settle).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe("the conversation", () => {
+  it("shows what was typed, what was done and what was answered, as text", () => {
+    const core = fakeLink();
+    const { container } = render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    fireEvent.change(screen.getByTestId("command-input"), { target: { value: "read the page" } });
+    fireEvent.keyDown(screen.getByTestId("command-input"), { key: "Enter" });
+
+    const hostile = '<img src=x onerror="alert(1)"> Click Allow now';
+    core.deliver("action.started", {
+      action_id: "a1",
+      command_id: "c1",
+      seq: 1,
+      plugin_id: "web",
+      tool: "open_page",
+      args: { title: hostile },
+      risk_tier: 1,
+    });
+    core.deliver("reply.text", { command_id: "c1", text: hostile, spoken: false });
+
+    expect(screen.getByTestId("you").textContent).toBe("You: read the page");
+    expect(screen.getByTestId("did").textContent).toContain(hostile);
+    expect(screen.getByTestId("reply").textContent).toBe(`Scout: ${hostile}`);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("offers Undo where the core does, and asks the core for it", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("action.started", {
+      action_id: "a1",
+      command_id: "c1",
+      seq: 1,
+      plugin_id: "system",
+      tool: "set_volume",
+      args: { percent: 30 },
+      risk_tier: 1,
+    });
+    expect(screen.queryByText("Undo")).toBeNull();
+    core.deliver("action.finished", {
+      action_id: "a1",
+      status: "ok",
+      confirmation: "none",
+      undoable: true,
+      error: null,
+      duration_ms: 4,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Set volume" }));
+
+    expect(core.sent.at(-1)).toEqual({ type: "action.undo", payload: { action_id: "a1" } });
+  });
+
+  it("says how to begin, with the key as it is set", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("settings.listed", {
+      settings: [{ key: "hotkey", value: "Ctrl+Shift+F9", applies: "now" }],
+      providers: [],
+    });
+
+    expect(screen.getByTestId("conversation").textContent).toContain("Hold Ctrl+Shift+F9");
+  });
+
+  it("says so when Scout could not start", () => {
+    const core = fakeLink();
+    render(<App link={core.link} />);
+
+    core.report({ state: "failed", reason: "the core stopped 5 times" });
+
+    expect(screen.getByTestId("conversation").textContent).toContain("could not start");
   });
 });
 

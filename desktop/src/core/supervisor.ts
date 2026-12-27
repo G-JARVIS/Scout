@@ -83,7 +83,13 @@ export class Supervisor {
     this.unlisten ??= this.options.host.onCoreExit(() => {
       void this.handleExit();
     });
-    await this.launch();
+    try {
+      await this.launch();
+    } catch {
+      // The first start can fail as a restart can: a port, a slow disk. It gets the
+      // same chances, and then it is said.
+      await this.startAgain();
+    }
   }
 
   /** Send a message to the core, if there is one to send it to. */
@@ -132,7 +138,10 @@ export class Supervisor {
     if (this.options.host.now() - this.startedAt >= HEALTHY_MS) {
       this.restarts = 0;
     }
+    await this.startAgain();
+  }
 
+  private async startAgain(): Promise<void> {
     while (this.restarts < MAX_RESTARTS) {
       this.restarts += 1;
       this.report({ state: "restarting", attempt: this.restarts });

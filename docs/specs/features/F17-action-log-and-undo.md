@@ -36,7 +36,7 @@ Undo for tools that keep no undo data today.
 
 ## 4. Behaviour
 
-1. The panel opens from "What Scout did" in the tray. It asks for
+1. The panel is "Activity" in Scout's window. It asks for
    the newest 50 rows with `query` (`resource: "actions"`) and for the next page
    with the cursor it was given.
 2. Each row shows the time in the user's zone, the plugin and tool, the masked
@@ -157,12 +157,12 @@ tool it calls.
 | --- | --- | --- | --- |
 | undo that | en-IN | llm | none, the panel does it |
 | what did you just do | en-IN | llm | none |
-| show me the action log | en-IN | llm | none, the panel is in the tray |
+| show me the action log | en-IN | llm | none, the panel is in Scout's window |
 | take back the last change | en-IN | llm | none, the panel does it |
 | did you open anything today | en-IN | llm | none |
 | wapas karo | hinglish | llm | none, the panel does it |
 | abhi kya kiya tumne | hinglish | llm | none |
-| action log dikhao | hinglish | llm | none, the panel is in the tray |
+| action log dikhao | hinglish | llm | none, the panel is in Scout's window |
 | pichla change hata do | hinglish | llm | none, the panel does it |
 | aaj kuch khola kya tumne | hinglish | llm | none |
 

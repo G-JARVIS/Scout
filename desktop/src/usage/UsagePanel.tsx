@@ -36,22 +36,22 @@ export function UsagePanel({ usage, children, onClose }: UsagePanelProps): JSX.E
     <section
       data-testid="usage-panel"
       aria-label="Usage and privacy"
-      className="absolute inset-x-4 bottom-4 max-h-[90%] overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-neutral-100 shadow-lg"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium">Usage and privacy</h2>
-        <button type="button" aria-label="Close usage" onClick={onClose} className="text-xs">
+        <h2 className="text-title font-semibold">Usage and privacy</h2>
+        <button type="button" aria-label="Close usage" onClick={onClose} className="text-label">
           Close
         </button>
       </header>
 
       {children}
       {usage === null ? (
-        <p className="text-sm text-neutral-400">Counting...</p>
+        <p className="text-label text-quiet">Counting...</p>
       ) : (
         <>
           {nothing ? (
-            <p data-testid="no-usage" className="text-sm text-neutral-400">
+            <p data-testid="no-usage" className="text-label text-quiet">
               No commands yet. The numbers start with your first one.
             </p>
           ) : (
@@ -60,7 +60,7 @@ export function UsagePanel({ usage, children, onClose }: UsagePanelProps): JSX.E
           <Tokens usage={usage} />
         </>
       )}
-      <p className="mt-3 text-xs text-neutral-400">These numbers are counted on this laptop and never leave it.</p>
+      <p className="mt-3 text-label text-quiet">These numbers are counted on this laptop and never leave it.</p>
     </section>
   );
 }
@@ -86,7 +86,7 @@ function Numbers({
             onClick={() => {
               onSpan(each.days);
             }}
-            className={`rounded px-2 py-1 text-xs ${each.days === span ? "bg-neutral-600" : "bg-neutral-800"}`}
+            className="quick min-h-8 rounded-card border border-transparent px-3 text-label text-quiet hover:text-ink aria-pressed:border-edge aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink"
           >
             {each.name}
           </button>
@@ -104,19 +104,19 @@ function Numbers({
 
       {span === 1 ? null : <Bars days={summary.days} />}
 
-      <h3 className="mt-4 text-xs font-medium">Typical time</h3>
+      <h3 className="mt-4 text-label font-semibold">Typical time</h3>
       {summary.routes.length === 0 ? (
-        <p data-testid="no-times" className="text-xs text-neutral-400">
+        <p data-testid="no-times" className="text-label text-quiet">
           No times are kept for these days.
         </p>
       ) : (
-        <ul className="text-xs text-neutral-300">
+        <ul className="text-label text-quiet">
           {summary.routes.map((each) => (
             <li key={each.route} className="flex justify-between gap-3">
               <span>{ROUTE_WORDS[each.route] ?? each.route}</span>
               <span>
                 {seconds(each.medianMs)}{" "}
-                <span className="text-neutral-400">
+                <span className="text-quiet">
                   (middle of {each.commands} {each.commands === 1 ? "command" : "commands"})
                 </span>
               </span>
@@ -124,16 +124,16 @@ function Numbers({
           ))}
         </ul>
       )}
-      <p className="mt-1 text-xs text-neutral-400">Commands that waited for your answer are left out.</p>
+      <p className="mt-1 text-label text-quiet">Commands that waited for your answer are left out.</p>
     </>
   );
 }
 
 function Tile({ name, children }: { name: string; children: string }): JSX.Element {
   return (
-    <div className="rounded-lg bg-neutral-800 p-3">
-      <dt className="text-xs text-neutral-400">{name}</dt>
-      <dd className="text-xl font-semibold">{children}</dd>
+    <div className="rounded-card border border-hairline bg-raised p-3">
+      <dt className="text-label text-quiet">{name}</dt>
+      <dd className="text-title font-semibold">{children}</dd>
     </div>
   );
 }
@@ -142,14 +142,14 @@ function Tokens({ usage }: { usage: Usage }): JSX.Element | null {
   const used = usage.days.at(-1)?.tokens ?? 0;
   if (usage.budget === null) return null;
   return (
-    <div className="mt-4 text-xs">
+    <div className="mt-4 text-label">
       <label htmlFor="usage-tokens">
         Tokens today: {used.toLocaleString()} of {usage.budget.toLocaleString()}
       </label>
       <meter
         id="usage-tokens"
         // Left alone, an empty one is drawn as a white strip, which looks full.
-        className="mt-1 block h-2 w-full appearance-none [&::-webkit-meter-bar]:h-2 [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-neutral-700 [&::-webkit-meter-bar]:bg-none [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-[#338ced] [&::-webkit-meter-optimum-value]:bg-none"
+        className="mt-1 block h-2 w-full appearance-none [&::-webkit-meter-bar]:h-2 [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-hairline [&::-webkit-meter-bar]:bg-none [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-ink [&::-webkit-meter-optimum-value]:bg-none"
         min={0}
         max={usage.budget}
         value={Math.min(used, usage.budget)}
@@ -170,8 +170,8 @@ function Bars({ days }: { days: UsageDay[] }): JSX.Element {
   const last = days.at(-1);
   return (
     <figure className="mt-4">
-      <figcaption className="text-xs font-medium">
-        Commands on each day <span className="text-neutral-400">(most: {most})</span>
+      <figcaption className="text-label font-semibold">
+        Commands on each day <span className="text-quiet">(most: {most})</span>
       </figcaption>
       <svg viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} className="mt-2 w-full" aria-hidden="true">
         {days.map((each, index) => {
@@ -180,17 +180,17 @@ function Bars({ days }: { days: UsageDay[] }): JSX.Element {
             <g key={each.day}>
               <title>{`${dayText(each.day)}: ${String(each.commands)}`}</title>
               <rect x={index * slot} y={0} width={slot} height={HEIGHT} fill="transparent" />
-              <path d={column(index * slot + (slot - bar) / 2, bar, height)} fill="#338ced" />
+              <path d={column(index * slot + (slot - bar) / 2, bar, height)} className="fill-quiet" />
             </g>
           );
         })}
-        <line x1={0} x2={WIDTH} y1={HEIGHT} y2={HEIGHT} stroke="#525252" />
+        <line x1={0} x2={WIDTH} y1={HEIGHT} y2={HEIGHT} className="stroke-edge" />
       </svg>
-      <div className="flex justify-between text-xs text-neutral-400" aria-hidden="true">
+      <div className="flex justify-between text-label text-quiet" aria-hidden="true">
         <span>{first === undefined ? "" : dayText(first.day)}</span>
         <span>{last === undefined ? "" : dayText(last.day)}</span>
       </div>
-      <details className="mt-1 text-xs">
+      <details className="mt-1 text-label">
         <summary>As a table</summary>
         <table className="w-full text-left">
           <thead>

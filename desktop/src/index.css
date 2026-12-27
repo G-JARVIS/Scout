@@ -62,6 +62,11 @@
     line-height: 24px;
   }
 
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
+  }
+
   /* 2 px, 2 px away, and only for somebody using the keyboard. */
   :focus-visible {
     outline: 2px solid var(--focus);

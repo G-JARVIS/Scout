@@ -97,7 +97,6 @@ describe("the numbers", () => {
 describe("the panel and the core", () => {
   it("AC4: asks when it opens, and again when a command is counted", () => {
     let hear: (frame: UnknownFrame) => void = () => undefined;
-    let open: () => void = () => undefined;
     const send = vi.fn();
     const link: CoreLink = {
       send,
@@ -110,15 +109,7 @@ describe("the panel and the core", () => {
         return () => undefined;
       },
     };
-    render(
-      <App
-        link={link}
-        onUsageRequested={(handler) => {
-          open = handler;
-          return () => undefined;
-        }}
-      />,
-    );
+    render(<App link={link} />);
     const asked = (): number => send.mock.calls.filter(([type]) => type === "query").length;
 
     act(() => {
@@ -126,9 +117,7 @@ describe("the panel and the core", () => {
     });
     expect(asked()).toBe(0);
 
-    act(() => {
-      open();
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Usage" }));
     expect(asked()).toBe(1);
     act(() => {
       hear(frame("query.result", { resource: "metrics", rows: days([[1, 1]]), next_cursor: null }));

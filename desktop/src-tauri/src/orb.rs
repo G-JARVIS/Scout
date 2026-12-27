@@ -247,11 +247,7 @@ pub fn drop_orb<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, orb: St
 /// Show Scout's own window, because its orb was clicked.
 #[tauri::command]
 pub fn open_scout<R: Runtime>(app: AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    crate::window::open(&app);
 }
 
 #[cfg(test)]

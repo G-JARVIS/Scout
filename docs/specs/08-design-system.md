@@ -116,8 +116,9 @@ does ("Allow", "Move the file"), and a question names the thing it is about.
 
 ## 8. Keyboard and accessibility
 
-- Everything works from the keyboard, in the order it is read. Esc closes what is open
-  and cancels what is running.
+- Everything works from the keyboard, in the order it is read. Esc stops
+  what is running. If nothing is, it closes what is open, and then puts Scout's window
+  away.
 - The focus ring is always visible when the keyboard is used: 2 px, 2 px away.
 - A confirmation takes the focus, and "Allow" is never the button that Enter presses
   before the user has moved to it.

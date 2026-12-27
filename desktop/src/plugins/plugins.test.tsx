@@ -167,7 +167,7 @@ describe("what the shell does with the core's plugin messages", () => {
       } as never,
     });
 
-    expect(state.pluginsOpen).toBe(true);
+    expect(state.open).toBe("plugins");
     expect(state.pluginRequests["portal"]).toBe(requestId);
   });
 

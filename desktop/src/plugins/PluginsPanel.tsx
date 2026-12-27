@@ -55,22 +55,22 @@ export function PluginsPanel({
     <section
       data-testid="plugins-panel"
       aria-label="Plugins"
-      className="absolute inset-4 overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-neutral-100 shadow-lg"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-medium">Plugins</h2>
+        <h2 className="text-title font-semibold">Plugins</h2>
         <span className="flex gap-2">
-          <button type="button" onClick={onRescan} className="text-xs">
+          <button type="button" onClick={onRescan} className="text-label">
             Look again
           </button>
-          <button type="button" aria-label="Close plugins" onClick={onClose} className="text-xs">
+          <button type="button" aria-label="Close plugins" onClick={onClose} className="text-label">
             Close
           </button>
         </span>
       </header>
 
       {plugins.length === 0 ? (
-        <p data-testid="no-plugins" className="text-sm text-neutral-400">
+        <p data-testid="no-plugins" className="text-label text-quiet">
           No plugins yet.
         </p>
       ) : (
@@ -78,27 +78,27 @@ export function PluginsPanel({
           {plugins.map((plugin) => (
             <li key={plugin.plugin_id} data-testid={`plugin-${plugin.plugin_id}`}>
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-sm">
+                <span className="text-label">
                   {plugin.name}
-                  <span className="ml-2 text-xs text-neutral-400">
+                  <span className="ml-2 text-label text-quiet">
                     {plugin.version} · {plugin.tools} {plugin.tools === 1 ? "tool" : "tools"}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-neutral-300">
+                <span className="shrink-0 text-label text-quiet">
                   {WHAT_STATE_MEANS[plugin.state]}
                 </span>
               </div>
 
               {plugin.problem === null ? null : (
-                <p className="mt-1 text-xs text-amber-300">{plugin.problem}</p>
+                <p className="mt-1 text-label text-asking">{plugin.problem}</p>
               )}
 
               {plugin.permission_words.length === 0 ? null : (
                 <>
-                  <p className="mt-2 text-xs text-neutral-400">
+                  <p className="mt-2 text-label text-quiet">
                     {plugin.state === "pending" ? "It is asking to:" : "It may:"}
                   </p>
-                  <ul className="mt-1 list-disc pl-5 text-xs">
+                  <ul className="mt-1 list-disc pl-5 text-label">
                     {plugin.permission_words.map((words) => (
                       <li key={words}>{words}</li>
                     ))}
@@ -107,11 +107,11 @@ export function PluginsPanel({
               )}
 
               {plugin.declared.length === 0 ? null : (
-                <ul data-testid={`tools-${plugin.plugin_id}`} className="mt-2 text-xs">
+                <ul data-testid={`tools-${plugin.plugin_id}`} className="mt-2 text-label">
                   {plugin.declared.map((tool) => (
                     <li key={tool.name}>
                       {tool.description}{" "}
-                      <span className="text-neutral-400">
+                      <span className="text-quiet">
                         ({WHAT_TIER_MEANS[tool.risk_tier] ?? "asks you first"})
                       </span>
                     </li>
@@ -120,7 +120,7 @@ export function PluginsPanel({
               )}
 
               {plugin.source === "builtin" ? null : (
-                <p data-testid="unconfined" className="mt-2 text-xs text-amber-300">
+                <p data-testid="unconfined" className="mt-2 text-label text-asking">
                   This plugin runs inside Scout and can do anything you can on this computer, whatever
                   it lists here. Approve it only if you trust who wrote it.
                 </p>
@@ -135,7 +135,7 @@ export function PluginsPanel({
                       onClick={() => {
                         onAnswer(plugin.plugin_id, true);
                       }}
-                      className="rounded bg-neutral-700 px-2 py-1 text-xs"
+                      className="rounded-card border border-edge bg-raised px-2 py-1 text-label"
                     >
                       Approve all of it
                     </button>
@@ -145,7 +145,7 @@ export function PluginsPanel({
                       onClick={() => {
                         onAnswer(plugin.plugin_id, false);
                       }}
-                      className="rounded px-2 py-1 text-xs text-neutral-300"
+                      className="rounded-card px-2 py-1 text-label text-quiet"
                     >
                       Not now
                     </button>
@@ -159,7 +159,7 @@ export function PluginsPanel({
                     onClick={() => {
                       onSetEnabled(plugin.plugin_id, plugin.state !== "loaded");
                     }}
-                    className="rounded bg-neutral-700 px-2 py-1 text-xs"
+                    className="rounded-card border border-edge bg-raised px-2 py-1 text-label"
                   >
                     {plugin.state === "loaded" ? "Turn off" : "Turn on"}
                   </button>
@@ -172,7 +172,7 @@ export function PluginsPanel({
                     onClick={() => {
                       onRemove(plugin.plugin_id);
                     }}
-                    className="rounded px-2 py-1 text-xs text-neutral-300"
+                    className="rounded-card px-2 py-1 text-label text-quiet"
                   >
                     Remove
                   </button>

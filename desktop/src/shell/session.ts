@@ -14,6 +14,14 @@ import {
   type LogRow,
   type PageKind,
 } from "../actions/log";
+import {
+  add,
+  finished,
+  forgetDictated,
+  started,
+  stopped,
+  type Entry,
+} from "../conversation/entries";
 import type { UnknownFrame } from "../ipc";
 import type {
   ActionFinishedPayload,
@@ -40,13 +48,22 @@ import type {
   SuggestionOfferedPayload,
   TaskRow,
   TasksListedPayload,
+  TranscriptFinalPayload,
 } from "../ipc/generated";
 import type { OrbView } from "../orb/state";
 import { readUsage, type Usage } from "../usage/usage";
 
+/** What the window can show. One at a time, in the order the top bar has them. */
+export const SCREENS = ["talk", "log", "tasks", "memory", "plugins", "usage"] as const;
+export type Screen = (typeof SCREENS)[number];
+
 export interface SessionState {
   view: OrbView;
-  level: number;
+  /** Why there is no core and will not be one, or empty. */
+  failed: string;
+  open: Screen;
+  /** What was said and done in this window (F9 §4). */
+  conversation: Entry[];
   /** The confirmation the user is being asked about, if any. */
   confirmation: ConfirmationRequestedPayload | null;
   /**
@@ -62,16 +79,8 @@ export interface SessionState {
   muted: boolean;
   /** The last partial transcript, for the caption under the orb. */
   partial: string;
-  /** True while the Ctrl+Space command box is open (F3, T1.9). */
-  boxOpen: boolean;
-  /**
-   * The last reply, shown in the box while it is open (F3 §4.4).
-   *
-   * Kept whether or not the box is open: a reply that arrives after the user
-   * pressed Escape is not shown, but reopening the box should not make Scout
-   * look like it never answered.
-   */
-  reply: string;
+  /** Goes up when Ctrl+Space asks for the command box, which then takes the focus (F3). */
+  boxAsked: number;
   /** The session a typed command continues, or null to start a new one. */
   sessionId: string | null;
   /**
@@ -84,8 +93,6 @@ export interface SessionState {
   briefing: BriefingLine[];
   /** Every plugin the core found, as it last listed them (F10 §5). */
   plugins: PluginRow[];
-  /** True while the plugins screen is open. */
-  pluginsOpen: boolean;
   /**
    * The approval request the core is waiting on, by plugin id (F10 §4.3).
    *
@@ -111,19 +118,8 @@ export interface SessionState {
   models: ModelsReadyPayload | null;
   /** The open tasks, as the core last listed them (F14 §5, T2.16). */
   tasks: TaskRow[];
-  /**
-   * True while the task panel is open.
-   *
-   * F14 §4.4 opens it by clicking the notification. Windows does not give the
-   * notification plugin a click to listen for, so a reminder opens the panel
-   * itself: the user has just been interrupted by Scout either way, and the
-   * panel is what the interruption is about. Recorded in F14 §12.
-   */
-  tasksOpen: boolean;
   /** Everything Scout remembers, as the core last listed it (F15 §7, T2.20). */
   memories: MemoryRow[];
-  /** True while the memory panel is open. */
-  memoryOpen: boolean;
   /**
    * The line Scout has offered to remember, if any (F15 §4.2).
    *
@@ -133,8 +129,6 @@ export interface SessionState {
    * an unanswered proposal saves nothing, which is the rule anyway.
    */
   proposal: MemoryProposedPayload | null;
-  /** True while the action log is open (F17, T3.2). */
-  logOpen: boolean;
   /** The rows of the log that have been fetched, newest first, and any running. */
   logRows: LogRow[];
   /** Where the next page starts, or null when there is none. */
@@ -152,8 +146,6 @@ export interface SessionState {
   logNote: string;
   /** What the last check of the log found, or that one is running. */
   logCheck: ActionsVerifiedPayload | "checking" | null;
-  /** True while the usage panel is open (F23, T3.17). */
-  usageOpen: boolean;
   /** The numbers the core last sent, or null before it has. */
   usage: Usage | null;
   /** Goes up when a command is counted, so that an open panel asks again. */
@@ -170,20 +162,18 @@ export interface SessionState {
 
 export const INITIAL: SessionState = {
   view: "disconnected",
-  level: 0,
+  failed: "",
+  open: "talk",
+  conversation: [],
   confirmation: null,
   draft: null,
   muted: false,
   partial: "",
-  boxOpen: false,
-  reply: "",
+  boxAsked: 0,
   plugins: [],
-  pluginsOpen: false,
   pluginRequests: {},
   tasks: [],
-  tasksOpen: false,
   memories: [],
-  memoryOpen: false,
   proposal: null,
   sessionId: null,
   briefing: [],
@@ -191,14 +181,12 @@ export const INITIAL: SessionState = {
   settings: null,
   download: null,
   models: null,
-  logOpen: false,
   logRows: [],
   logCursor: null,
   logFilter: NO_FILTER,
   logAsked: [],
   logNote: "",
   logCheck: null,
-  usageOpen: false,
   usage: null,
   usageCounted: 0,
   provider: null,
@@ -208,30 +196,20 @@ export const INITIAL: SessionState = {
 };
 
 export type Action =
-  | { kind: "connected"; muted: boolean }
-  | { kind: "disconnected" }
+  | { kind: "connected" }
+  | { kind: "disconnected"; failed?: string }
   | { kind: "frame"; frame: UnknownFrame }
   | { kind: "answered" }
+  | { kind: "go"; to: Screen }
   | { kind: "box.open" }
-  | { kind: "box.close" }
-  | { kind: "box.submitted" }
+  | { kind: "box.submitted"; id: string; text: string }
   | { kind: "briefing.dismissed" }
-  | { kind: "plugins.open" }
-  | { kind: "plugins.close" }
   | { kind: "plugins.answered"; pluginId: string }
-  | { kind: "tasks.open" }
-  | { kind: "tasks.close" }
-  | { kind: "memory.open" }
-  | { kind: "memory.close" }
   | { kind: "memory.answered" }
-  | { kind: "log.open" }
-  | { kind: "log.close" }
   | { kind: "log.filter"; filter: LogFilter }
   | { kind: "log.asked"; page: "first" | "more" }
   | { kind: "log.checking" }
   | { kind: "log.undoing" }
-  | { kind: "usage.open" }
-  | { kind: "usage.close" }
   | { kind: "provider.asked" }
   | { kind: "suggestion.over" };
 
@@ -245,16 +223,17 @@ export type Action =
 export function reduce(state: SessionState, action: Action): SessionState {
   switch (action.kind) {
     case "connected":
-      return { ...state, view: "idle", level: 0, muted: action.muted };
+      return { ...state, view: "idle", failed: "" };
 
     case "disconnected":
-      // F9 §4.5: a dead core must not look like a resting one. The pending
+      // F9 §4.6: a dead core must not look like a resting one. The pending
       // confirmation goes with it -- answering a core that is gone is not
       // possible, and leaving the panel up invites exactly that.
       return {
         ...state,
         view: "disconnected",
-        level: 0,
+        failed: action.failed ?? "",
+        conversation: stopped(state.conversation),
         confirmation: null,
         draft: null,
         partial: "",
@@ -271,27 +250,35 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "answered":
       return { ...state, confirmation: null, draft: null };
 
-    case "box.open":
-      // The previous reply goes when the box is reopened: a stale answer under
-      // a fresh prompt reads as a reply to what is about to be typed.
-      return { ...state, boxOpen: true, reply: "" };
+    case "go":
+      return {
+        ...state,
+        open: action.to,
+        // An old answer to "does the log add up?" says nothing about now.
+        ...(action.to === "log" ? { logNote: "", logCheck: null } : {}),
+        ...(action.to === "usage" ? { providerProblem: "" } : {}),
+      };
 
-    case "box.close":
-      return { ...state, boxOpen: false };
+    case "box.open":
+      return { ...state, open: "talk", boxAsked: state.boxAsked + 1 };
 
     case "box.submitted":
       // AC5: speaking or typing a command dismisses the briefing. A banner
       // that stays up while the user is working is an obstacle.
-      return { ...state, reply: "", briefing: [] };
+      return {
+        ...state,
+        open: "talk",
+        briefing: [],
+        conversation: add(state.conversation, {
+          kind: "you",
+          id: action.id,
+          text: action.text,
+          commandId: null,
+        }),
+      };
 
     case "briefing.dismissed":
       return { ...state, briefing: [] };
-
-    case "plugins.open":
-      return { ...state, pluginsOpen: true };
-
-    case "plugins.close":
-      return { ...state, pluginsOpen: false };
 
     case "plugins.answered": {
       // The request is spent either way: approved or declined, the core is no
@@ -301,29 +288,11 @@ export function reduce(state: SessionState, action: Action): SessionState {
       );
       return { ...state, pluginRequests: rest };
     }
-    case "tasks.open":
-      return { ...state, tasksOpen: true };
-
-    case "memory.open":
-      return { ...state, memoryOpen: true };
-
-    case "memory.close":
-      return { ...state, memoryOpen: false };
 
     case "memory.answered":
       // The card goes as soon as it is answered, either way: the core decides
       // what happens, and a card that lingers invites a second answer.
       return { ...state, proposal: null };
-
-    case "tasks.close":
-      return { ...state, tasksOpen: false };
-
-    case "log.open":
-      // An old answer to "does the log add up?" says nothing about now.
-      return { ...state, logOpen: true, logNote: "", logCheck: null };
-
-    case "log.close":
-      return { ...state, logOpen: false };
 
     case "log.filter":
       return { ...state, logFilter: action.filter };
@@ -344,17 +313,11 @@ export function reduce(state: SessionState, action: Action): SessionState {
     case "log.undoing":
       return { ...state, logNote: "" };
 
-    case "usage.open":
-      return { ...state, usageOpen: true, providerProblem: "" };
-
     case "suggestion.over":
       return { ...state, suggestion: null };
 
     case "provider.asked":
       return { ...state, providerProblem: "" };
-
-    case "usage.close":
-      return { ...state, usageOpen: false };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -365,10 +328,12 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
   switch (frame.type) {
     case "state.changed": {
       const payload = frame.payload as unknown as StateChangedPayload;
+      // The levels are for the orb (`orb.ts`): twenty a second would draw this
+      // whole window twenty times a second for nothing.
+      if (payload.state === state.view && payload.session_id === state.sessionId) return state;
       return {
         ...state,
         view: payload.state,
-        level: payload.level ?? 0,
         // The core names the session; the shell repeats it back so a typed
         // follow-up continues the same conversation (F3 §4.2).
         sessionId: payload.session_id,
@@ -402,30 +367,34 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       return { ...state, partial: typeof text === "string" ? text : state.partial };
     }
 
-    case "transcript.final":
-      return { ...state, partial: "" };
-
-    case "reply.text": {
-      const text = frame.payload["text"];
-      return { ...state, reply: typeof text === "string" ? text : state.reply };
+    case "transcript.final": {
+      const { text, command_id } = frame.payload as unknown as TranscriptFinalPayload;
+      return {
+        ...state,
+        partial: "",
+        conversation: add(state.conversation, {
+          kind: "you",
+          id: frame.id,
+          text,
+          commandId: command_id,
+        }),
+      };
     }
 
-    case "clarification.requested": {
-      // F3 §5: a clarification is answered from the box when it is open, so
-      // the question has to be visible there. The box opens for it if it is
-      // closed -- a question nobody can see is a turn that cannot finish.
-      const question = frame.payload["question"];
-      return typeof question === "string"
-        ? { ...state, reply: question, boxOpen: true }
-        : state;
-    }
+    case "reply.text":
+      return { ...state, conversation: said(state, frame, "scout", frame.payload["text"]) };
+
+    case "clarification.requested":
+      // F3 §5: answered in the box, so the question and the box have to be seen.
+      return {
+        ...state,
+        open: "talk",
+        boxAsked: state.boxAsked + 1,
+        conversation: said(state, frame, "scout", frame.payload["question"]),
+      };
 
     case "settings.changed": {
-      // The protocol has no core-to-shell message for the microphone state:
-      // `hello.ok` carries `muted` at connect and `mic.mute` goes the other
-      // way, so a mute the core decided on its own would never reach the orb.
-      // Recorded as an open question in `05-ipc-protocol.md`; until it is
-      // answered, a settings change is the only signal there is.
+      // Sent on every connection as well as when it changes.
       if (frame.payload["key"] === "mic.muted") {
         const value = frame.payload["value"];
         return { ...state, muted: typeof value === "boolean" ? value : state.muted };
@@ -474,7 +443,7 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       const payload = frame.payload as unknown as PluginPermissionRequestedPayload;
       return {
         ...state,
-        pluginsOpen: true,
+        open: "plugins",
         pluginRequests: { ...state.pluginRequests, [payload.plugin_id]: payload.request_id },
       };
     }
@@ -496,12 +465,20 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
 
     case "action.started": {
       const payload = frame.payload as unknown as ActionStartedPayload;
-      return { ...state, logRows: startAction(state.logRows, state.logFilter, payload, frame.ts) };
+      return {
+        ...state,
+        logRows: startAction(state.logRows, state.logFilter, payload, frame.ts),
+        conversation: started(state.conversation, payload, frame.ts),
+      };
     }
 
     case "action.finished": {
       const payload = frame.payload as unknown as ActionFinishedPayload;
-      return { ...state, logRows: finishAction(state.logRows, payload) };
+      return {
+        ...state,
+        logRows: finishAction(state.logRows, payload),
+        conversation: finished(state.conversation, payload),
+      };
     }
 
     case "query.result": {
@@ -523,7 +500,14 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
 
     case "command.routed":
       // The user went on to something else, and the core has closed the offer.
-      return { ...state, suggestion: null };
+      return {
+        ...state,
+        suggestion: null,
+        conversation:
+          frame.payload["route"] === "dictation"
+            ? forgetDictated(state.conversation, String(frame.payload["command_id"]))
+            : state.conversation,
+      };
 
     case "provider.changed":
       return {
@@ -544,11 +528,13 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       if (code === "provider_unavailable" && !command_id && typeof message === "string") {
         return { ...state, providerProblem: message };
       }
-      if ((code !== "not_undoable" && code !== "bad_query") || typeof message !== "string") {
-        return state;
-      }
+      if (typeof message !== "string" || code === "setting_refused") return state;
+      const conversation =
+        code === "bad_query" ? state.conversation : said(state, frame, "problem", message);
+      if (code !== "not_undoable" && code !== "bad_query") return { ...state, conversation };
       return {
         ...state,
+        conversation,
         logNote: message,
         logAsked: code === "bad_query" ? state.logAsked.slice(1) : state.logAsked,
       };
@@ -557,7 +543,7 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "reminder.fired":
       // The notification itself is a side effect and belongs to the app, not
       // to a reducer: what happens here is that the panel comes up with it.
-      return { ...state, tasksOpen: true };
+      return { ...state, open: "tasks" };
 
     case "shutdown":
       // The core said it is going away, which is different from noticing that
@@ -569,7 +555,16 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
   }
 }
 
-/** Whether an answer of this kind may be sent for the open confirmation. */
+function said(
+  state: SessionState,
+  frame: UnknownFrame,
+  kind: "scout" | "problem",
+  text: unknown,
+): Entry[] {
+  if (typeof text !== "string" || text === "") return state.conversation;
+  return add(state.conversation, { kind, id: frame.id, text });
+}
+
 /**
  * Whether a typed command may be sent right now.
  *
@@ -582,6 +577,7 @@ export function maySubmit(state: SessionState): boolean {
   return state.view !== "disconnected" && state.confirmation === null;
 }
 
+/** Whether an answer of this kind may be sent for the open confirmation. */
 export function mayAnswer(state: SessionState, kind: ConfirmationKind): boolean {
   // The second half of "the buttons are exactly `accepts`" (F9 §6): the panel
   // offers what `accepts` names, and nothing else may be sent even if some

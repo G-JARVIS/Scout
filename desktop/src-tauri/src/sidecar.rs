@@ -40,6 +40,13 @@ pub struct CoreProcess {
     child: Mutex<Option<Child>>,
 }
 
+impl CoreProcess {
+    /// The core's process id, while there is one.
+    pub fn id(&self) -> Option<u32> {
+        self.child.lock().ok()?.as_ref().map(Child::id)
+    }
+}
+
 /// What the webview needs in order to connect.
 #[derive(serde::Serialize)]
 pub struct Endpoint {

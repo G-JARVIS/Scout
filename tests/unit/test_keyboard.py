@@ -18,9 +18,10 @@ SCOUT = 99
 class FakeDesk:
     """Three windows, one of them Scout's own."""
 
-    def __init__(self, front: int, *, lets_go: bool = True) -> None:
+    def __init__(self, front: int, *, lets_go: bool = True, after: int = 1) -> None:
         self.now = front
         self.lets_go = lets_go
+        self.after = after
         self.typed: list[tuple[int, str]] = []
         self.raised: list[int] = []
 
@@ -32,7 +33,7 @@ class FakeDesk:
 
     def bring_forward(self, window: int) -> None:
         self.raised.append(window)
-        if self.lets_go:
+        if self.lets_go and len(self.raised) >= self.after:
             self.now = window
 
     def send(self, text: str) -> None:
@@ -55,6 +56,14 @@ async def test_it_types_into_the_window_that_is_still_in_front() -> None:
 async def test_the_click_on_scouts_own_panel_does_not_count_as_leaving() -> None:
     """Agreeing is a click in Scout's window, which puts Scout in front."""
     desk = FakeDesk(SCOUT)
+    await WindowsKeyboard(desk).type_into(MAIL, "hello")
+    assert desk.typed == [(MAIL, "hello")]
+
+
+async def test_it_asks_again_when_the_window_does_not_come_at_once() -> None:
+    """The shell hands over the right to bring a window forward as the answer is
+    sent, so the core can be the first of the two to get there."""
+    desk = FakeDesk(SCOUT, after=3)
     await WindowsKeyboard(desk).type_into(MAIL, "hello")
     assert desk.typed == [(MAIL, "hello")]
 

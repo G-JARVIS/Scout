@@ -224,6 +224,7 @@ pub fn register_command_box<R: Runtime>(
     app.global_shortcut()
         .on_shortcut(shortcut, move |app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
+                crate::window::open(app);
                 let _ = app.emit(EVENT_COMMAND_BOX, ());
             }
         })

@@ -28,14 +28,17 @@ Guard's own input (F7), not this box.
 
 ## 4. Behaviour
 
-1. `Ctrl+Space` opens the box near the orb, focused, over other windows.
+1. The box is at the foot of Scout's window. `Ctrl+Space` brings the window forward
+   with the focus in the box.
 2. Enter sends `command.submit` with the text and the current `session_id`, or
-   null to start a new session. Escape closes without sending.
+   null to start a new session. Escape sends nothing typed: it stops what is running,
+   or closes what is open, or puts the window away (`08-design-system.md` §8). While a
+   question is open or there is no core, Enter says so and what was typed stays.
 3. The core creates the same `commands` row a transcript would, with the channel
    recorded as `text` (`06-data-model.md`: `sessions.channel`), then routes it
    exactly as a spoken command.
-4. Replies come back as `reply.text`. With the box open, the reply is shown in
-   it; `spoken` is false when the user is muted or TTS is off (F4).
+4. Replies come back as `reply.text`, and are shown in the conversation above the box
+   (F9 §4); `spoken` is false when the user is muted or TTS is off (F4).
 5. Text longer than 2000 characters is rejected by the box itself, before the
    frame is built, with the count shown. The core rejects it a second time: the
    protocol does not trust the shell's own validation.
@@ -46,7 +49,7 @@ Guard's own input (F7), not this box.
 | --- | --- | --- |
 | → | `command.submit` | `text` 1–2000 characters, `session_id` or null |
 | ← | `command.routed` | Same shape as the spoken route |
-| ← | `reply.text` | Shown in the box while it is open |
+| ← | `reply.text` | Shown in the conversation, above the box |
 | ← | `clarification.requested` | Answered from the box when it is open |
 
 This feature adds no tools.

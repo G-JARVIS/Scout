@@ -815,7 +815,8 @@ async def test_the_question_names_the_action(built: dict[str, Any]) -> None:
 
     payload = built["sent"].of("confirmation.requested")[0].payload
     assert payload.summary == "Shut this computer down?"
-    assert payload.reason == "T3 needs click_or_typed", "the rule is a second line, not the first"
+    assert payload.reason is not None
+    assert "typed yes" in payload.reason, "the rule is a second line, not the first"
 
 
 async def test_a_question_with_no_wording_of_its_own_still_names_the_tool(

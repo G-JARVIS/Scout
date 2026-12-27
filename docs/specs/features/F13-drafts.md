@@ -42,8 +42,10 @@ picking recipients, attachments, and threading or replying in context.
    approved, nothing after it, and never a key: a draft with a line break or a tab
    in it goes to the clipboard instead, because typed, a line break is Enter. It is
    typed only into the window that was in front when Scout asked. Answering in
-   Scout's own panel does not count as leaving it; if the user has gone to another
-   window, the draft goes to the clipboard and Scout says so (T2.74).
+   Scout's own panel does not count as leaving it: Scout goes back to that window, and
+   the shell gives the core Windows' leave to do so when the question is answered. If
+   the user has gone to another window, the draft goes to the clipboard and Scout says
+   so (T2.74).
 4. The clipboard path is **T1** per `clipboard.write` and is confirmed by voice
    or click.
 5. The draft is shown in full before either path. A draft the user has not read

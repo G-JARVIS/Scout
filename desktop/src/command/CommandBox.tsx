@@ -1,29 +1,28 @@
-// The Ctrl+Space command box (T1.9, F3).
-//
-// One line, open over whatever has focus, and the same pipeline as a spoken
-// command: the box builds a `command.submit` frame and nothing else. It does
-// not route, does not decide, and does not confirm -- F3 §6 is explicit that
-// typing is not a confirmation, so a T2 action typed here is confirmed exactly
-// as one that was spoken.
-//
-// The reply is shown in the box while it is open (F3 §4.4), which answers one
-// of §12's open questions by doing the thing the spec's own behaviour section
-// describes: the box stays open until Escape or the next submission.
-
+/**
+ * The command box, at the foot of Scout's window (F3).
+ *
+ * One line and the same pipeline as a spoken command: it builds a `command.submit`
+ * and nothing else. Typing is not a confirmation (F3 §6), so while Scout is asking,
+ * what is typed here stays here.
+ */
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { MAX_LENGTH, checkSubmission } from "./submit";
 
 export interface CommandBoxProps {
-  /** Shown under the box: the last reply, or a clarifying question. */
-  message?: string;
+  /** Changes when the box is asked for, and it then takes the focus. */
+  asked?: number;
+  /** Why nothing can be sent now, or empty. What was typed is kept. */
+  waiting?: string;
   sessionId?: string | null;
   onSubmit: (text: string, sessionId: string | null) => void;
+  /** Escape. */
   onClose: () => void;
 }
 
 export function CommandBox({
-  message = "",
+  asked = 0,
+  waiting = "",
   sessionId = null,
   onSubmit,
   onClose,
@@ -31,16 +30,19 @@ export function CommandBox({
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const free = waiting === "";
 
   useEffect(() => {
     // AC1: open *focused*. A box that opens unfocused makes the user click a
-    // window they just summoned with the keyboard.
-    field.current?.focus();
-  }, []);
+    // window they just summoned with the keyboard. A question has the focus
+    // while it is open, and gives it back here.
+    if (free) field.current?.focus();
+    setProblem("");
+  }, [asked, free]);
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === "Escape") {
-      // AC3: closes, and nothing is sent.
+      // AC3: nothing is sent.
       event.preventDefault();
       onClose();
       return;
@@ -50,8 +52,8 @@ export function CommandBox({
     event.preventDefault();
 
     const checked = checkSubmission(text, sessionId);
-    if (!checked.ok) {
-      setProblem(checked.reason);
+    if (!checked.ok || !free) {
+      setProblem(checked.ok ? waiting : checked.reason);
       return;
     }
 
@@ -63,33 +65,32 @@ export function CommandBox({
     setText("");
   }
 
-  const over = text.trim().length > MAX_LENGTH;
-
   return (
-    <section className="scout-command-box" aria-label="Type a command for Scout">
+    <section aria-label="Type a command for Scout" className="mt-auto shrink-0 border-t border-hairline p-4">
       <input
         ref={field}
         data-testid="command-input"
+        aria-label="Tell Scout what to do"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
           setProblem("");
         }}
         onKeyDown={keyDown}
-        aria-invalid={over}
+        aria-invalid={text.trim().length > MAX_LENGTH}
         // No maxLength: the box has to be able to *hold* an over-long paste in
         // order to say how much too long it is (AC5). Truncating a paste
         // silently changes the command instead of refusing it.
         autoComplete="off"
         spellCheck={false}
         placeholder="Tell Scout what to do"
+        className="quick min-h-10 w-full rounded-card border border-edge bg-raised px-3 text-body placeholder:text-quiet hover:border-ink"
       />
       {problem === "" ? null : (
-        <p data-testid="problem" role="alert">
+        <p data-testid="problem" role="alert" className="mt-2 text-label">
           {problem}
         </p>
       )}
-      {message === "" ? null : <p data-testid="reply">{message}</p>}
     </section>
   );
 }

@@ -163,6 +163,18 @@ describe("a core that crashes", () => {
     ]);
   });
 
+  it("has the same chances when the first start fails", async () => {
+    const h = harness();
+    h.failNextStarts(1);
+    await supervisor(h).start();
+    expect(h.statuses.at(-1)?.state).toBe("running");
+
+    const never = harness();
+    never.failNextStarts(MAX_RESTARTS + 1);
+    await supervisor(never).start();
+    expect(never.statuses.at(-1)?.state).toBe("failed");
+  });
+
   it("is given up on after the budget runs out", async () => {
     const h = harness();
     const scout = supervisor(h);

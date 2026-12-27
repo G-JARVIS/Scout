@@ -43,8 +43,9 @@ the usage dashboard (F23).
    draggable until it is let go; where it was left is the setting
    `orb_position`. A place on a screen that is no longer there is not used: the
    orb goes back to its corner, bottom right, above the taskbar.
-3. The tray menu offers: open the panel, mute or unmute the microphone, enable
-   or disable the wake word, move the orb, and quit. Closing Scout's window puts
+3. The tray menu offers: open Scout, turn the microphone off or on, turn the wake
+   word on or off, move the orb, and quit. What it says about the microphone and the
+   wake word is what the core last said. A click on the icon opens Scout. Closing Scout's window puts
    it away and leaves Scout running, because the connection to the core lives in
    it; quit is what ends Scout.
 4. `confirmation.requested` opens the confirmation panel showing the one-line
@@ -52,7 +53,19 @@ the usage dashboard (F23).
    will run; the risk tier; why the Guard asked; the masked `args_preview`; and
    a mark when the turn involved untrusted content. Buttons follow `accepts`: a T3 request offers no
    voice option at all.
-5. If the core connection drops, the orb shows a disconnected state rather than
+   The card takes the focus itself, "Don't allow" comes before "Allow", and "Allow"
+   cannot be pressed for the first half second, so neither an Enter nor a click that
+   was meant for something else is an answer. The mark for untrusted content is beside
+   the buttons and never scrolls out of sight. When Scout's window is away it is
+   brought in front for the question without taking the focus, and is put away again
+   once Scout has done what was allowed. Before that it only stops being on top: a
+   draft goes back to the window behind it (F13 §4.3).
+5. **Scout's window** shows the conversation: what was said, what Scout answered, and
+   each action as it runs, with Undo where the core offers it. Only what has happened
+   since the window was opened is there, the last 200 entries, and dictated text never
+   is. The log is the record (F17). Activity, tasks, memory, plugins and usage are a
+   click away in the same window, and no tool opens any of them.
+6. If the core connection drops, the orb shows a disconnected state rather than
    idle — a dead core must not look like a resting one. The shell reconnects
    with a fresh token and port (`05-ipc-protocol.md` §2).
 

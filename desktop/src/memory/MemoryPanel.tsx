@@ -51,23 +51,23 @@ export function MemoryPanel({
     <section
       data-testid="memory-panel"
       aria-label="Memory"
-      className="absolute inset-x-4 bottom-4 max-h-[70vh] overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-neutral-100 shadow-lg"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium">What Scout remembers</h2>
-        <button type="button" aria-label="Close memory" onClick={onClose} className="text-xs">
+        <h2 className="text-title font-semibold">What Scout remembers</h2>
+        <button type="button" aria-label="Close memory" onClick={onClose} className="text-label">
           Close
         </button>
       </header>
 
       {memories.length === 0 ? (
-        <p data-testid="no-memories" className="text-sm text-neutral-400">
+        <p data-testid="no-memories" className="text-label text-quiet">
           Nothing is remembered yet.
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {memories.map((memory) => (
-            <li key={memory.memory_id} className="flex flex-col gap-1 text-sm">
+            <li key={memory.memory_id} className="flex flex-col gap-1 text-label">
               <div className="flex items-start justify-between gap-3">
                 {editing === memory.memory_id ? (
                   <input
@@ -76,20 +76,20 @@ export function MemoryPanel({
                     onChange={(event) => {
                       setDraft(event.target.value);
                     }}
-                    className="flex-1 rounded bg-neutral-800 px-2 py-1 text-sm"
+                    className="flex-1 rounded-card border border-edge bg-raised px-2 py-1 text-label"
                   />
                 ) : (
                   <span className="flex-1">
-                    {memory.pinned ? <span aria-hidden="true">📌 </span> : null}
                     {memory.content}
                   </span>
                 )}
-                <span className="shrink-0 text-xs text-neutral-400">
+                <span className="shrink-0 text-label text-quiet">
+                  {memory.pinned ? "pinned · " : ""}
                   {memory.kind} · {age(memory.created_at)}
                 </span>
               </div>
 
-              <div className="flex gap-2 text-xs">
+              <div className="flex gap-2 text-label">
                 {editing === memory.memory_id ? (
                   <>
                     <button
@@ -104,7 +104,7 @@ export function MemoryPanel({
                         }
                         setEditing(null);
                       }}
-                      className="rounded bg-neutral-700 px-2 py-1"
+                      className="rounded-card border border-edge bg-raised px-2 py-1"
                     >
                       Save
                     </button>
@@ -114,7 +114,7 @@ export function MemoryPanel({
                       onClick={() => {
                         setEditing(null);
                       }}
-                      className="px-2 py-1 text-neutral-300"
+                      className="px-2 py-1 text-quiet"
                     >
                       Cancel
                     </button>
@@ -127,7 +127,7 @@ export function MemoryPanel({
                       setEditing(memory.memory_id);
                       setDraft(memory.content);
                     }}
-                    className="px-2 py-1 text-neutral-300"
+                    className="px-2 py-1 text-quiet"
                   >
                     Edit
                   </button>
@@ -139,7 +139,7 @@ export function MemoryPanel({
                   onClick={() => {
                     onPin(memory.memory_id, !memory.pinned);
                   }}
-                  className="px-2 py-1 text-neutral-300"
+                  className="px-2 py-1 text-quiet"
                 >
                   {memory.pinned ? "Unpin" : "Pin"}
                 </button>
@@ -153,7 +153,7 @@ export function MemoryPanel({
                         onForget(memory.memory_id);
                         setConfirming(null);
                       }}
-                      className="rounded bg-red-900/70 px-2 py-1"
+                      className="rounded-card border border-edge bg-raised px-2 py-1"
                     >
                       Forget it
                     </button>
@@ -163,7 +163,7 @@ export function MemoryPanel({
                       onClick={() => {
                         setConfirming(null);
                       }}
-                      className="px-2 py-1 text-neutral-300"
+                      className="px-2 py-1 text-quiet"
                     >
                       Keep
                     </button>
@@ -175,7 +175,7 @@ export function MemoryPanel({
                     onClick={() => {
                       setConfirming(memory.memory_id);
                     }}
-                    className="px-2 py-1 text-neutral-300"
+                    className="px-2 py-1 text-quiet"
                   >
                     Forget
                   </button>
@@ -186,7 +186,7 @@ export function MemoryPanel({
         </ul>
       )}
 
-      <footer className="mt-3 border-t border-neutral-800 pt-3 text-xs">
+      <footer className="mt-3 border-t border-hairline pt-3 text-label">
         {clearing ? (
           <span className="flex items-center gap-2">
             <span data-testid="forget-recent-question">
@@ -199,7 +199,7 @@ export function MemoryPanel({
                 onForgetRecent(windowMinutes);
                 setClearing(false);
               }}
-              className="rounded bg-red-900/70 px-2 py-1"
+              className="rounded-card border border-edge bg-raised px-2 py-1"
             >
               Forget them
             </button>
@@ -209,7 +209,7 @@ export function MemoryPanel({
               onClick={() => {
                 setClearing(false);
               }}
-              className="px-2 py-1 text-neutral-300"
+              className="px-2 py-1 text-quiet"
             >
               Keep them
             </button>
@@ -221,7 +221,7 @@ export function MemoryPanel({
             onClick={() => {
               setClearing(true);
             }}
-            className="text-neutral-300"
+            className="text-quiet"
           >
             Forget the last hour
           </button>
