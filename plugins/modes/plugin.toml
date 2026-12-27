@@ -11,7 +11,9 @@ permissions = ["modes"]
 
 [[tools]]
 name = "start_mode"
-description = "Start a workspace mode by name, for example study or focus"
+description = """Start a workspace mode by name, for example study or focus. \
+When the user says how long ("for an hour", "do ghante ke liye"), send it as \
+`minutes` and the mode ends by itself; leave it out when they did not say."""
 risk_tier = 1
 # It runs the mode's steps, which open applications and pages (ADR 0010).
 outside_effect = true
@@ -25,6 +27,7 @@ phrases = [
 
 [tools.params]
 name = { type = "string", maxLength = 64 }
+minutes = { type = "integer", minimum = 1, maximum = 600, optional = true }
 
 [[tools]]
 name = "stop_mode"

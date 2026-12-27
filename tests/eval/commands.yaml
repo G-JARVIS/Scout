@@ -755,8 +755,8 @@ commands:
     feature: F11
     notes: >-
       "start {name} mode" is a declared phrase but this wording puts a duration
-      after it, which no slot holds; the brain starts the mode and the hour is
-      not kept anywhere yet (T2.51)
+      after it, which no slot holds; the brain sends the hour as `minutes` and the
+      mode ends by itself (T3.29)
   - id: h032
     text: kal bank ko call karne ka task add karo
     language: hinglish
