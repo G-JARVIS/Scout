@@ -39,13 +39,13 @@ export function SuggestionCard({
       role="status"
       aria-label="Suggestion"
       data-testid="suggestion"
-      className="mt-2 w-fit max-w-full rounded-xl bg-neutral-900/95 p-3 text-sm text-neutral-100 shadow-lg"
+      className="arrive rounded-card border border-hairline bg-raised p-3 text-label"
     >
       <p>{offer.text}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-label">
         <button
           type="button"
-          className="rounded bg-sky-700 px-3 py-1 text-white"
+          className="rounded-card accent px-3 py-1"
           onClick={() => {
             onAnswer(true);
           }}
@@ -54,14 +54,14 @@ export function SuggestionCard({
         </button>
         <button
           type="button"
-          className="rounded bg-neutral-700 px-3 py-1"
+          className="rounded-card border border-edge bg-raised px-3 py-1"
           onClick={() => {
             onAnswer(false);
           }}
         >
           No thanks
         </button>
-        <button type="button" className="px-1 py-1 text-neutral-400 underline" onClick={onStop}>
+        <button type="button" className="px-1 py-1 text-quiet underline" onClick={onStop}>
           Stop suggesting
         </button>
       </div>

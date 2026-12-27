@@ -42,11 +42,11 @@ export function BriefingBanner({ lines, onDismiss }: BriefingBannerProps): JSX.E
     <section
       data-testid="briefing"
       aria-label="Startup briefing"
-      className="pointer-events-auto absolute inset-x-4 top-4 rounded-xl bg-slate-900/90 p-4 text-slate-100 shadow-lg"
+      className="arrive rounded-card border border-hairline bg-raised p-3"
     >
       <ul className="space-y-1">
         {lines.map((line) => (
-          <li key={`${line.kind}:${line.text}`} data-kind={line.kind} className="text-sm">
+          <li key={`${line.kind}:${line.text}`} data-kind={line.kind} className="text-label">
             {line.text}
           </li>
         ))}
@@ -54,7 +54,7 @@ export function BriefingBanner({ lines, onDismiss }: BriefingBannerProps): JSX.E
       <button
         type="button"
         onClick={onDismiss}
-        className="mt-3 rounded-md bg-slate-700 px-3 py-1 text-xs hover:bg-slate-600"
+        className="mt-3 rounded-card border border-edge bg-raised px-3 py-1 text-label hover:border-ink"
       >
         Dismiss
       </button>

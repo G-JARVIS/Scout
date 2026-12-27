@@ -57,7 +57,7 @@ export function UpdateNotice({ updates }: { updates: Updates }): JSX.Element | n
       role="status"
       aria-label="Update"
       data-testid="update"
-      className="mt-2 w-fit max-w-full rounded-xl bg-neutral-900/95 p-3 text-sm text-neutral-100 shadow-lg"
+      className="arrive rounded-card border border-hairline bg-raised p-3 text-label"
     >
       {!tooOld ? null : (
         <p>
@@ -69,15 +69,15 @@ export function UpdateNotice({ updates }: { updates: Updates }): JSX.Element | n
         <>
           <p>Scout {version} is ready to install.</p>
           {status.notes === null || status.notes === "" ? null : (
-            <p className="mt-1 max-h-32 overflow-y-auto text-xs whitespace-pre-line text-neutral-300">
+            <p className="mt-1 max-h-32 overflow-y-auto text-label whitespace-pre-line text-quiet">
               {status.notes}
             </p>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-label">
             <button
               type="button"
               disabled={installing}
-              className="rounded bg-sky-700 px-3 py-1 text-white disabled:opacity-60"
+              className="rounded-card accent px-3 py-1 disabled:opacity-60"
               onClick={() => {
                 void install(version);
               }}
@@ -87,7 +87,7 @@ export function UpdateNotice({ updates }: { updates: Updates }): JSX.Element | n
             {tooOld || installing ? null : (
               <button
                 type="button"
-                className="rounded bg-neutral-700 px-3 py-1"
+                className="rounded-card border border-edge bg-raised px-3 py-1"
                 onClick={() => {
                   setPutOff(version);
                 }}
@@ -99,7 +99,7 @@ export function UpdateNotice({ updates }: { updates: Updates }): JSX.Element | n
         </>
       )}
       {problem === "" ? null : (
-        <p role="alert" className="mt-2 text-xs text-red-300">
+        <p role="alert" className="mt-2 text-label text-ink">
           {problem}
         </p>
       )}

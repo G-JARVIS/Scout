@@ -10,7 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { OrbPlayer } from "./player";
 import { painter } from "./shader";
-import { ORB_VIEWS, appearanceFor, type OrbView } from "./state";
+import { ORB_VIEWS, nameOf, type OrbView } from "./state";
 
 const canvas = document.getElementById("orb") as HTMLCanvasElement;
 const hint = document.getElementById("moving");
@@ -30,7 +30,7 @@ let moving = false;
 
 function show(): void {
   canvas.dataset["state"] = view;
-  const name = appearanceFor(view).label;
+  const name = nameOf(view);
   if (canvas.getAttribute("aria-label") !== name) canvas.setAttribute("aria-label", name);
   if (!document.hidden) player.show(view, level);
 }

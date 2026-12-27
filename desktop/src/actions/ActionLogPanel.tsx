@@ -37,7 +37,7 @@ export interface ActionLogPanelProps {
   onClose: () => void;
 }
 
-const FIELD = "rounded bg-neutral-800 px-2 py-1 text-xs [color-scheme:dark]";
+const FIELD = "min-h-8 rounded-card border border-edge bg-raised px-2 text-label";
 
 export function ActionLogPanel({
   rows,
@@ -65,11 +65,11 @@ export function ActionLogPanel({
     <section
       data-testid="action-log"
       aria-label="Action log"
-      className="absolute inset-x-4 bottom-4 max-h-[80vh] overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-neutral-100 shadow-lg"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium">What Scout did</h2>
-        <button type="button" aria-label="Close action log" onClick={onClose} className="text-xs">
+        <h2 className="text-title font-semibold">What Scout did</h2>
+        <button type="button" aria-label="Close action log" onClick={onClose} className="text-label">
           Close
         </button>
       </header>
@@ -117,12 +117,12 @@ export function ActionLogPanel({
         />
       </div>
 
-      <p role="status" data-testid="log-note" className="sticky top-0 bg-neutral-900 text-sm text-amber-300 not-empty:mb-2">
+      <p role="status" data-testid="log-note" className="sticky top-0 bg-bg text-label text-asking not-empty:mb-2">
         {note}
       </p>
 
       {rows.length === 0 ? (
-        <p data-testid="no-actions" className="text-sm text-neutral-400">
+        <p data-testid="no-actions" className="text-label text-quiet">
           {loading ? "Reading the log…" : "Nothing to show."}
         </p>
       ) : (
@@ -138,18 +138,18 @@ export function ActionLogPanel({
           type="button"
           disabled={loading}
           onClick={onMore}
-          className="mt-3 text-xs text-neutral-300 disabled:text-neutral-400"
+          className="mt-3 text-label text-quiet disabled:opacity-50"
         >
           Show older
         </button>
       )}
 
-      <footer className="mt-3 flex items-start gap-3 border-t border-neutral-800 pt-3 text-xs">
+      <footer className="mt-3 flex items-start gap-3 border-t border-hairline pt-3 text-label">
         <button
           type="button"
           disabled={check === "checking"}
           onClick={onVerify}
-          className="shrink-0 rounded bg-neutral-700 px-2 py-1"
+          className="shrink-0 rounded-card border border-edge bg-raised px-2 py-1"
         >
           Verify
         </button>
@@ -171,15 +171,15 @@ function Row({
   const name = `${row.pluginId}.${row.tool}`;
   const args = argsText(row.args);
   return (
-    <li data-testid="action" className="flex flex-col gap-0.5 text-sm">
+    <li data-testid="action" className="flex flex-col gap-0.5 text-label">
       <div className="flex items-start justify-between gap-3">
         <span className="font-medium">{name}</span>
-        <time dateTime={row.createdAt} className="shrink-0 text-xs text-neutral-400">
+        <time dateTime={row.createdAt} className="shrink-0 text-label text-quiet">
           {timeText(row.createdAt)}
         </time>
       </div>
-      {args === "" ? null : <span className="break-words text-neutral-300">{args}</span>}
-      <div className="flex items-center justify-between gap-3 text-xs text-neutral-400">
+      {args === "" ? null : <span className="break-words text-quiet">{args}</span>}
+      <div className="flex items-center justify-between gap-3 text-label text-quiet">
         <span>
           {[
             OUTCOME_WORDS[row.status],
@@ -198,7 +198,7 @@ function Row({
             onClick={() => {
               onUndo(row.actionId);
             }}
-            className="rounded bg-neutral-700 px-2 py-1 text-neutral-100"
+            className="rounded-card border border-edge bg-raised px-2 py-1 text-ink"
           >
             Undo
           </button>
@@ -219,7 +219,7 @@ function Check({
   if (check === "checking") return <>Checking…</>;
   if (check.ok) {
     return (
-      <span className="text-emerald-300">
+      <span className="text-ink">
         {check.checked === 1
           ? "The one action in the log adds up."
           : `All ${String(check.checked)} actions in the log add up.`}
@@ -236,7 +236,7 @@ function Check({
         ? `Action ${first.action_id}`
         : `${row.pluginId}.${row.tool}, ${timeText(row.createdAt)}`;
   return (
-    <span className="text-red-300">
+    <span className="text-ink">
       This log has been altered. {where}: {first?.problem ?? "it does not add up"}.
       {others.length === 0 ? "" : ` There are ${String(others.length)} more problems.`}
     </span>

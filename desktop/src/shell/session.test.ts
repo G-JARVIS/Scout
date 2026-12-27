@@ -21,7 +21,7 @@ function frame(type: string, payload: Record<string, unknown>): UnknownFrame {
 }
 
 function connected(): SessionState {
-  return reduce(INITIAL, { kind: "connected", muted: false });
+  return reduce(INITIAL, { kind: "connected" });
 }
 
 function after(state: SessionState, type: string, payload: Record<string, unknown>): SessionState {
@@ -38,7 +38,17 @@ describe("the orb's state", () => {
     const state = after(connected(), "state.changed", { state: "listening", level: 0.4 });
 
     expect(state.view).toBe("listening");
-    expect(state.level).toBe(0.4);
+  });
+
+  it("does not change for a level, which is the orb's", () => {
+    const listening = after(connected(), "state.changed", {
+      state: "listening",
+      level: 0.4,
+      session_id: null,
+    });
+
+    const louder = { state: "listening", level: 0.7, session_id: null };
+    expect(after(listening, "state.changed", louder)).toBe(listening);
   });
 
   it("goes back to disconnected when the core goes away", () => {
@@ -134,14 +144,71 @@ describe("the caption", () => {
   });
 });
 
-describe("the microphone state", () => {
-  it("comes from the handshake", () => {
-    expect(reduce(INITIAL, { kind: "connected", muted: true }).muted).toBe(true);
+describe("the conversation", () => {
+  const did = { action_id: "a1", command_id: "c1", seq: 1, plugin_id: "system" };
+
+  it("holds what was said, answered and done, in order", () => {
+    let state = after(connected(), "transcript.final", { command_id: "c1", text: "volume 30" });
+    state = after(state, "action.started", {
+      ...did,
+      tool: "set_volume",
+      args: { percent: 30 },
+      risk_tier: 1,
+    });
+    state = after(state, "action.finished", {
+      action_id: "a1",
+      status: "ok",
+      confirmation: "none",
+      undoable: true,
+      error: null,
+    });
+    state = after(state, "reply.text", { command_id: "c1", text: "The volume is at 30." });
+
+    expect(state.conversation.map((entry) => entry.kind)).toEqual(["you", "did", "scout"]);
+    expect(state.conversation[1]).toMatchObject({ row: { status: "ok", undoable: true } });
   });
 
+  it("does not keep what was dictated", () => {
+    const heard = after(connected(), "transcript.final", { command_id: "c1", text: "dear sir" });
+
+    const routed = after(heard, "command.routed", { command_id: "c1", route: "dictation" });
+
+    expect(routed.conversation).toEqual([]);
+  });
+
+  it("says a problem that nothing else shows, and leaves the others where they are shown", () => {
+    const error = (code: string): SessionState =>
+      after(connected(), "error", { code, message: "It could not be done.", command_id: null });
+
+    expect(error("mic_unavailable").conversation).toMatchObject([{ kind: "problem" }]);
+    for (const code of ["setting_refused", "provider_unavailable", "bad_query"]) {
+      expect(error(code).conversation).toEqual([]);
+    }
+  });
+
+  it("has nothing left running when the core goes", () => {
+    const running = after(connected(), "action.started", {
+      ...did,
+      tool: "open_app",
+      args: {},
+      risk_tier: 1,
+    });
+
+    expect(reduce(running, { kind: "disconnected" }).conversation).toEqual([]);
+  });
+
+  it("does not grow for ever", () => {
+    let state = connected();
+    for (let index = 0; index < 250; index += 1) {
+      state = after(state, "reply.text", { command_id: "c1", text: String(index) });
+    }
+    expect(state.conversation).toHaveLength(200);
+    expect(state.conversation.at(-1)).toMatchObject({ text: "249" });
+  });
+});
+
+describe("the microphone state", () => {
   it("follows a settings change", () => {
-    // The only core-to-shell signal there is; see the open question this
-    // raised in 05-ipc-protocol.md.
     const state = after(connected(), "settings.changed", { key: "mic.muted", value: true });
 
     expect(state.muted).toBe(true);

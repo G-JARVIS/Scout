@@ -26,8 +26,8 @@ export function PrivacySettings({
 }: PrivacySettingsProps): JSX.Element | null {
   if (provider === null) return null;
   return (
-    <div className="mb-4 border-b border-neutral-700 pb-3 text-sm">
-      <p className="text-xs text-neutral-400" data-testid="provider-name">
+    <div className="mb-4 border-b border-hairline pb-3 text-label">
+      <p className="text-label text-quiet" data-testid="provider-name">
         Model: {provider.name ?? "none set up"}
       </p>
       <Switch
@@ -37,15 +37,15 @@ export function PrivacySettings({
           onSetting("offline", on);
         }}
       />
-      <p className="text-xs text-neutral-400">
+      <p className="text-label text-quiet">
         Uses the model in Ollama and transcribes speech here. Searching the web or opening a site
         still uses the internet.
       </p>
       {provider.note === null ? null : (
-        <p className="mt-1 text-xs text-amber-300">{provider.note}</p>
+        <p className="mt-1 text-label text-asking">{provider.note}</p>
       )}
       {problem === "" ? null : (
-        <p role="alert" className="mt-1 text-xs text-amber-300">
+        <p role="alert" className="mt-1 text-label text-asking">
           {problem}
         </p>
       )}
@@ -83,7 +83,7 @@ export function Switch({
     >
       <span>{name}</span>
       <span
-        className={`rounded-full px-2 py-0.5 text-xs ${on ? "bg-sky-700 text-white" : "bg-neutral-700 text-neutral-200"}`}
+        className={`rounded-full border px-2 text-label ${on ? "accent border-transparent" : "border-edge bg-raised"}`}
       >
         {on ? "On" : "Off"}
       </span>

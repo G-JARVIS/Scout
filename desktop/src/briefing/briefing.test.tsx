@@ -81,7 +81,7 @@ describe("the briefing in the session state", () => {
   it("drops them when the user types a command instead", () => {
     const shown = reduce(INITIAL, { kind: "frame", frame: briefingFrame() });
 
-    expect(reduce(shown, { kind: "box.submitted" }).briefing).toEqual([]);
+    expect(reduce(shown, { kind: "box.submitted", id: "1", text: "open chrome" }).briefing).toEqual([]);
   });
 
   it("leaves the rest of the state alone", () => {

@@ -24,25 +24,25 @@ export function MemoryProposal({ proposal, onAnswer }: MemoryProposalProps): JSX
     <aside
       data-testid="memory-proposal"
       aria-label="Remember this?"
-      className="absolute inset-x-4 top-4 rounded-xl bg-neutral-900/95 p-3 text-neutral-100 shadow-lg"
+      className="arrive rounded-card border border-hairline bg-raised p-3"
     >
-      <p className="text-xs text-neutral-400">Remember this?</p>
-      <p data-testid="proposal-content" className="mt-1 text-sm">
+      <p className="text-label text-quiet">Remember this?</p>
+      <p data-testid="proposal-content" className="mt-1 text-label">
         {proposal.content}
       </p>
       {proposal.source !== null && (
-        <p data-testid="proposal-source" className="mt-1 text-xs text-amber-300">
+        <p data-testid="proposal-source" className="mt-1 text-label text-asking">
           Suggested after reading: {proposal.source}
         </p>
       )}
-      <div className="mt-2 flex gap-2 text-xs">
+      <div className="mt-2 flex gap-2 text-label">
         <button
           type="button"
           aria-label="Remember it"
           onClick={() => {
             onAnswer(proposal.proposal_id, true);
           }}
-          className="rounded bg-neutral-700 px-2 py-1"
+          className="rounded-card border border-edge bg-raised px-2 py-1"
         >
           Remember it
         </button>
@@ -52,7 +52,7 @@ export function MemoryProposal({ proposal, onAnswer }: MemoryProposalProps): JSX
           onClick={() => {
             onAnswer(proposal.proposal_id, false);
           }}
-          className="px-2 py-1 text-neutral-300"
+          className="px-2 py-1 text-quiet"
         >
           No
         </button>

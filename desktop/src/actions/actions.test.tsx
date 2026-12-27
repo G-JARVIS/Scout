@@ -288,7 +288,6 @@ describe("the panel in the app", () => {
   function app() {
     const send = vi.fn();
     let deliver: (each: UnknownFrame) => void = () => undefined;
-    let open: () => void = () => undefined;
     const link: CoreLink = {
       send,
       onFrame: (handler) => {
@@ -300,18 +299,8 @@ describe("the panel in the app", () => {
         return () => undefined;
       },
     };
-    render(
-      <App
-        link={link}
-        onLogRequested={(handler) => {
-          open = handler;
-          return () => undefined;
-        }}
-      />,
-    );
-    act(() => {
-      open();
-    });
+    render(<App link={link} />);
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
     return {
       send,
       deliver: (each: UnknownFrame) => {
@@ -322,7 +311,7 @@ describe("the panel in the app", () => {
     };
   }
 
-  it("asks for the newest fifty when the tray opens it, and shows them", () => {
+  it("asks for the newest fifty when it is opened, and shows them", () => {
     const { send, deliver } = app();
 
     expect(send).toHaveBeenCalledWith("query", {

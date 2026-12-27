@@ -41,7 +41,6 @@ function app(): {
 } {
   let hear: (frame: UnknownFrame) => void = () => undefined;
   let status: Parameters<CoreLink["onStatus"]>[0] = () => undefined;
-  let open: () => void = () => undefined;
   const sent: [string, unknown][] = [];
   const link: CoreLink = {
     onFrame: (listener) => {
@@ -57,19 +56,11 @@ function app(): {
       sent.push([type, payload]);
     },
   };
-  render(
-    <App
-      link={link}
-      onUsageRequested={(callback) => {
-        open = callback;
-        return () => undefined;
-      }}
-    />,
-  );
+  render(<App link={link} />);
   act(() => {
     status({ state: "running", port: 1 });
-    open();
   });
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   return {
     sent,
     arrives: (type, payload) => {

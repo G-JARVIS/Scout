@@ -1,13 +1,9 @@
 /**
- * The shell's root component.
+ * Scout's own window: what the core says, turned into what the user sees.
  *
- * It owns one thing: what the core says, turned into what the user sees. Every
- * decision is in `shell/session.ts`, every pixel is in `orb/` and `confirm/`,
- * and the connection itself is behind `CoreLink` -- two methods, neither of
- * which can reconnect or reach a token.
- *
- * `02-architecture.md` §3: the shell asks the core, it never acts itself. There
- * is nothing in this file that touches the machine.
+ * Every decision is in `shell/session.ts` and the connection is behind `CoreLink`,
+ * two methods, neither of which can reconnect or reach a token. `02-architecture.md`
+ * §3: the shell asks the core, it never acts itself. The orb has its own window.
  */
 import { useCallback, useEffect, useReducer, type JSX } from "react";
 
@@ -16,8 +12,12 @@ import { wireFilter } from "./actions/log";
 import { BriefingBanner } from "./briefing/BriefingBanner";
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
-import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
-import { Orb } from "./orb/Orb";
+import { Conversation } from "./conversation/Conversation";
+import type {
+  ConfirmationKind,
+  ReminderFiredPayload,
+  SettingsListedPayload,
+} from "./ipc/generated";
 import { PrivacySettings } from "./privacy/PrivacySettings";
 import { WhereItGoes } from "./privacy/WhereItGoes";
 import { PluginsPanel } from "./plugins/PluginsPanel";
@@ -30,6 +30,7 @@ import { UsagePanel } from "./usage/UsagePanel";
 import { DAYS } from "./usage/usage";
 import { UpdateNotice } from "./updates/UpdateNotice";
 import type { Updates } from "./updates/updates";
+import { TopBar } from "./shell/TopBar";
 import type { CoreLink } from "./shell/link";
 import {
   INITIAL,
@@ -38,6 +39,7 @@ import {
   maySubmit,
   reduce,
   setupIsOpen,
+  type Screen,
 } from "./shell/session";
 
 export interface AppProps {
@@ -50,19 +52,8 @@ export interface AppProps {
    * entry point supplies it, and a test supplies a function it can call.
    */
   onCommandBox?: (open: () => void) => () => void;
-  /**
-   * Subscribes to the tray's Plugins item and returns the unsubscribe (T2.3).
-   *
-   * F10 §6: approving a plugin is a click in this screen and nothing else, so
-   * there has to be a way to open it that no model can reach.
-   */
-  onPluginsRequested?: (open: () => void) => () => void;
-  /** Subscribes to the tray's "What Scout remembers" item (T2.20). */
-  onMemoryRequested?: (open: () => void) => () => void;
-  /** Subscribes to the tray's "What Scout did" item (T3.2). */
-  onLogRequested?: (open: () => void) => () => void;
-  /** Subscribes to the tray's "Usage and privacy" item (T3.17). */
-  onUsageRequested?: (open: () => void) => () => void;
+  /** The window this is drawn in. A question brings it forward, and Escape puts it away. */
+  scoutWindow?: { raise(asking: boolean): void; settle(): void; hide(): void };
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -92,10 +83,7 @@ const PAGE = 50;
 export default function App({
   link,
   onCommandBox,
-  onPluginsRequested,
-  onMemoryRequested,
-  onLogRequested,
-  onUsageRequested,
+  scoutWindow,
   notify,
   storeProviderKey,
   updates,
@@ -110,8 +98,11 @@ export default function App({
     const stopStatus = link.onStatus((status) => {
       dispatch(
         status.state === "running"
-          ? { kind: "connected", muted: false }
-          : { kind: "disconnected" },
+          ? { kind: "connected" }
+          : {
+              kind: "disconnected",
+              failed: status.state === "failed" ? "Scout could not start. Quit it, and open it again." : "",
+            },
       );
     });
     return () => {
@@ -127,38 +118,28 @@ export default function App({
     });
   }, [onCommandBox]);
 
+  // A question has to be seen, wherever Scout's window was (F9 §4.4). A question
+  // that only wants a word back is shown too, but does not stay in front.
+  const asking = state.confirmation?.confirmation_id ?? null;
   useEffect(() => {
-    if (onPluginsRequested === undefined) return;
-    return onPluginsRequested(() => {
-      dispatch({ kind: "plugins.open" });
-    });
-  }, [onPluginsRequested]);
-
+    if (scoutWindow === undefined || asking === null) return;
+    scoutWindow.raise(true);
+    return () => {
+      scoutWindow.settle();
+    };
+  }, [scoutWindow, asking]);
   useEffect(() => {
-    if (onMemoryRequested === undefined) return;
-    return onMemoryRequested(() => {
-      dispatch({ kind: "memory.open" });
+    if (link === undefined || scoutWindow === undefined) return;
+    return link.onFrame((frame) => {
+      if (frame.type === "clarification.requested") scoutWindow.raise(false);
     });
-  }, [onMemoryRequested]);
-
-  useEffect(() => {
-    if (onLogRequested === undefined) return;
-    return onLogRequested(() => {
-      dispatch({ kind: "log.open" });
-    });
-  }, [onLogRequested]);
-
-  useEffect(() => {
-    if (onUsageRequested === undefined) return;
-    return onUsageRequested(() => {
-      dispatch({ kind: "usage.open" });
-    });
-  }, [onUsageRequested]);
+  }, [link, scoutWindow]);
 
   // The first page is asked for whenever the panel would otherwise show
   // something else: it opened, the filter changed, or the core came back.
   const connected = state.view !== "disconnected";
-  const { logOpen, logFilter } = state;
+  const { open, logFilter } = state;
+  const logOpen = open === "log";
   useEffect(() => {
     if (link === undefined || !logOpen || !connected) return;
     link.send("query", { resource: "actions", filter: wireFilter(logFilter), limit: PAGE, cursor: null });
@@ -167,7 +148,8 @@ export default function App({
 
   // Asked again for every command that is counted: the medians are the core's to
   // work out, and `metrics.updated` holds only the day (F23 AC4).
-  const { usageOpen, usageCounted } = state;
+  const { usageCounted } = state;
+  const usageOpen = open === "usage";
   useEffect(() => {
     if (link === undefined || !usageOpen || !connected) return;
     link.send("query", { resource: "metrics", filter: { days: DAYS }, limit: 200, cursor: null });
@@ -244,7 +226,7 @@ export default function App({
       if (!maySubmit(state)) return;
 
       link?.send("command.submit", { text, session_id: sessionId });
-      dispatch({ kind: "box.submitted" });
+      dispatch({ kind: "box.submitted", id: crypto.randomUUID(), text });
     },
     [link, state],
   );
@@ -299,9 +281,46 @@ export default function App({
     [storeProviderKey],
   );
 
-  // The wizard is in front of everything while setup is outstanding: an orb
-  // that cannot hear, answer or speak has nothing to show yet (§12).
-  if (state.setup !== null && setupIsOpen(state)) {
+  const undo = useCallback(
+    (actionId: string) => {
+      link?.send("action.undo", { action_id: actionId });
+      dispatch({ kind: "log.undoing" });
+    },
+    [link],
+  );
+
+  const go = useCallback((to: Screen) => {
+    dispatch({ kind: "go", to });
+  }, []);
+  const back = useCallback(() => {
+    go("talk");
+  }, [go]);
+
+  // Escape stops what is running, then closes what is open, then puts the window
+  // away (08-design-system.md §8). Stopping comes first: it is the one in a hurry.
+  const wizard = state.setup !== null && setupIsOpen(state);
+  const busy = connected && state.view !== "idle";
+  const briefed = state.briefing.length > 0;
+  const escape = useCallback(() => {
+    if (busy) link?.send("cancel", { session_id: null, source: "escape" });
+    // The key that dismisses a briefing has done its work.
+    else if (briefed || wizard) return;
+    else if (open !== "talk") back();
+    else scoutWindow?.hide();
+  }, [back, briefed, busy, link, open, scoutWindow, wizard]);
+  useEffect(() => {
+    const press = (event: KeyboardEvent): void => {
+      if (event.key === "Escape" && !event.defaultPrevented) escape();
+    };
+    window.addEventListener("keydown", press);
+    return () => {
+      window.removeEventListener("keydown", press);
+    };
+  }, [escape]);
+
+  // The wizard is in front of everything while setup is outstanding: there is
+  // nothing to talk to that can hear, answer or speak yet (§12).
+  if (state.setup !== null && wizard) {
     return (
       <main data-testid="scout-root" className="h-full w-full">
         <SetupWizard
@@ -328,28 +347,25 @@ export default function App({
     );
   }
 
+  const waiting =
+    state.confirmation !== null
+      ? "Answer the question first."
+      : connected
+        ? ""
+        : "Scout is not running.";
+
   return (
-    <main data-testid="scout-root" className="h-full w-full">
-      <Orb view={state.view} level={state.level} />
-      <WhereItGoes provider={state.provider} />
-      {updates === undefined ? null : <UpdateNotice updates={updates} />}
-      {suggestion === null ? null : (
-        <SuggestionCard
-          offer={suggestion}
-          onAnswer={answerSuggestion}
-          onStop={() => {
-            answerSuggestion(false);
-            changeSetting("suggestions", false);
-          }}
-          onGone={dropSuggestion}
+    <main data-testid="scout-root" className="flex h-full w-full flex-col overflow-hidden">
+      <TopBar view={state.view} muted={state.muted} open={open} onGo={go} />
+
+      {state.confirmation !== null ? null : open === "talk" ? (
+        <Conversation
+          entries={state.conversation}
+          partial={state.partial}
+          empty={state.failed === "" ? emptyWords(state.settings) : state.failed}
+          onUndo={undo}
         />
-      )}
-      <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
-      {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
-      {state.confirmation === null ? null : (
-        <ConfirmationPanel request={state.confirmation} draft={state.draft} onAnswer={answer} />
-      )}
-      {!state.pluginsOpen ? null : (
+      ) : open === "plugins" ? (
         <PluginsPanel
           plugins={state.plugins}
           onAnswer={answerPlugin}
@@ -362,15 +378,9 @@ export default function App({
           onRescan={() => {
             link?.send("plugins.rescan", {});
           }}
-          onClose={() => {
-            dispatch({ kind: "plugins.close" });
-          }}
+          onClose={back}
         />
-      )}
-      {state.proposal === null ? null : (
-        <MemoryProposal proposal={state.proposal} onAnswer={answerProposal} />
-      )}
-      {!state.memoryOpen ? null : (
+      ) : open === "memory" ? (
         <MemoryPanel
           memories={state.memories}
           onEdit={(memoryId, content) => {
@@ -385,12 +395,9 @@ export default function App({
           onForgetRecent={(minutes) => {
             link?.send("memories.forget_recent", { minutes });
           }}
-          onClose={() => {
-            dispatch({ kind: "memory.close" });
-          }}
+          onClose={back}
         />
-      )}
-      {!state.logOpen ? null : (
+      ) : open === "log" ? (
         <ActionLogPanel
           rows={state.logRows}
           filter={state.logFilter}
@@ -411,26 +418,15 @@ export default function App({
             });
             dispatch({ kind: "log.asked", page: "more" });
           }}
-          onUndo={(actionId) => {
-            link?.send("action.undo", { action_id: actionId });
-            dispatch({ kind: "log.undoing" });
-          }}
+          onUndo={undo}
           onVerify={() => {
             link?.send("actions.verify", {});
             dispatch({ kind: "log.checking" });
           }}
-          onClose={() => {
-            dispatch({ kind: "log.close" });
-          }}
+          onClose={back}
         />
-      )}
-      {!state.usageOpen ? null : (
-        <UsagePanel
-          usage={state.usage}
-          onClose={() => {
-            dispatch({ kind: "usage.close" });
-          }}
-        >
+      ) : open === "usage" ? (
+        <UsagePanel usage={state.usage} onClose={back}>
           <PrivacySettings
             provider={state.provider}
             problem={state.providerProblem}
@@ -438,26 +434,55 @@ export default function App({
             onSetting={changeSetting}
           />
         </UsagePanel>
+      ) : (
+        <TaskPanel tasks={state.tasks} onUpdate={updateTask} onClose={back} />
       )}
-      {!state.tasksOpen ? null : (
-        <TaskPanel
-          tasks={state.tasks}
-          onUpdate={updateTask}
-          onClose={() => {
-            dispatch({ kind: "tasks.close" });
-          }}
+
+      <div className="flex max-h-[45vh] shrink-0 flex-col gap-2 overflow-y-auto px-4 pb-2 empty:hidden">
+        {updates === undefined ? null : <UpdateNotice updates={updates} />}
+        <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
+        {state.proposal === null ? null : (
+          <MemoryProposal proposal={state.proposal} onAnswer={answerProposal} />
+        )}
+        {suggestion === null ? null : (
+          <SuggestionCard
+            offer={suggestion}
+            onAnswer={answerSuggestion}
+            onStop={() => {
+              answerSuggestion(false);
+              changeSetting("suggestions", false);
+            }}
+            onGone={dropSuggestion}
+          />
+        )}
+      </div>
+
+      {state.confirmation === null ? null : (
+        // Alone, with all the room there is: it has to be read before it is answered.
+        <ConfirmationPanel
+          // A new question starts again: nothing typed, and not to be allowed yet.
+          key={state.confirmation.confirmation_id}
+          request={state.confirmation}
+          draft={state.draft}
+          onAnswer={answer}
         />
       )}
-      {!state.boxOpen ? null : (
-        <CommandBox
-          message={state.reply}
-          sessionId={state.sessionId}
-          onSubmit={submit}
-          onClose={() => {
-            dispatch({ kind: "box.close" });
-          }}
-        />
-      )}
+      <CommandBox
+        asked={state.boxAsked}
+        waiting={waiting}
+        sessionId={state.sessionId}
+        onSubmit={submit}
+        onClose={escape}
+      />
+      <WhereItGoes provider={state.provider} />
     </main>
   );
+}
+
+/** How to begin, with the key as it is set now. */
+function emptyWords(settings: SettingsListedPayload | null): string {
+  const key = settings?.settings.find((row) => row.key === "hotkey")?.value;
+  return typeof key === "string" && key !== ""
+    ? `Hold ${key} and speak, or type below.`
+    : "Hold the hotkey and speak, or type below.";
 }

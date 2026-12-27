@@ -3,11 +3,25 @@
 // These are Guard tests that happen to render: what they check is which
 // answers the user is offered and what the panel is willing to display.
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfirmationRequestedPayload, DraftReadyPayload } from "../ipc/generated";
-import { ConfirmationPanel } from "./ConfirmationPanel";
+import { ConfirmationPanel, SETTLE_MS } from "./ConfirmationPanel";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Long enough for "Allow" to be there. */
+function settle(): void {
+  act(() => {
+    vi.advanceTimersByTime(SETTLE_MS);
+  });
+}
 
 function request(
   overrides: Partial<ConfirmationRequestedPayload> = {},
@@ -22,7 +36,7 @@ function request(
     accepts: ["click", "voice"],
     args_preview: { percent: 30 },
     untrusted: false,
-    reason: "T2 needs voice_or_click",
+    reason: "Scout always asks before it does something like this.",
     ...overrides,
   };
 }
@@ -40,6 +54,7 @@ describe("AC5: a T2 confirmation", () => {
     const onAnswer = vi.fn();
     render(<ConfirmationPanel request={request()} onAnswer={onAnswer} />);
 
+    settle();
     screen.getByTestId("yes").click();
 
     expect(onAnswer).toHaveBeenCalledWith(true, "click");
@@ -55,6 +70,50 @@ describe("AC5: a T2 confirmation", () => {
   });
 });
 
+describe("nobody allows by accident", () => {
+  it("takes the focus itself, so Enter does nothing", () => {
+    const onAnswer = vi.fn();
+    render(<ConfirmationPanel request={request()} onAnswer={onAnswer} />);
+    settle();
+
+    const card = screen.getByRole("region", { name: "Scout needs your answer" });
+    expect(document.activeElement).toBe(card);
+    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.keyDown(card, { key: " " });
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("ignores a click that was already on its way", () => {
+    const onAnswer = vi.fn();
+    render(<ConfirmationPanel request={request()} onAnswer={onAnswer} />);
+
+    screen.getByTestId("yes").click();
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    settle();
+    screen.getByTestId("yes").click();
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the safe answer first, and can always be told no", () => {
+    const onAnswer = vi.fn();
+    render(<ConfirmationPanel request={request()} onAnswer={onAnswer} />);
+
+    const names = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(names).toEqual(["Don’t allow", "Allow"]);
+    screen.getByTestId("no").click();
+    expect(onAnswer).toHaveBeenCalledWith(false, "click");
+  });
+
+  it("offers a spoken yes only when the core takes one", () => {
+    const { rerender } = render(<ConfirmationPanel request={request()} onAnswer={vi.fn()} />);
+    expect(screen.getByText(/also say yes/)).toBeDefined();
+
+    rerender(<ConfirmationPanel request={request({ accepts: ["click"] })} onAnswer={vi.fn()} />);
+    expect(screen.queryByText(/also say yes/)).toBeNull();
+  });
+});
+
 describe("the action being approved", () => {
   it("is named, with the tool the core will run and why it asked", () => {
     render(
@@ -65,7 +124,7 @@ describe("the action being approved", () => {
           risk_tier: 3,
           accepts: ["click", "typed"],
           args_preview: {},
-          reason: "T3 needs click_or_typed",
+          reason: "Scout takes only a click or a typed yes for something that cannot be undone.",
         })}
         onAnswer={vi.fn()}
       />,
@@ -75,7 +134,7 @@ describe("the action being approved", () => {
     // From the core's own fields rather than the sentence, so a plugin whose
     // wording is misleading is still named for what it is.
     expect(screen.getByTestId("action").textContent).toBe("system.shutdown");
-    expect(screen.getByTestId("reason").textContent).toBe("T3 needs click_or_typed");
+    expect(screen.getByTestId("reason").textContent).toBe("Scout takes only a click or a typed yes for something that cannot be undone.");
   });
 
   it("has no reason line when the core gave none", () => {
@@ -156,6 +215,8 @@ describe("AC7: an untrusted turn", () => {
     render(<ConfirmationPanel request={request({ untrusted: true })} onAnswer={vi.fn()} />);
 
     expect(screen.getByTestId("untrusted").textContent).toContain("content Scout read");
+    // Beside the buttons, and not in what scrolls away above them.
+    expect(screen.getByTestId("answer").contains(screen.getByTestId("untrusted"))).toBe(true);
   });
 
   it("says nothing when the turn is the user's own words", () => {

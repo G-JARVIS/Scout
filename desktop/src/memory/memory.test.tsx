@@ -251,10 +251,10 @@ describe("the state behind them", () => {
   });
 
   it("opens and closes the panel", () => {
-    const open = reduce(INITIAL, { kind: "memory.open" });
+    const open = reduce(INITIAL, { kind: "go", to: "memory" });
 
-    expect(open.memoryOpen).toBe(true);
-    expect(reduce(open, { kind: "memory.close" }).memoryOpen).toBe(false);
+    expect(open.open).toBe("memory");
+    expect(reduce(open, { kind: "go", to: "talk" }).open).toBe("talk");
   });
 });
 

@@ -14,6 +14,7 @@ import { installUpdate, readStatus, type Updates } from "../updates/updates";
 import { Hotkey } from "./hotkey";
 import { SupervisorLink } from "./link";
 import { OrbFollower } from "./orb";
+import { TrayFollower } from "./tray";
 
 /** The shell's own version, reported in the handshake. */
 const CLIENT_VERSION = "0.1.0";
@@ -27,70 +28,6 @@ const CLIENT_VERSION = "0.1.0";
  */
 export function onCommandBox(open: () => void): () => void {
   const pending = listen("scout://command-box", () => {
-    open();
-  });
-  return () => {
-    void pending.then((unlisten) => {
-      unlisten();
-    });
-  };
-}
-
-/**
- * Subscribes to the tray's Plugins item and returns the unsubscribe (T2.3).
- *
- * The same shape as `onCommandBox`, and for the same reason: the plugins
- * screen is not part of the connection. A user whose core is down still needs
- * to be able to see what they have installed and turn one off.
- */
-export function onPluginsRequested(open: () => void): () => void {
-  const pending = listen("scout://show-plugins", () => {
-    open();
-  });
-  return () => {
-    void pending.then((unlisten) => {
-      unlisten();
-    });
-  };
-}
-
-/**
- * Subscribes to the tray's "What Scout remembers" item (T2.20).
- *
- * The panel is reachable without saying anything, which is the point: F15 §6
- * refuses a spoken "forget that" in a turn that has read a page, and the
- * refusal says to use the panel.
- */
-export function onMemoryRequested(open: () => void): () => void {
-  const pending = listen("scout://show-memory", () => {
-    open();
-  });
-  return () => {
-    void pending.then((unlisten) => {
-      unlisten();
-    });
-  };
-}
-
-/**
- * Subscribes to the tray's "What Scout did" item (T3.2).
- *
- * F17 §6: no tool reads the log or undoes an action, so the way in is a click.
- */
-export function onLogRequested(open: () => void): () => void {
-  const pending = listen("scout://show-log", () => {
-    open();
-  });
-  return () => {
-    void pending.then((unlisten) => {
-      unlisten();
-    });
-  };
-}
-
-/** Subscribes to the tray's "Usage and privacy" item (T3.17). */
-export function onUsageRequested(open: () => void): () => void {
-  const pending = listen("scout://show-usage", () => {
     open();
   });
   return () => {
@@ -117,6 +54,21 @@ export async function storeProviderKey(provider: string, key: string): Promise<v
 export async function removeProviderKey(provider: string): Promise<void> {
   await invoke("remove_provider_key", { provider });
 }
+
+/** Scout's own window (`src-tauri/src/window.rs`). */
+export const scoutWindow = {
+  /** Where it can be seen, without the focus. `asking` holds it in front. */
+  raise: (asking: boolean): void => {
+    void invoke("raise_scout", { asking });
+  },
+  /** A question is over: as it was before. */
+  settle: (): void => {
+    void invoke("settle_scout");
+  },
+  hide: (): void => {
+    void invoke("hide_scout");
+  },
+};
 
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): {
@@ -159,6 +111,7 @@ export function startShell(): {
       link.deliver(frame);
       hotkey.onFrame(frame);
       orb.onFrame(frame);
+      tray.onFrame(frame);
     },
     onStatus: (status) => {
       link.report(status);
@@ -177,6 +130,9 @@ export function startShell(): {
     place: (at) => {
       void invoke("place_orb", { at });
     },
+  });
+  const tray = new TrayFollower((muted, wakeWord) => {
+    void invoke("tell_tray", { muted, wakeWord });
   });
   const hotkey = new Hotkey(
     (combination) => invoke("set_hotkey", { combination }),

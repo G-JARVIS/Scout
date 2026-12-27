@@ -48,7 +48,7 @@ measures stages on the reference laptop and is not a user's own day.
 7. **Commands that waited for an answer are left out of the times.**
    `commands.total_ms` includes the wait (`03-command-pipeline.md` §7), and that is
    the user being careful, not Scout being slow.
-8. The dashboard opens from the tray ("Usage and privacy") and updates when a command finishes (`metrics.updated`). With nothing
+8. The dashboard is "Usage" in Scout's window, and updates when a command finishes (`metrics.updated`). With nothing
    to show it says so and draws no empty chart.
 9. The first time this runs, the days still in `commands` are counted once, so the
    dashboard does not start blank.

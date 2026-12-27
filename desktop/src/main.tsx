@@ -4,10 +4,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import {
   onCommandBox,
-  onLogRequested,
-  onMemoryRequested,
-  onPluginsRequested,
-  onUsageRequested,
+  scoutWindow,
   startShell,
   storeProviderKey,
 } from "./shell/start";
@@ -32,10 +29,7 @@ createRoot(container).render(
     <App
       link={link}
       onCommandBox={onCommandBox}
-      onPluginsRequested={onPluginsRequested}
-      onMemoryRequested={onMemoryRequested}
-      onLogRequested={onLogRequested}
-      onUsageRequested={onUsageRequested}
+      scoutWindow={scoutWindow}
       storeProviderKey={storeProviderKey}
       updates={updates}
       notify={(title, body) => {

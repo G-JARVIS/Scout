@@ -27,27 +27,27 @@ export function TaskPanel({ tasks, onUpdate, onClose }: TaskPanelProps): JSX.Ele
     <section
       data-testid="task-panel"
       aria-label="Tasks"
-      className="absolute inset-x-4 bottom-4 rounded-xl bg-neutral-900/95 p-4 text-neutral-100 shadow-lg"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
     >
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-medium">Tasks</h2>
-        <button type="button" aria-label="Close tasks" onClick={onClose} className="text-xs">
+        <h2 className="text-title font-semibold">Tasks</h2>
+        <button type="button" aria-label="Close tasks" onClick={onClose} className="text-label">
           Close
         </button>
       </header>
 
       {tasks.length === 0 ? (
-        <p data-testid="no-tasks" className="text-sm text-neutral-400">
+        <p data-testid="no-tasks" className="text-label text-quiet">
           Nothing is open.
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {tasks.map((task) => (
-            <li key={task.task_id} className="flex items-center justify-between gap-3 text-sm">
+            <li key={task.task_id} className="flex items-center justify-between gap-3 text-label">
               <span className="truncate">
                 {task.title}
                 {task.remind_at === null ? null : (
-                  <time dateTime={task.remind_at} className="ml-2 text-xs text-neutral-400">
+                  <time dateTime={task.remind_at} className="ml-2 text-label text-quiet">
                     {said(task.remind_at)}
                   </time>
                 )}
@@ -59,7 +59,7 @@ export function TaskPanel({ tasks, onUpdate, onClose }: TaskPanelProps): JSX.Ele
                   onClick={() => {
                     onUpdate(task.task_id, "done");
                   }}
-                  className="rounded bg-neutral-700 px-2 py-1 text-xs"
+                  className="rounded-card border border-edge bg-raised px-2 py-1 text-label"
                 >
                   Done
                 </button>
@@ -69,7 +69,7 @@ export function TaskPanel({ tasks, onUpdate, onClose }: TaskPanelProps): JSX.Ele
                   onClick={() => {
                     onUpdate(task.task_id, "cancelled");
                   }}
-                  className="rounded px-2 py-1 text-xs text-neutral-300"
+                  className="rounded-card px-2 py-1 text-label text-quiet"
                 >
                   Cancel
                 </button>

@@ -19,7 +19,7 @@ export function WhereItGoes({
     <p
       data-testid="where-it-goes"
       data-here={provider.local && provider.speech_local ? "true" : "false"}
-      className="mt-1 w-fit max-w-full rounded-full bg-neutral-900/90 px-2 py-0.5 text-xs text-neutral-200"
+      className="-mt-2 shrink-0 px-4 pb-3 text-label text-quiet"
     >
       {whereText(provider)}
     </p>

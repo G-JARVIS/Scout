@@ -1,7 +1,7 @@
 //! Scout desktop shell.
 //!
-//! Two windows, Scout's own and the orb (T3.33), the tray icon and menu (T1.27), the push-to-talk hotkey (T1.1)
-//! and the core sidecar (T1.28). Everything the user sees is drawn by the
+//! Two windows, Scout's own and the orb (T3.33), the tray icon and menu (T1.27), the
+//! push-to-talk hotkey (T1.1) and the core sidecar (T1.28). Everything the user sees is drawn by the
 //! webview; this crate only starts things and passes events on.
 
 mod hotkey;
@@ -11,6 +11,7 @@ mod sidecar;
 mod signed;
 mod tray;
 mod updates;
+mod window;
 
 /// Build and run the shell.
 ///
@@ -27,6 +28,8 @@ pub fn run() {
         .manage(sidecar::CoreProcess::default())
         .manage(hotkey::Current::default())
         .manage(orb::Orb::default())
+        .manage(tray::Tray::default())
+        .manage(window::Raised::default())
         .manage(remote::Remote::default())
         .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +46,10 @@ pub fn run() {
             orb::drop_orb,
             orb::open_scout,
             tray::quit_shell,
+            tray::tell_tray,
+            window::raise_scout,
+            window::settle_scout,
+            window::hide_scout,
             remote::remote_config,
             updates::update_status,
             updates::download_update,

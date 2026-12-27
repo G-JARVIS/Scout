@@ -154,21 +154,26 @@ describe("AC5: too long", () => {
   });
 });
 
-describe("AC8: the reply", () => {
-  it("is shown in the box while it is open", () => {
-    open({ message: "Chrome is open." });
+describe("while Scout is asking, or is not there", () => {
+  it("says why, and keeps what was typed", () => {
+    const { onSubmit, input } = open({ waiting: "Answer the question first." });
+    type(input, "open chrome");
 
-    expect(screen.getByTestId("reply").textContent).toBe("Chrome is open.");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("problem").textContent).toBe("Answer the question first.");
+    expect((input as HTMLInputElement).value).toBe("open chrome");
   });
 
-  it("is text, whatever it contains", () => {
-    // A reply may be derived from a web page, so it is displayed rather than
-    // rendered -- the same rule as the confirmation panel.
-    const injected = '<img src=x onerror="alert(1)">';
-    const { container } = open({ message: injected });
+  it("does not take the focus from a question, and has it back after", () => {
+    const props = { onSubmit: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<CommandBox {...props} waiting="Answer the question first." />);
+    expect(document.activeElement).toBe(document.body);
 
-    expect(screen.getByTestId("reply").textContent).toBe(injected);
-    expect(container.querySelector("img")).toBeNull();
+    rerender(<CommandBox {...props} />);
+
+    expect(document.activeElement).toBe(screen.getByTestId("command-input"));
   });
 });
 
@@ -287,7 +292,7 @@ describe("the box inside the shell", () => {
     expect(sent.filter((frame) => frame.type === "command.submit")).toEqual([]);
   });
 
-  it("shows a reply in the box and a clarification opens it", () => {
+  it("AC8: a question Scout asks back is shown above the box", () => {
     let deliver: (frame: unknown) => void = () => undefined;
 
     render(
@@ -317,6 +322,7 @@ describe("the box inside the shell", () => {
       });
     });
 
-    expect(screen.getByTestId("reply").textContent).toBe("Which window?");
+    expect(screen.getByTestId("reply").textContent).toContain("Which window?");
+    expect(document.activeElement).toBe(screen.getByTestId("command-input"));
   });
 });

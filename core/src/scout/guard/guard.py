@@ -32,6 +32,7 @@ restriction rather than a second source of authority.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -80,6 +81,15 @@ class ToolCall:
     @property
     def intent(self) -> str:
         return f"{self.plugin}.{self.tool}"
+
+
+WHY_IT_ASKS: Final[Mapping[Confirmation, str]] = {
+    Confirmation.VOICE_OR_CLICK: "Scout always asks before it does something like this.",
+    Confirmation.CLICK_OR_TYPED: (
+        "Scout takes only a click or a typed yes for something that cannot be undone."
+    ),
+}
+"""Under the question, for the user to read. The log has the tier."""
 
 
 class Guard:
@@ -162,13 +172,13 @@ class Guard:
             # needed a voice yes now needs a click. So does a lower tier whose
             # effect is outside Scout (ADR 0010): an address or a search is a
             # way to send what the turn just read.
-            what = call.tier.label if call.tier >= Tier.SENSITIVE else call.intent
             return Verdict(
                 outcome=Outcome.NEEDS_CONFIRMATION,
                 tier=call.tier,
                 confirmation=Confirmation.CLICK_OR_TYPED,
                 reason=(
-                    f"this turn read {', '.join(turn.untrusted_sources)}, so {what} needs a click"
+                    f"Scout read {', '.join(turn.untrusted_sources)} for this, "
+                    "so only a click or a typed yes counts."
                 ),
                 plugin=call.plugin,
                 tool=call.tool,
@@ -180,7 +190,7 @@ class Guard:
                 outcome=Outcome.NEEDS_CONFIRMATION,
                 tier=call.tier,
                 confirmation=confirmation,
-                reason=f"{call.tier.label} needs {confirmation}",
+                reason=WHY_IT_ASKS[confirmation],
                 plugin=call.plugin,
                 tool=call.tool,
                 untrusted_turn=turn.untrusted,

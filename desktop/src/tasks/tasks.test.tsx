@@ -102,12 +102,12 @@ describe("what the shell does with the core's tasks", () => {
       } as never,
     });
 
-    expect(state.tasksOpen).toBe(true);
+    expect(state.open).toBe("tasks");
   });
 
   it("closes again when the user asks", () => {
-    const open = reduce(INITIAL, { kind: "tasks.open" });
+    const open = reduce(INITIAL, { kind: "go", to: "tasks" });
 
-    expect(reduce(open, { kind: "tasks.close" }).tasksOpen).toBe(false);
+    expect(reduce(open, { kind: "go", to: "talk" }).open).toBe("talk");
   });
 });
