@@ -50,13 +50,6 @@ def test_one_slow_start_among_several_is_not_a_slow_scout() -> None:
     assert over(Measured(starts=(2.0, 29.0, 30.0), idle_mb=1.0)) != []
 
 
-def test_a_shared_runner_may_be_slower_but_not_bigger() -> None:
-    slow_and_big = measured(seconds=START_SECONDS + 5, megabytes=MEMORY_MB + 1)
-
-    assert [line for line in over(slow_and_big, seconds=30) if "start" in line] == []
-    assert len(over(slow_and_big, seconds=30)) == 1
-
-
 def test_a_core_without_models_has_a_smaller_budget() -> None:
     """Otherwise CI, which has none, would let it grow to five times its size."""
     assert over(Measured(starts=(1.0,), idle_mb=BARE_MEMORY_MB + 1, models=False)) != []

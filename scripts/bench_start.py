@@ -63,11 +63,11 @@ class Measured:
         return statistics.median(self.starts)
 
 
-def over(found: Measured, *, seconds: float = START_SECONDS) -> list[str]:
+def over(found: Measured) -> list[str]:
     """What is over its budget, one line each."""
     problems = []
-    if found.start > seconds:
-        problems.append(f"the start took {found.start:.1f} s, and the limit is {seconds:g} s")
+    if found.start > START_SECONDS:
+        problems.append(f"the start took {found.start:.1f} s, and the limit is {START_SECONDS:g} s")
     if found.idle_mb > found.memory_limit:
         problems.append(
             f"idle memory is {found.idle_mb:.0f} MB, and the limit is {found.memory_limit:.0f} MB"
@@ -129,12 +129,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exe", type=Path, help="a built core, instead of the source")
     parser.add_argument("--check", action="store_true", help="fail when over a budget")
     parser.add_argument("--no-models", action="store_true", help="start it the way a new user does")
-    parser.add_argument(
-        "--start-limit",
-        type=float,
-        default=START_SECONDS,
-        help="seconds allowed for a start on this computer, when it is not a laptop",
-    )
     chosen = parser.parse_args(argv)
     command = [str(chosen.exe)] if chosen.exe else [sys.executable, "-m", "scout"]
 
@@ -150,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         f"{'with' if found.models else 'without'} the speech models"
     )
 
-    problems = over(found, seconds=chosen.start_limit)
+    problems = over(found)
     for problem in problems:
         print(f"::error::{problem}" if chosen.check else f"over: {problem}", file=sys.stderr)
     return 1 if problems and chosen.check else 0

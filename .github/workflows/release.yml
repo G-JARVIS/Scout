@@ -163,7 +163,7 @@ jobs:
         timeout-minutes: 5
         run: >
           uv run --project core python scripts/bench_start.py
-          --exe dist/scout-core/scout-core.exe --check --no-models --start-limit 20
+          --exe dist/scout-core/scout-core.exe --check --no-models
 
       # `installMode: currentUser` in tauri.conf.json: no administrator, no
       # Program Files, nothing written outside the user's own profile

@@ -104,13 +104,12 @@ jobs:
           --cov --cov-report=term-missing --cov-report=xml
 
       # A library imported at the start costs every user a second and tens of
-      # megabytes, and no test notices. The memory budget is the specification's; a
-      # shared runner gets longer to start than a laptop does.
+      # megabytes, and no test notices. The budgets are in 07-quality.md section 2.
       - name: Start time and idle memory
         timeout-minutes: 5
         run: >
           uv run --project core python scripts/bench_start.py
-          --check --no-models --start-limit 20
+          --check --no-models
 
       - name: Upload coverage
         if: always()
