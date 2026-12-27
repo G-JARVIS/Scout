@@ -58,7 +58,8 @@ the usage dashboard (F23).
    was meant for something else is an answer. The mark for untrusted content is beside
    the buttons and never scrolls out of sight. When Scout's window is away it is
    brought in front for the question without taking the focus, and is put away again
-   when the question is over.
+   once Scout has done what was allowed. Before that it only stops being on top: a
+   draft goes back to the window behind it (F13 §4.3).
 5. **Scout's window** shows the conversation: what was said, what Scout answered, and
    each action as it runs, with Undo where the core offers it. Only what has happened
    since the window was opened is there, the last 200 entries, and dictated text never

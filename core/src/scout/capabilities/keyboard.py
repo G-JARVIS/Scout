@@ -113,8 +113,9 @@ class _WindowsDesk:
         return owner.value in (os.getpid(), os.getppid())
 
     def bring_forward(self, window: int) -> None:
-        """Ask for it. Windows allows this of a process the one in front
-        started, and ignores it otherwise, so the caller looks afterwards."""
+        """Ask for it. Windows ignores this unless the program in front allows it,
+        which the shell does when a question is answered (`window.rs`). So the
+        caller looks afterwards."""
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
         user32.SetForegroundWindow(window)
@@ -189,10 +190,14 @@ class WindowsKeyboard:
 
     def _returned_to(self, window: int) -> bool:
         front = self._desk.front()
-        if front != window and front and self._desk.is_scout(front):
-            self._desk.bring_forward(window)
+        if front and self._desk.is_scout(front):
             for _ in range(_LOOKS):
-                if self._desk.front() == window:
+                # Again each time, because the shell's leave to do it may still be on
+                # its way. Only from Scout: anywhere else is where the user went.
+                if front and self._desk.is_scout(front):
+                    self._desk.bring_forward(window)
+                front = self._desk.front()
+                if front == window or (front and not self._desk.is_scout(front)):
                     break
                 time.sleep(_BETWEEN_LOOKS)
         return self._desk.front() == window

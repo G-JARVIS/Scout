@@ -337,7 +337,37 @@ describe("a question when the window is away (F9 §4.4)", () => {
     expect(win.settle).not.toHaveBeenCalled();
 
     core.deliver("state.changed", { state: "idle", level: null, session_id: null });
-    expect(win.settle).toHaveBeenCalledTimes(1);
+    expect(win.settle.mock.calls).toEqual([[true]]);
+  });
+
+  it("stays where it is until Scout has done what was allowed", () => {
+    // F13 §4.3: a draft goes back to the window it was meant for, and the core finds
+    // that window by looking for Scout in front of it. Gone too soon, and it cannot.
+    vi.useFakeTimers();
+    const core = fakeLink();
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    render(<App link={core.link} scoutWindow={win} />);
+    core.report({ state: "running", port: 1 });
+    core.deliver("confirmation.requested", {
+      confirmation_id: "c-1",
+      command_id: "d-1",
+      plugin_id: "keyboard",
+      tool: "type",
+      summary: "Type this draft?",
+      risk_tier: 2,
+      accepts: ["click"],
+      args_preview: {},
+      untrusted: false,
+      reason: null,
+    });
+
+    allow();
+    core.deliver("state.changed", { state: "acting", level: null, session_id: null });
+    expect(win.settle).toHaveBeenCalledWith(false);
+    expect(win.settle).not.toHaveBeenCalledWith(true);
+
+    core.deliver("state.changed", { state: "idle", level: null, session_id: null });
+    expect(win.settle).toHaveBeenLastCalledWith(true);
   });
 });
 

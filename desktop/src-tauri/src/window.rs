@@ -8,7 +8,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Manager, Runtime, State};
 
+use crate::sidecar::CoreProcess;
+
 const LABEL: &str = "main";
+
+#[link(name = "user32")]
+extern "system" {
+    /// Let one other program choose the window in front, until the user next does
+    /// something. The core needs it to go back to where a draft belongs.
+    fn AllowSetForegroundWindow(process: u32) -> i32;
+}
 
 /// Whether it was a question that brought the window up, so that it goes again after.
 #[derive(Default)]
@@ -52,12 +61,26 @@ pub fn raise_scout<R: Runtime>(
     raise().map_err(|error| error.to_string())
 }
 
-/// The question is over: put the window back as it was before.
+/// The question is over, so the window need not be on top. It goes back to where it was
+/// once Scout is `done` with what was allowed, and not before: a draft is typed into the
+/// window behind this one, and the core comes back to it from here (F13 §4.3).
 #[tauri::command]
-pub fn settle_scout<R: Runtime>(app: AppHandle<R>, raised: State<'_, Raised>) {
+pub fn settle_scout<R: Runtime>(
+    app: AppHandle<R>,
+    raised: State<'_, Raised>,
+    core: State<'_, CoreProcess>,
+    done: bool,
+) {
+    if !done {
+        if let Some(id) = core.id() {
+            // SAFETY: it takes a number and touches no memory of ours. Windows ignores
+            // it unless this program is the one in front.
+            unsafe { AllowSetForegroundWindow(id) };
+        }
+    }
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.set_always_on_top(false);
-        if raised.0.swap(false, Ordering::Relaxed) {
+        if done && raised.0.swap(false, Ordering::Relaxed) {
             let _ = window.hide();
         }
     }

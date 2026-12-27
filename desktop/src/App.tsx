@@ -5,7 +5,7 @@
  * two methods, neither of which can reconnect or reach a token. `02-architecture.md`
  * §3: the shell asks the core, it never acts itself. The orb has its own window.
  */
-import { useCallback, useEffect, useReducer, type JSX } from "react";
+import { useCallback, useEffect, useReducer, useRef, type JSX } from "react";
 
 import { ActionLogPanel } from "./actions/ActionLogPanel";
 import { wireFilter } from "./actions/log";
@@ -53,7 +53,7 @@ export interface AppProps {
    */
   onCommandBox?: (open: () => void) => () => void;
   /** The window this is drawn in. A question brings it forward, and Escape puts it away. */
-  scoutWindow?: { raise(asking: boolean): void; settle(): void; hide(): void };
+  scoutWindow?: { raise(asking: boolean): void; settle(done: boolean): void; hide(): void };
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -121,13 +121,20 @@ export default function App({
   // A question has to be seen, wherever Scout's window was (F9 §4.4). A question
   // that only wants a word back is shown too, but does not stay in front.
   const asking = state.confirmation?.confirmation_id ?? null;
+  const resting = state.view === "idle" || state.view === "disconnected";
+  const raised = useRef(false);
   useEffect(() => {
-    if (scoutWindow === undefined || asking === null) return;
-    scoutWindow.raise(true);
-    return () => {
-      scoutWindow.settle();
-    };
-  }, [scoutWindow, asking]);
+    if (scoutWindow === undefined) return;
+    if (asking !== null) {
+      raised.current = true;
+      scoutWindow.raise(true);
+    } else if (raised.current) {
+      // Not away before Scout has finished: a draft is typed into the window that was
+      // in front, and the core gets back to it from this one (F13 §4.3).
+      raised.current = !resting;
+      scoutWindow.settle(resting);
+    }
+  }, [scoutWindow, asking, resting]);
   useEffect(() => {
     if (link === undefined || scoutWindow === undefined) return;
     return link.onFrame((frame) => {

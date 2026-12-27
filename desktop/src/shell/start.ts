@@ -62,8 +62,8 @@ export const scoutWindow = {
     void invoke("raise_scout", { asking });
   },
   /** A question is over: as it was before. */
-  settle: (): void => {
-    void invoke("settle_scout");
+  settle: (done: boolean): void => {
+    void invoke("settle_scout", { done });
   },
   hide: (): void => {
     void invoke("hide_scout");
