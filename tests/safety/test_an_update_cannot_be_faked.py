@@ -41,7 +41,14 @@ CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
 SHELL = ROOT / "desktop" / "src-tauri" / "src"
 KEYS = ROOT / "desktop" / "src-tauri" / "keys"
 KEY_NAMES = ("update", "config")
-NOT_OURS = {".git", ".venv", "node_modules", "target", "dist", "build", "models"}
+NOT_OURS = {".git", ".venv", "node_modules", "target", "dist", "build", "models"} | {
+    # What the tools write as they run. Python's compiled copy of this very file
+    # holds the words it looks for, joined up.
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+}
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
