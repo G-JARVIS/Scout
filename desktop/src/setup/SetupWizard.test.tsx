@@ -37,7 +37,10 @@ function fakeLink() {
   const sent: { type: string; payload: unknown }[] = [];
 
   const link: CoreLink = {
-    send: (type, payload) => sent.push({ type, payload }),
+    send: (type, payload) => {
+      sent.push({ type, payload });
+      return undefined;
+    },
     onFrame: (handler) => {
       frames.push(handler);
       return () => frames.splice(frames.indexOf(handler), 1);

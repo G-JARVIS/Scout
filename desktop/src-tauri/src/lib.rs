@@ -77,6 +77,7 @@ pub fn run() {
             }
 
             tray::install(app.handle())?;
+            window::at_start(app.handle());
             remote::load(app.handle());
             updates::watch(app.handle().clone());
 

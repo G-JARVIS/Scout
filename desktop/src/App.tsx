@@ -5,7 +5,7 @@
  * two methods, neither of which can reconnect or reach a token. `02-architecture.md`
  * §3: the shell asks the core, it never acts itself. The orb has its own window.
  */
-import { useCallback, useEffect, useReducer, useRef, type JSX } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, type JSX } from "react";
 
 import { ActionLogPanel } from "./actions/ActionLogPanel";
 import { wireFilter } from "./actions/log";
@@ -18,7 +18,11 @@ import type {
   ReminderFiredPayload,
   SettingsListedPayload,
 } from "./ipc/generated";
-import { PrivacySettings } from "./privacy/PrivacySettings";
+import { spoken } from "./settings/hotkeys";
+import { Erased } from "./settings/Privacy";
+import { SettingsScreen } from "./settings/SettingsScreen";
+import type { Hotkey } from "./shell/hotkey";
+import { applyTheme, isThemeChoice } from "./ui/theme";
 import { WhereItGoes } from "./privacy/WhereItGoes";
 import { PluginsPanel } from "./plugins/PluginsPanel";
 import { MemoryPanel } from "./memory/MemoryPanel";
@@ -53,7 +57,17 @@ export interface AppProps {
    */
   onCommandBox?: (open: () => void) => () => void;
   /** The window this is drawn in. A question brings it forward, and Escape puts it away. */
-  scoutWindow?: { raise(asking: boolean): void; settle(done: boolean): void; hide(): void };
+  scoutWindow?: {
+    raise(asking: boolean): void;
+    settle(done: boolean): void;
+    hide(): void;
+    /** In front and with the focus, for what cannot go on without the user. */
+    open(): void;
+  };
+  /** "Settings" in the tray. */
+  onSettings?: (open: () => void) => () => void;
+  /** The push-to-talk key, which Windows gives and can refuse (F18). */
+  hotkey?: Pick<Hotkey, "change" | "onProblem">;
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -73,6 +87,7 @@ export interface AppProps {
    * a Credential Manager anywhere near it.
    */
   storeProviderKey?: (provider: string, key: string) => Promise<void>;
+  removeProviderKey?: (provider: string) => Promise<void>;
   /** New versions of Scout: what is on offer, and how to take it (T3.18). */
   updates?: Updates;
 }
@@ -86,6 +101,9 @@ export default function App({
   scoutWindow,
   notify,
   storeProviderKey,
+  removeProviderKey,
+  onSettings,
+  hotkey,
   updates,
 }: AppProps): JSX.Element {
   const [state, dispatch] = useReducer(reduce, INITIAL);
@@ -117,6 +135,20 @@ export default function App({
       dispatch({ kind: "box.open" });
     });
   }, [onCommandBox]);
+
+  useEffect(
+    () =>
+      onSettings?.(() => {
+        dispatch({ kind: "go", to: "settings" });
+      }),
+    [onSettings],
+  );
+
+  const [hotkeyProblem, setHotkeyProblem] = useState<string | null>(null);
+  useEffect(() => hotkey?.onProblem(setHotkeyProblem), [hotkey]);
+
+  const theme = state.settings?.settings.find((row) => row.key === "theme")?.value;
+  useEffect(() => (isThemeChoice(theme) ? applyTheme(theme) : undefined), [theme]);
 
   // A question has to be seen, wherever Scout's window was (F9 §4.4). A question
   // that only wants a word back is shown too, but does not stay in front.
@@ -259,8 +291,7 @@ export default function App({
 
   const changeSetting = useCallback(
     (key: string, value: unknown) => {
-      dispatch({ kind: "provider.asked" });
-      link?.send("settings.set", { key, value });
+      dispatch({ kind: "setting.asked", key, id: link?.send("settings.set", { key, value }) });
     },
     [link],
   );
@@ -286,6 +317,27 @@ export default function App({
       await storeProviderKey(provider, key);
     },
     [storeProviderKey],
+  );
+
+  const removeKey = useCallback(
+    async (provider: string): Promise<void> => {
+      if (removeProviderKey === undefined) throw new Error("this build cannot remove a key");
+      await removeProviderKey(provider);
+    },
+    [removeProviderKey],
+  );
+  const lookAgain = useCallback(() => {
+    // A key was stored or removed, which the core cannot see happen.
+    link?.send("setup.refresh", {});
+  }, [link]);
+
+  const changeHotkey = useCallback(
+    async (combination: string): Promise<void> => {
+      await hotkey?.change(combination, (taken) => {
+        changeSetting("hotkey", taken);
+      });
+    },
+    [hotkey, changeSetting],
   );
 
   const undo = useCallback(
@@ -325,11 +377,23 @@ export default function App({
     };
   }, [escape]);
 
+  // Scout can start with its window closed. Setup, and a Scout that cannot start, are
+  // not things to find out by clicking.
+  const stuck = wizard || state.failed !== "";
+  useEffect(() => {
+    if (stuck) scoutWindow?.open();
+  }, [scoutWindow, stuck]);
+
   // The wizard is in front of everything while setup is outstanding: there is
   // nothing to talk to that can hear, answer or speak yet (§12).
   if (state.setup !== null && wizard) {
     return (
       <main data-testid="scout-root" className="h-full w-full">
+        {state.data.erased !== null && state.data.erased.left.length > 0 ? (
+          <div className="p-4">
+            <Erased data={state.data} />
+          </div>
+        ) : null}
         <SetupWizard
           status={state.setup}
           downloading={state.download === null ? null : downloadFraction(state)}
@@ -337,9 +401,7 @@ export default function App({
           offlineProblem={state.providerProblem}
           onSetting={changeSetting}
           onKey={storeKey}
-          onRefresh={() => {
-            link?.send("setup.refresh", {});
-          }}
+          onRefresh={lookAgain}
           onModels={() => {
             link?.send("models.ensure", {});
           }}
@@ -369,23 +431,59 @@ export default function App({
         <Conversation
           entries={state.conversation}
           partial={state.partial}
-          empty={state.failed === "" ? emptyWords(state.settings) : state.failed}
+          empty={state.failed === "" ? emptyWords(state.settings, hotkeyProblem) : state.failed}
           onUndo={undo}
         />
-      ) : open === "plugins" ? (
-        <PluginsPanel
-          plugins={state.plugins}
-          onAnswer={answerPlugin}
-          onSetEnabled={(pluginId, enabled) => {
-            link?.send("plugins.set_enabled", { plugin_id: pluginId, enabled });
+      ) : open === "settings" ? (
+        <SettingsScreen
+          section={state.section}
+          onSection={(section) => {
+            dispatch({ kind: "go", to: "settings", section });
           }}
-          onRemove={(pluginId) => {
-            link?.send("plugins.remove", { plugin_id: pluginId });
+          listed={state.settings}
+          connected={connected}
+          refused={state.settingRefused}
+          onSet={changeSetting}
+          hotkeyProblem={hotkeyProblem}
+          onHotkey={changeHotkey}
+          provider={state.provider}
+          problem={state.providerProblem}
+          onStoreKey={async (provider, key) => {
+            await storeKey(provider, key);
+            lookAgain();
           }}
-          onRescan={() => {
-            link?.send("plugins.rescan", {});
+          onRemoveKey={async (provider) => {
+            await removeKey(provider);
+            lookAgain();
           }}
-          onClose={back}
+          data={state.data}
+          onExport={() => {
+            link?.send("data.export", { scope: "all" });
+            dispatch({ kind: "data.asked", what: "export" });
+          }}
+          onErase={(scope, keys) => {
+            // The word was typed: the button that calls this is off until it was.
+            link?.send("data.erase", { scope, confirm_text: "DELETE", keys });
+            dispatch({ kind: "data.asked", what: "erase" });
+          }}
+          onForgetLastHour={() => {
+            link?.send("memories.forget_recent", { minutes: 60 });
+          }}
+          plugins={
+            <PluginsPanel
+              plugins={state.plugins}
+              onAnswer={answerPlugin}
+              onSetEnabled={(pluginId, enabled) => {
+                link?.send("plugins.set_enabled", { plugin_id: pluginId, enabled });
+              }}
+              onRemove={(pluginId) => {
+                link?.send("plugins.remove", { plugin_id: pluginId });
+              }}
+              onRescan={() => {
+                link?.send("plugins.rescan", {});
+              }}
+            />
+          }
         />
       ) : open === "memory" ? (
         <MemoryPanel
@@ -433,14 +531,7 @@ export default function App({
           onClose={back}
         />
       ) : open === "usage" ? (
-        <UsagePanel usage={state.usage} onClose={back}>
-          <PrivacySettings
-            provider={state.provider}
-            problem={state.providerProblem}
-            suggestionsOn={state.suggestionsOn}
-            onSetting={changeSetting}
-          />
-        </UsagePanel>
+        <UsagePanel usage={state.usage} onClose={back} />
       ) : (
         <TaskPanel tasks={state.tasks} onUpdate={updateTask} onClose={back} />
       )}
@@ -486,10 +577,11 @@ export default function App({
   );
 }
 
-/** How to begin, with the key as it is set now. */
-function emptyWords(settings: SettingsListedPayload | null): string {
+/** How to begin, with the key as it is set now, and only if it works. */
+function emptyWords(settings: SettingsListedPayload | null, problem: string | null): string {
   const key = settings?.settings.find((row) => row.key === "hotkey")?.value;
-  return typeof key === "string" && key !== ""
-    ? `Hold ${key} and speak, or type below.`
-    : "Hold the hotkey and speak, or type below.";
+  const name = typeof key === "string" && key !== "" ? spoken(key) : "the hotkey";
+  return problem === null
+    ? `Hold ${name} and speak, or type below.`
+    : `Type below. To speak, first choose another key in Settings: ${name} is taken.`;
 }

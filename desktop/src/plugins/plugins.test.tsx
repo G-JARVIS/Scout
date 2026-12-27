@@ -42,7 +42,6 @@ function panel(rows: PluginRow[]) {
       onSetEnabled={onSetEnabled}
       onRemove={onRemove}
       onRescan={vi.fn()}
-      onClose={vi.fn()}
     />,
   );
   return { onAnswer, onSetEnabled, onRemove };
@@ -167,7 +166,8 @@ describe("what the shell does with the core's plugin messages", () => {
       } as never,
     });
 
-    expect(state.open).toBe("plugins");
+    expect(state.open).toBe("settings");
+    expect(state.section).toBe("plugins");
     expect(state.pluginRequests["portal"]).toBe(requestId);
   });
 

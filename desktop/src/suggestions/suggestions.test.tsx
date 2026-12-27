@@ -22,6 +22,7 @@ function app(): { sent: [string, unknown][]; arrives: (type: string, payload: ob
     onStatus: () => () => undefined,
     send: (type, payload) => {
       sent.push([type, payload]);
+      return undefined;
     },
   };
   render(<App link={link} />);

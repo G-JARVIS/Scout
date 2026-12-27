@@ -11,8 +11,8 @@ const NAMES: Record<Screen, string> = {
   log: "Activity",
   tasks: "Tasks",
   memory: "Memory",
-  plugins: "Plugins",
   usage: "Usage",
+  settings: "Settings",
 };
 
 export interface TopBarProps {

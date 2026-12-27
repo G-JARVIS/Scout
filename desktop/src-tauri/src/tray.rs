@@ -17,6 +17,8 @@ pub const EVENT_MUTE: &str = "scout://set-mute";
 pub const EVENT_WAKE_WORD: &str = "scout://set-wake-word";
 
 /// Asks for Scout to stop, core first.
+/// Sent when "Settings" is chosen, once the window is open. No payload.
+pub const EVENT_SETTINGS: &str = "scout://settings";
 pub const EVENT_QUIT: &str = "scout://quit";
 
 struct Switches {
@@ -91,11 +93,21 @@ pub fn install(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let mute = item("mute", mute_words(false))?;
     let wake = item("wake", wake_words(false))?;
     let place = item("orb", "Move the orb")?;
+    let settings = item("settings", "Settings")?;
     let quit = item("quit", "Quit Scout")?;
     let line = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
-        &[&show, &line()?, &mute, &wake, &place, &line()?, &quit],
+        &[
+            &show,
+            &settings,
+            &line()?,
+            &mute,
+            &wake,
+            &place,
+            &line()?,
+            &quit,
+        ],
     )?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
@@ -133,6 +145,10 @@ pub fn install(app: &AppHandle<Wry>) -> tauri::Result<()> {
             "mute" => ask(app, EVENT_MUTE, |now| !now.muted),
             "wake" => ask(app, EVENT_WAKE_WORD, |now| !now.wake_word),
             "orb" => crate::orb::move_it(app),
+            "settings" => {
+                crate::window::open(app);
+                let _ = app.emit(EVENT_SETTINGS, ());
+            }
             "quit" => {
                 // F9 AC9: the core is asked to shut down, and both processes
                 // exit. The webview sends `shutdown` and then exits; if it

@@ -59,7 +59,8 @@ export interface ConnectOptions {
 export interface Connection {
   /** What the core reported about itself in `hello.ok`. */
   readonly hello: Extract<ToShellMessage, { type: "hello.ok" }>["payload"];
-  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): void;
+  /** Returns the frame's id, which an answer to it carries as `corr_id`. */
+  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): string;
   close(): void;
 }
 
@@ -154,7 +155,9 @@ export async function connect(options: ConnectOptions): Promise<Connection> {
       resolve({
         hello,
         send(type, payload) {
-          socket.send(JSON.stringify(envelope(type, payload)));
+          const frame = envelope(type, payload);
+          socket.send(JSON.stringify(frame));
+          return frame.id;
         },
         close() {
           deliberate = true;

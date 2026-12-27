@@ -34,7 +34,10 @@ function fakeLink() {
   const sent: { type: string; payload: unknown }[] = [];
 
   const link: CoreLink = {
-    send: (type, payload) => sent.push({ type, payload }),
+    send: (type, payload) => {
+      sent.push({ type, payload });
+      return undefined;
+    },
     onFrame: (handler) => {
       frames.push(handler);
       return () => frames.splice(frames.indexOf(handler), 1);
@@ -247,6 +250,7 @@ describe("plugins (F10 §4.3, T2.3)", () => {
     // F10 §6: there has to be a way in that no model can reach.
     render(<App link={fakeLink().link} />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
 
     expect(screen.getByTestId("plugins-panel")).toBeTruthy();
@@ -256,7 +260,7 @@ describe("plugins (F10 §4.3, T2.3)", () => {
 describe("Escape (08-design-system.md §8)", () => {
   function opened() {
     const core = fakeLink();
-    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn(), open: vi.fn() };
     render(<App link={core.link} scoutWindow={win} />);
     core.report({ state: "running", port: 1 });
     return { core, win };
@@ -317,7 +321,7 @@ describe("Escape (08-design-system.md §8)", () => {
 describe("a question when the window is away (F9 §4.4)", () => {
   it("brings it up while it is open, and puts it back after", () => {
     const core = fakeLink();
-    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn(), open: vi.fn() };
     render(<App link={core.link} scoutWindow={win} />);
     core.report({ state: "running", port: 1 });
 
@@ -345,7 +349,7 @@ describe("a question when the window is away (F9 §4.4)", () => {
     // that window by looking for Scout in front of it. Gone too soon, and it cannot.
     vi.useFakeTimers();
     const core = fakeLink();
-    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn() };
+    const win = { raise: vi.fn(), settle: vi.fn(), hide: vi.fn(), open: vi.fn() };
     render(<App link={core.link} scoutWindow={win} />);
     core.report({ state: "running", port: 1 });
     core.deliver("confirmation.requested", {

@@ -13,16 +13,15 @@ export class Hotkey {
 
   /** Why the stored key could not be taken, when it could not. */
   problem: string | null = null;
+  private readonly listeners = new Set<(problem: string | null) => void>();
 
-  constructor(
-    private readonly take: (combination: string) => Promise<unknown>,
-    private readonly save: (combination: string) => unknown,
-  ) {}
+  constructor(private readonly take: (combination: string) => Promise<unknown>) {}
 
   /** Change it. Rejects with a sentence to show, and then nothing has changed. */
-  async change(combination: string): Promise<void> {
+  async change(combination: string, save: (combination: string) => unknown): Promise<void> {
     await this.take(combination);
-    this.save(combination);
+    this.say(null);
+    save(combination);
   }
 
   /** Follow what the core says the key is, at the start and after every change. */
@@ -34,12 +33,24 @@ export class Hotkey {
     if (this.stored === null || (said === null && !refused)) return;
     void this.take(this.stored).then(
       () => {
-        this.problem = null;
+        this.say(null);
       },
       (error: unknown) => {
-        this.problem = String(error);
+        this.say(String(error));
       },
     );
+  }
+
+  /** Hear whether the key works, now and after every change. */
+  onProblem(listener: (problem: string | null) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.problem);
+    return () => this.listeners.delete(listener);
+  }
+
+  private say(problem: string | null): void {
+    this.problem = problem;
+    for (const listener of this.listeners) listener(problem);
   }
 }
 

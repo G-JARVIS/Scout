@@ -54,13 +54,18 @@ function app(): {
     },
     send: (type, payload) => {
       sent.push([type, payload]);
+      return undefined;
     },
   };
   render(<App link={link} />);
   act(() => {
     status({ state: "running", port: 1 });
   });
-  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  act(() => {
+    hear(frame("settings.listed", { settings: [{ key: "offline", value: false, applies: "now" }], providers: [] }));
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
   return {
     sent,
     arrives: (type, payload) => {
@@ -123,6 +128,10 @@ describe("the switch", () => {
     expect(shell.sent).toContainEqual(["settings.set", { key: "offline", value: true }]);
     expect(theSwitch().getAttribute("aria-checked")).toBe("false");
 
+    shell.arrives("settings.listed", {
+      settings: [{ key: "offline", value: true, applies: "now" }],
+      providers: [],
+    });
     shell.arrives("provider.changed", { ...HERE, note: "This laptop has 8 GB of memory." });
     expect(theSwitch().getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/8 GB of memory/)).toBeTruthy();

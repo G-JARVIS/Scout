@@ -37,6 +37,18 @@ export function onCommandBox(open: () => void): () => void {
   };
 }
 
+/** Subscribe to "Settings" in the tray, which has already opened the window. */
+export function onSettings(open: () => void): () => void {
+  const pending = listen("scout://settings", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
 /**
  * Store a provider key, for the fourth step of setup (T2.41).
  *
@@ -67,6 +79,9 @@ export const scoutWindow = {
   },
   hide: (): void => {
     void invoke("hide_scout");
+  },
+  open: (): void => {
+    void invoke("open_scout");
   },
 };
 
@@ -134,12 +149,7 @@ export function startShell(): {
   const tray = new TrayFollower((muted, wakeWord) => {
     void invoke("tell_tray", { muted, wakeWord });
   });
-  const hotkey = new Hotkey(
-    (combination) => invoke("set_hotkey", { combination }),
-    (value) => {
-      supervisor.send("settings.set", { key: "hotkey", value });
-    },
-  );
+  const hotkey = new Hotkey((combination) => invoke("set_hotkey", { combination }));
 
   // The tray does nothing itself; each entry asks the core through the same
   // link the interface uses (F9 §5).

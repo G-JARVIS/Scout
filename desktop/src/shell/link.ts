@@ -10,7 +10,8 @@ import type { ToCoreMessage } from "../ipc/generated";
 import type { Status, Supervisor } from "../core/supervisor";
 
 export interface CoreLink {
-  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): void;
+  /** Returns the frame's id, or nothing when there is no core to send it to. */
+  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): string | undefined;
   /** Hear every frame. Returns an unsubscribe function. */
   onFrame(handler: (frame: UnknownFrame) => void): () => void;
   /** Hear whether the core is there. Returns an unsubscribe function. */
@@ -43,8 +44,8 @@ export class SupervisorLink implements CoreLink {
     for (const handler of this.statusHandlers) handler(status);
   };
 
-  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): void {
-    this.supervisor?.send(type, payload);
+  send<T extends ToCoreMessage>(type: T["type"], payload: T["payload"]): string | undefined {
+    return this.supervisor?.send(type, payload);
   }
 
   onFrame(handler: (frame: UnknownFrame) => void): () => void {

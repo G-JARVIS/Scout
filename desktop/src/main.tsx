@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import {
   onCommandBox,
+  onSettings,
+  removeProviderKey,
   scoutWindow,
   startShell,
   storeProviderKey,
@@ -22,7 +24,7 @@ applyTheme("dark");
 
 // The core is started before the interface is drawn, so the orb's first state
 // is the real one rather than a guess that has to be corrected.
-const { link, updates } = startShell();
+const { link, updates, hotkey } = startShell();
 
 createRoot(container).render(
   <StrictMode>
@@ -31,6 +33,9 @@ createRoot(container).render(
       onCommandBox={onCommandBox}
       scoutWindow={scoutWindow}
       storeProviderKey={storeProviderKey}
+      removeProviderKey={removeProviderKey}
+      onSettings={onSettings}
+      hotkey={hotkey}
       updates={updates}
       notify={(title, body) => {
         void notifyReminder(title, body);

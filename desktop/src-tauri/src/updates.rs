@@ -54,6 +54,12 @@ pub struct Status {
     too_old: bool,
 }
 
+/// The user's `config.toml`, or nothing before there is one.
+pub fn config_text<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let folder = app.path().config_dir().ok()?;
+    std::fs::read_to_string(folder.join("Scout").join("config.toml")).ok()
+}
+
 /// Which releases to look at, from the user's `config.toml`.
 fn channel(config: &str) -> &'static str {
     let chosen = config
@@ -102,12 +108,7 @@ pub fn watch<R: Runtime>(app: AppHandle<R>) {
 async fn look<R: Runtime>(app: &AppHandle<R>) {
     remote::refresh(app, SITE).await;
 
-    let config = app
-        .path()
-        .config_dir()
-        .ok()
-        .and_then(|dir| std::fs::read_to_string(dir.join("Scout").join("config.toml")).ok())
-        .unwrap_or_default();
+    let config = config_text(app).unwrap_or_default();
     if !UPDATE_KEY.trim().is_empty() {
         match find(app, UPDATE_KEY, SITE, channel(&config)).await {
             Ok(found) => {
