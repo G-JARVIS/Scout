@@ -294,13 +294,17 @@ async def test_a_reminder_that_comes_due_with_nobody_connected_is_kept(
 async def test_a_reminder_the_shell_heard_on_time_is_not_said_again(
     connection: Connection, running: Running
 ) -> None:
-    """The other side of keeping them: one that did arrive is finished with."""
-    a_task(
-        connection, "take the dal off", remind_at=datetime.now(UTC) + timedelta(milliseconds=500)
-    )
+    """The other side of keeping them: one that did arrive is finished with.
 
+    Set once the shell is there. Set before, it was a race against the start of the
+    whole core, which a busy machine lost.
+    """
     async with running() as session:
-        async with a_shell(session) as client, asyncio.timeout(5):
+        reminders = session.reminders
+        assert reminders is not None
+        async with a_shell(session) as client, asyncio.timeout(10):
+            soon = datetime.now(UTC) + timedelta(milliseconds=300)
+            reminders.schedule(a_task(connection, "take the dal off", remind_at=soon))
             while (frame := json.loads(await client.recv()))["type"] != "reminder.fired":
                 pass
         async with a_shell(session) as client:
