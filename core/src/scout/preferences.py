@@ -48,6 +48,7 @@ APPLIES: Final[dict[str, Applies]] = {
     "timezone": "next_start",
     "hotkey": "now",
     "theme": "now",
+    "orb_position": "now",
     "start_at_login": "now",
     "start_minimised": "next_start",
     "briefing": "next_start",

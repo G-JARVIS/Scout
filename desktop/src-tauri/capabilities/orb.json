@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "orb",
+  "description": "The orb's window listens for what to draw, and is given nothing else of Tauri's own.",
+  "windows": ["orb"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

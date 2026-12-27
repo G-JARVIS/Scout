@@ -36,10 +36,17 @@ the usage dashboard (F23).
    `listening`, `transcribing`, `acting`, `speaking`, `idle`; with a model it is
    `thinking` before each action and after it, and `confirming` while a question
    is open.
-2. The orb is always on top, click-through when idle, and draggable. Its
-   position persists between launches.
+2. The orb is a small window of its own, always on top. It can never take the
+   focus, so it does not change which window a command is about. While Scout is
+   idle, clicks go through it to the window underneath. In every other state a
+   click on it opens Scout's own window. "Move the orb" in the tray makes it
+   draggable until it is let go; where it was left is the setting
+   `orb_position`. A place on a screen that is no longer there is not used: the
+   orb goes back to its corner, bottom right, above the taskbar.
 3. The tray menu offers: open the panel, mute or unmute the microphone, enable
-   or disable the wake word, and quit.
+   or disable the wake word, move the orb, and quit. Closing Scout's window puts
+   it away and leaves Scout running, because the connection to the core lives in
+   it; quit is what ends Scout.
 4. `confirmation.requested` opens the confirmation panel showing the one-line
    question, which names the action and its target; the plugin and tool the core
    will run; the risk tier; why the Guard asked; the masked `args_preview`; and
@@ -93,7 +100,7 @@ guarantees, so it has rules of its own:
   visibly distinct state for it.
 - **AC3.** Given the orb is idle, when the user clicks through it, then the click
   reaches the window underneath.
-- **AC4.** Given the user drags the orb, when Scout restarts, then it reappears
+- **AC4.** Given the user chose "Move the orb" and dragged it, when Scout restarts, then it reappears
   where it was left.
 - **AC5.** Given a T2 confirmation with `accepts: ["click", "voice"]`, when the
   panel opens, then both options are offered and the masked preview is shown.
@@ -143,20 +150,18 @@ orb must show and the panel it must open.
 
 ## 12. Open questions
 
-- The design spec describes orb states but no colours or shapes. The seven
-  states need a visual language before the UI can be reviewed.
-- Click-through while idle and draggable at the same time is a conflict: the
-  user needs a modifier or an edge to grab. Undecided.
-- Whether the panel is a separate window or an expansion of the orb is a UI
-  decision this spec leaves open.
+- ~~The design spec describes orb states but no colours or shapes.~~ **Answered in
+  T3.33:** `08-design-system.md` §4.
+- ~~Click-through while idle and draggable at the same time is a conflict.~~
+  **Answered in T3.33:** "Move the orb" in the tray, so that an orb in the way of
+  a button never swallows the click by accident.
+- ~~Whether the panel is a separate window or an expansion of the orb.~~ **Answered
+  in T3.33:** a separate window. The orb cannot take the focus, and a question
+  that is answered with a key has to.
 - ~~"Disconnected" is not one of the protocol's seven states.~~ **Answered in
   T1.26:** an eighth local state in the shell. The core cannot send a frame
   saying it is gone, so only the shell can know, and a protocol state nobody
   could ever send would be a field that is always a lie.
-- The visual language is still open: `orb/state.ts` carries a placeholder
-  mapping with distinct hues and one rule — motion only while something is
-  happening — so the states are distinguishable in review. The colours are
-  expected to change.
 - Quitting has no shell-to-core message: `shutdown` travels core → shell, and
   the core is the shell's child, so AC9 is met by stopping the child and then
   exiting. If the core should ever outlive a shell restart, the protocol needs

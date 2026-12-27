@@ -1,0 +1,55 @@
+/* The orb's own window: nothing in it but the orb, on whatever is behind it. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+#orb {
+  width: 100vmin;
+  height: 100vmin;
+}
+
+/* A computer without WebGL still shows the state, by colour. */
+#orb.flat {
+  width: 45vmin;
+  height: 45vmin;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+}
+#orb.flat[data-state="idle"] {
+  opacity: 0.6;
+}
+#orb.flat[data-state="confirming"] {
+  background: #f5b041;
+}
+#orb.flat[data-state="disconnected"] {
+  background: #70707d;
+}
+
+body.moving {
+  cursor: grab;
+  border-radius: 16px;
+  outline: 1px solid rgb(255 255 255 / 40%);
+  outline-offset: -1px;
+  background: rgb(11 11 15 / 72%);
+}
+
+#moving {
+  position: absolute;
+  bottom: 8px;
+  margin: 0;
+  color: #f4f4f6;
+  font:
+    12px/1.5 "Segoe UI",
+    sans-serif;
+}

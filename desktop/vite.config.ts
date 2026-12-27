@@ -15,6 +15,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: true,
+    // Scout's own window, and the orb's (F9).
+    rollupOptions: { input: ["index.html", "orb.html"] },
   },
   test: {
     environment: "jsdom",

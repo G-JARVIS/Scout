@@ -76,10 +76,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let memory = MenuItem::with_id(app, "memory", "What Scout remembers", true, None::<&str>)?;
     let log = MenuItem::with_id(app, "log", "What Scout did", true, None::<&str>)?;
     let usage = MenuItem::with_id(app, "usage", "Usage and privacy", true, None::<&str>)?;
+    let place = MenuItem::with_id(app, "orb", "Move the orb", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&show, &mute, &wake, &plugins, &memory, &log, &usage, &quit],
+        &[
+            &show, &mute, &wake, &plugins, &memory, &log, &usage, &place, &quit,
+        ],
     )?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
@@ -89,6 +92,8 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let muted = Arc::new(AtomicBool::new(false));
     let wake_word = Arc::new(AtomicBool::new(true));
 
+    // The only place it is made: naming it in `tauri.conf.json` as well puts a second
+    // icon in the tray, one that does nothing.
     TrayIconBuilder::with_id("scout-tray")
         .icon(icon)
         .tooltip("Scout")
@@ -152,6 +157,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     let _ = window.set_focus();
                 }
             }
+            "orb" => crate::orb::move_it(app),
             "quit" => {
                 // F9 AC9: the core is asked to shut down, and both processes
                 // exit. The webview sends `shutdown` and then exits; if it

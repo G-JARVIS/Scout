@@ -1,10 +1,11 @@
 //! Scout desktop shell.
 //!
-//! One window, the tray icon and menu (T1.27), the push-to-talk hotkey (T1.1)
+//! Two windows, Scout's own and the orb (T3.33), the tray icon and menu (T1.27), the push-to-talk hotkey (T1.1)
 //! and the core sidecar (T1.28). Everything the user sees is drawn by the
 //! webview; this crate only starts things and passes events on.
 
 mod hotkey;
+mod orb;
 mod remote;
 mod sidecar;
 mod signed;
@@ -25,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(sidecar::CoreProcess::default())
         .manage(hotkey::Current::default())
+        .manage(orb::Orb::default())
         .manage(remote::Remote::default())
         .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
@@ -33,6 +35,13 @@ pub fn run() {
             sidecar::store_provider_key,
             sidecar::remove_provider_key,
             hotkey::set_hotkey,
+            orb::show_orb,
+            orb::orb_now,
+            orb::place_orb,
+            orb::grab_orb,
+            orb::drag_orb,
+            orb::drop_orb,
+            orb::open_scout,
             tray::quit_shell,
             remote::remote_config,
             updates::update_status,
@@ -55,11 +64,26 @@ pub fn run() {
                 eprintln!("scout: command box hotkey unavailable: {error}");
             }
 
+            // Scout answers without its orb too, in its own window.
+            if let Err(error) = orb::create(app.handle()) {
+                eprintln!("scout: the orb cannot be shown: {error}");
+            }
+
             tray::install(app.handle())?;
             remote::load(app.handle());
             updates::watch(app.handle().clone());
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing Scout's window puts it away. The connection to the core lives
+            // in it, and Quit in the tray is what ends Scout (F9 §4.3).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if window.label() == "main" {
+                    let _ = window.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("failed to start the Scout shell");
