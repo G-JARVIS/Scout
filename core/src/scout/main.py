@@ -31,7 +31,7 @@ import time
 from asyncio import AbstractEventLoop
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -115,8 +115,9 @@ from scout.ipc.messages import (
 from scout.log import close_log_file, configure_logging, get_logger
 from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
+from scout.memory.notice import Noticer
 from scout.modes import ModeRunner
-from scout.pipeline import Outcomes, Pipeline
+from scout.pipeline import REMEMBER, Outcomes, Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
 from scout.router import Decision, RuleRouter
 from scout.scheduler import Reminders
@@ -356,6 +357,8 @@ class _Session:
         self.server: IpcServer | None = None
         self.pipeline: Pipeline | None = None
         self.modes: ModeRunner | None = None
+        self._guard: Guard | None = None
+        self._noticer = Noticer()
         self.plugins: PluginRegistry | None = None
         self.memory: Keeper | None = None
         #: Which plugin each outstanding approval request is about (F10 §4.3).
@@ -402,6 +405,7 @@ class _Session:
         self._config_file = paths.config_file
 
         guard = Guard()
+        self._guard = guard
         self._folders = GrantedFolders(settings.file_folders, private=(paths.roaming, paths.local))
         host = PluginHost(guard, _capabilities(paths.cache_dir, self._folders))
         # Nothing is loaded by constructing this: `start()` discovers, and a
@@ -685,8 +689,7 @@ class _Session:
         F15 §4.2's second path in: "a proposal Scout makes at the end of a turn
         that the user approves". This is the core's side of it -- the proposal
         is held, the shell is told, and `memory.approved` decides. What is
-        worth proposing, at the end of which turn, is not decided here and is
-        not decided yet (T3.21).
+        worth proposing is `scout.memory.notice`'s to say (§4.8).
 
         Returns:
             The proposal, or None where the line may not be saved at all --
@@ -1029,6 +1032,41 @@ class _Session:
                 await self.suggestions.after(outcomes, decision)
             except DatabaseError as error:
                 log.warning("suggestion.not_offered", problem=error)
+        await self._notice(outcomes)
+
+    async def _notice(self, outcomes: Outcomes) -> None:
+        """Offer to remember something the user said in passing (F15 §4.8).
+
+        Only after the brain's own turns, which are where people explain themselves,
+        and which never end with a suggestion as well. Only what the user said is
+        looked at, whatever the turn went on to read.
+        """
+        if (
+            self.memory is None
+            or self._settings is None
+            or not self._settings.suggestions
+            or outcomes.route != "llm"
+            or outcomes.status != "ok"
+            or outcomes.offered_memory
+            or self._forbidden(REMEMBER)
+        ):
+            return
+        line = self._noticer.notice(outcomes.transcript)
+        if line is None:
+            return
+        started = self.memory.now() - timedelta(milliseconds=outcomes.total_ms)
+        try:
+            if self.memory.saved_since(started) or self.memory.knows(line.content):
+                return
+            if await self.propose_memory(line.content, kind=line.kind) is not None:
+                self._noticer.offered(line)
+        except DatabaseError as error:
+            log.warning("memory.not_offered", problem=error)
+
+    def _forbidden(self, tool: str) -> bool:
+        """Whether the mode that is on leaves this tool out."""
+        allowed = None if self._guard is None else self._guard.allowed_tools
+        return allowed is not None and tool not in allowed
 
     async def _count(self, outcomes: Outcomes) -> None:
         """Count a command, and say so to an open dashboard (F23 §4.1)."""

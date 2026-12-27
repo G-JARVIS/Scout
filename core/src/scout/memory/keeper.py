@@ -19,6 +19,7 @@ is allowed is decided below it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -184,6 +185,22 @@ class Keeper:
         self._proposals[proposal.id] = proposal
         log.info("memory.proposed", proposal_id=proposal.id, kind=kind, read_from=source)
         return proposal
+
+    def knows(self, line: str) -> bool:
+        """Whether one memory already has every word of this line that matters.
+
+        For Scout's own offers (§4.8): asking to keep what was kept is a question
+        with nothing in it. The words are compared and nothing is looked up, so this
+        does not count as using a memory.
+        """
+        words = _words(line)
+        return bool(words) and any(
+            words <= _words(row.content) for row in self._store.memories.all()
+        )
+
+    def saved_since(self, moment: datetime) -> bool:
+        """Whether anything was saved from that moment on."""
+        return bool(self._store.memories.created_since(moment))
 
     def pending(self, proposal_id: str) -> Proposal | None:
         """A proposal that has not been answered."""
@@ -372,6 +389,10 @@ class Keeper:
     async def _announce(self) -> None:
         if self._changed is not None:
             await self._changed()
+
+
+def _words(line: str) -> set[str]:
+    return {word for word in re.findall(r"\w+", line.casefold()) if len(word) > SHORT_WORD}
 
 
 def _kind(value: str) -> Kind:
