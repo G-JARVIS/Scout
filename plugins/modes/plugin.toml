@@ -13,6 +13,8 @@ permissions = ["modes"]
 name = "start_mode"
 description = "Start a workspace mode by name, for example study or focus"
 risk_tier = 1
+# It runs the mode's steps, which open applications and pages (ADR 0010).
+outside_effect = true
 undoable = true
 phrases = [
     "start {name} mode",
@@ -28,6 +30,8 @@ name = { type = "string", maxLength = 64 }
 name = "stop_mode"
 description = "Leave the mode that is on. Nothing it opened is closed"
 risk_tier = 1
+# It lifts the mode's limit on what may be called for the rest of the turn.
+outside_effect = true
 undoable = false
 phrases = [
     "stop the mode",

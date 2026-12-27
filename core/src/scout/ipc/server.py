@@ -53,6 +53,9 @@ __all__ = [
 
 log = get_logger(__name__)
 
+MAX_WAITING: Final = 8
+"""How many connections may be waiting to say `hello`. The shell needs one."""
+
 TOKEN_VARIABLE: Final = "SCOUT_IPC_TOKEN"  # noqa: S105 - the variable's name, not a token
 PORT_LINE: Final = "SCOUT_IPC_PORT"
 SHELL_ORIGIN: Final = "http://tauri.localhost"
@@ -113,7 +116,7 @@ class IpcServer:
         offline: Callable[[], bool] = lambda: False,
     ) -> None:
         self._on_frame = on_frame
-        self._token = token if token is not None else os.environ.get(TOKEN_VARIABLE, "")
+        self._token = token if token is not None else read_token_from_environment()
         if len(self._token) < MIN_TOKEN_LENGTH:
             raise TokenMissingError(
                 f"{TOKEN_VARIABLE} is missing or too short; "
@@ -123,6 +126,8 @@ class IpcServer:
         self._offline = offline
         self._server: Server | None = None
         self._connection: ServerConnection | None = None
+        self._admitted = False
+        self._waiting = 0
         self._closed = asyncio.Event()
 
     @property
@@ -212,13 +217,11 @@ class IpcServer:
         return None
 
     async def _serve(self, connection: ServerConnection) -> None:
-        if self._connection is not None:
-            # `05-ipc-protocol.md` §2: one client. A second shell is not
-            # queued; the first one is the session.
-            await connection.close(CloseCode.ALREADY_CONNECTED, "")
-            log.warning("ipc.second_client_rejected")
+        if self._taken() or self._waiting >= MAX_WAITING:
+            await self._turn_away(connection)
             return
 
+        self._waiting += 1
         try:
             first = await asyncio.wait_for(connection.recv(), timeout=HANDSHAKE_SECONDS)
         except TimeoutError:
@@ -227,21 +230,40 @@ class IpcServer:
             return
         except ConnectionClosed:
             return
+        finally:
+            self._waiting -= 1
 
         hello = await self._accept(connection, first)
         if hello is None:
             return
+        if self._taken():
+            # Another one said its own `hello` while this one was waiting.
+            await self._turn_away(connection)
+            return
 
-        self._connection = connection
-        log.info("ipc.connected")
+        self._admitted = True
         try:
+            await connection.send(self._hello_ok(hello).model_dump_json())
+            self._connection = connection
+            log.info("ipc.connected")
             # After `hello.ok` and with the connection in place, so whatever the
             # core sends in answer reaches the shell, and reaches it second.
             await self._on_frame(hello)
             await self._read(connection)
         finally:
             self._connection = None
+            self._admitted = False
             log.info("ipc.disconnected")
+
+    def _taken(self) -> bool:
+        """Whether there is a shell. Asked again after every wait."""
+        return self._admitted
+
+    async def _turn_away(self, connection: ServerConnection) -> None:
+        """`05-ipc-protocol.md` §2: one client. A second shell is not queued;
+        the first one is the session."""
+        await connection.close(CloseCode.ALREADY_CONNECTED, "")
+        log.warning("ipc.second_client_rejected")
 
     async def _accept(self, connection: ServerConnection, raw: str | bytes) -> Hello | None:
         """Check the first frame. Returns it, or None if the connection is over."""
@@ -277,7 +299,6 @@ class IpcServer:
             log.warning("ipc.bad_token", client=frame.payload.client)
             return None
 
-        await connection.send(self._hello_ok(frame).model_dump_json())
         return frame
 
     def _hello_ok(self, hello: Hello) -> Frame:
@@ -313,9 +334,9 @@ class IpcServer:
 
 
 def read_token_from_environment() -> str:
-    """The token the shell passed, or an empty string.
+    """The token the shell passed, or an empty string. It can be read once.
 
-    Here rather than inline so that exactly one place reads it, and so nothing
-    else is tempted to log what it found.
+    Taken out as it is read: a program Scout starts is given a copy of the
+    environment, and an application the user named has no use for the token.
     """
-    return os.environ.get(TOKEN_VARIABLE, "")
+    return os.environ.pop(TOKEN_VARIABLE, "")

@@ -66,7 +66,7 @@ pub fn start_core(
 
     stop_core(state.clone())?;
 
-    let (program, args) = core_command(&app);
+    let (program, args) = core_command(&app)?;
     let mut child = Command::new(&program)
         .args(&args)
         .env("SCOUT_IPC_TOKEN", &token)
@@ -179,36 +179,53 @@ fn is_running(pid: u32) -> bool {
 
 /// How to start the core on this machine.
 ///
-/// In a bundle the core is a sidecar binary beside the shell. In a checkout
-/// there is no bundle, so `python -m scout` from the project's environment is
-/// the fallback, and `SCOUT_CORE_EXE` overrides both for anyone testing a
-/// build of the core against a checkout of the shell.
-fn core_command(app: &AppHandle) -> (String, Vec<String>) {
-    if let Ok(path) = std::env::var("SCOUT_CORE_EXE") {
-        if !path.is_empty() {
-            return (path, Vec::new());
-        }
-    }
-
-    if let Ok(dir) = app.path().resource_dir() {
-        // Two places, because an installed Scout and a locally bundled one put
-        // it differently: `core/` is where the installer's resource mapping
-        // lands PyInstaller's folder (T2.41), and the resource root is where a
-        // single copied executable sits.
-        for candidate in [
+/// In a bundle the core is a sidecar binary beside the shell. A checkout has no
+/// bundle, so a development build also knows `python -m scout`, and
+/// `SCOUT_CORE_EXE` for testing a built core against a checkout of the shell.
+fn core_command(app: &AppHandle) -> Result<(String, Vec<String>), String> {
+    // Two places, because an installed Scout and a locally bundled one put it
+    // differently: `core/` is where the installer's resource mapping lands
+    // PyInstaller's folder (T2.41), and the resource root is where a single
+    // copied executable sits.
+    let bundled = app.path().resource_dir().ok().and_then(|dir| {
+        [
             dir.join("core").join("scout-core.exe"),
             dir.join("scout-core.exe"),
-        ] {
-            if candidate.is_file() {
-                return (candidate.to_string_lossy().into_owned(), Vec::new());
-            }
+        ]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .map(|found| found.to_string_lossy().into_owned())
+    });
+    let named = std::env::var("SCOUT_CORE_EXE").ok();
+    choose_core(cfg!(debug_assertions), named, bundled)
+}
+
+/// Which core to start, given what was found.
+///
+/// Whatever is started is handed the token, and any key the user pastes. So an
+/// installed Scout starts the core it was installed with or none at all: a
+/// variable or a `python` on the search path is something another program can
+/// put there.
+fn choose_core(
+    development: bool,
+    named: Option<String>,
+    bundled: Option<String>,
+) -> Result<(String, Vec<String>), String> {
+    if development {
+        if let Some(path) = named.filter(|path| !path.is_empty()) {
+            return Ok((path, Vec::new()));
         }
     }
-
-    (
-        "python".to_string(),
-        vec!["-m".to_string(), "scout".to_string()],
-    )
+    if let Some(path) = bundled {
+        return Ok((path, Vec::new()));
+    }
+    if development {
+        return Ok((
+            "python".to_string(),
+            vec!["-m".to_string(), "scout".to_string()],
+        ));
+    }
+    Err("part of Scout is missing. Install Scout again to repair it".to_string())
 }
 
 /// Store a provider key, through the core's own Credential Manager path (T2.41).
@@ -247,7 +264,7 @@ pub fn store_provider_key(app: AppHandle, provider: String, key: String) -> Resu
         return Err(format!("{provider} is not a provider name"));
     }
 
-    let (program, mut args) = core_command(&app);
+    let (program, mut args) = core_command(&app)?;
     args.extend([
         "keys".to_string(),
         "set".to_string(),
@@ -285,5 +302,32 @@ pub fn store_provider_key(app: AppHandle, provider: String, key: String) -> Resu
             "the core could not store the key (exit {})",
             status.code().unwrap_or(-1)
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_core;
+
+    fn some(path: &str) -> Option<String> {
+        Some(path.to_string())
+    }
+
+    #[test]
+    fn an_installed_scout_starts_only_the_core_it_came_with() {
+        let chosen = choose_core(false, some("planted.exe"), some("scout-core.exe"));
+        assert_eq!(chosen, Ok(("scout-core.exe".to_string(), Vec::new())));
+
+        assert!(choose_core(false, some("planted.exe"), None).is_err());
+        assert!(choose_core(false, None, None).is_err());
+    }
+
+    #[test]
+    fn a_checkout_may_name_another_or_use_python() {
+        let chosen = choose_core(true, some("mine.exe"), some("scout-core.exe"));
+        assert_eq!(chosen, Ok(("mine.exe".to_string(), Vec::new())));
+
+        let (program, _) = choose_core(true, some(""), None).expect("a checkout has python");
+        assert_eq!(program, "python");
     }
 }

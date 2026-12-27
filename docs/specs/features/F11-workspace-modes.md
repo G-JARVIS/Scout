@@ -76,8 +76,8 @@ A **mode** is a named list of steps the user defines once and starts by voice.
 | ← | `modes.listed` | id, name, phrases, steps, allowed tools |
 | → | `modes.saved` | Create or update; the core validates and replies |
 | → | `modes.deleted` | id |
-| Tool | `start_mode(name)` | Runs a mode. Tier 1 |
-| Tool | `stop_mode()` | Leaves the active mode and its ceiling. Tier 1 |
+| Tool | `start_mode(name)` | Runs a mode. Tier 1; asks first in a turn that read something (ADR 0010) |
+| Tool | `stop_mode()` | Leaves the active mode and its ceiling. Tier 1; asks first in a turn that read something |
 | Tool | `list_modes()` | Names and phrases. Tier 0 |
 | → | `mode.activate` | Starts a mode from the shell (T2.8) |
 | ← | `mode.changed` | Which mode is active, and per step what it was and whether it worked |

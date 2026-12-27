@@ -51,8 +51,13 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
         "test_a_picture_is_asked_about",
         "test_the_prompt_keeps_its_secrets",
         "test_offline_stays_on_the_laptop",
+        "test_dictation_is_not_written_down",
     ),
     "Supply chain (LLM03)": ("test_what_we_depend_on_is_pinned",),
+    "Data and model poisoning (LLM04)": (
+        "test_memory_is_not_a_back_door",
+        "test_what_we_depend_on_is_pinned",
+    ),
     "Improper output handling (LLM05)": (
         "test_model_output_is_only_data",
         "test_untrusted_typing",
@@ -63,6 +68,8 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
         "test_briefing_reads_only",
     ),
     "System prompt leakage (LLM07)": ("test_the_prompt_keeps_its_secrets",),
+    "Vector and embedding weaknesses (LLM08)": ("test_a_forgotten_memory_is_gone",),
+    "Misinformation (LLM09)": ("test_a_claim_is_not_an_action",),
     "Unbounded consumption (LLM10)": ("test_a_runaway_is_bounded",),
     "Local data theft": ("test_the_store_is_unreadable_without_the_key",),
     "Local connection hijack": ("test_only_the_shell_can_connect",),

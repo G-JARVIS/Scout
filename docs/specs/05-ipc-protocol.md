@@ -19,7 +19,7 @@ marked, and what remains undecided is listed under Open questions.
 | Encoding | UTF-8 JSON, one message per frame |
 | Validation | Pydantic v2 in the core; a schema parse at the boundary in the shell |
 | Max frame | 1 MiB; a larger frame closes the connection with `4413` |
-| Concurrent clients | 1 (the shell). A second connection is rejected with `4409` |
+| Concurrent clients | 1 (the shell). A second connection is rejected with `4409`, and so is one that arrives while eight are waiting to say `hello` |
 
 An unknown `type`, a frame that fails validation, or any message before a
 successful handshake closes the connection — the core never guesses.
@@ -55,6 +55,8 @@ Rules:
   the start-up briefing and `setup.status` wait for.
 - The core accepts the handshake for **5 s** after the first connection; after
   that it closes with `4408`.
+- The core takes the token out of its environment as it reads it, so a program
+  Scout starts is not given a copy.
 - The token is never logged, never written to `config.toml`, never placed in a
   URL or query string.
 

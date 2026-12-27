@@ -77,7 +77,10 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let log = MenuItem::with_id(app, "log", "What Scout did", true, None::<&str>)?;
     let usage = MenuItem::with_id(app, "usage", "Usage and privacy", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &memory, &log, &usage, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show, &mute, &wake, &plugins, &memory, &log, &usage, &quit],
+    )?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
         tauri::Error::InvalidIcon(std::io::Error::other("no default window icon"))

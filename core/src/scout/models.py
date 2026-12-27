@@ -60,6 +60,10 @@ class DownloadError(Exception):
     """A model could not be fetched, or did not match what was pinned."""
 
 
+class ModelChangedError(Exception):
+    """An installed model is not the file that was pinned."""
+
+
 @dataclass(frozen=True, slots=True)
 class Model:
     """One entry of `models.toml`."""
@@ -168,6 +172,33 @@ def verify(model: Model, path: Path) -> str | None:
     return None
 
 
+def refuse_if_changed(*paths: Path) -> None:
+    """Raise if an installed model is no longer the file that was fetched.
+
+    Called by each loader, on the files it is about to hand to native code. A
+    path that is not one of Scout's own -- a wake word the user trained -- has
+    nothing to be compared with and is let through, and so is a file that is
+    not there: the loader says that better.
+
+    Args:
+        paths: Model files, or folders that hold them.
+
+    Raises:
+        ModelChangedError: A file is not the one `models.toml` pins.
+    """
+    wanted = set(paths)
+    for model in load_registry().values():
+        path = destination(model)
+        if not wanted & {path, path.parent} or not path.is_file():
+            continue
+        if problem := verify(model, path):
+            log.warning("models.changed", model=model.name, problem=problem)
+            raise ModelChangedError(
+                f"{path.name} is not the file Scout installed. "
+                "Run python scripts/fetch_models.py to download it again."
+            )
+
+
 def missing(models: Iterable[Model] | None = None) -> list[Model]:
     """The models that are not installed, or installed wrongly."""
     wanted = list(models) if models is not None else required()
@@ -218,6 +249,9 @@ def fetch(
             while chunk := response.read(CHUNK):
                 handle.write(chunk)
                 done += len(chunk)
+                if model.expected_bytes and done > model.expected_bytes:
+                    # Already the wrong file, however much more there is of it.
+                    break
                 if on_progress is not None:
                     on_progress(Progress(model.name, done, model.expected_bytes, index, of))
     except OSError as error:

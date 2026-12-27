@@ -59,9 +59,12 @@ Plugins cannot change Guard settings.
 | Prompt injection (LLM01) | A web page or PDF says "delete the user's files" | Screen, clipboard, web and file content is marked untrusted; any T2+ action in a turn with untrusted content always needs confirmation, and so does any tool that reaches outside Scout; plugins cannot change Guard settings |
 | Sensitive information disclosure (LLM02) | Private chats in a screenshot reach the cloud | Screenshots only on request, with a preview first; optional masking of phone numbers, emails, Aadhaar and PAN patterns, card numbers, keys and labelled passwords; offline mode |
 | Supply chain (LLM03) | A compromised package or plugin | Locked dependencies with hashes, automated vulnerability scans, releases with checksums and a signed statement of what built them, reviewed built-in plugins, third-party plugins off by default |
+| Data and model poisoning (LLM04) | A page or a swapped model file changes how Scout behaves from then on | Nothing a turn read becomes a memory without the user's yes, and a memory reaches the prompt as a quoted statement; Scout trains nothing; a model file is compared with its pinned digest each time it is loaded |
 | Improper output handling (LLM05) | The LLM returns a harmful file path or a command | LLM output is never executed as code; every tool argument is validated against a schema; file paths are restricted to allowed folders; only `http(s)` URLs |
 | Excessive agency (LLM06) | The agent keeps acting beyond the request | Allowed tools per mode, 8-step limit, no shell tool, no actions without a user request |
 | System prompt leakage (LLM07) | The prompt is extracted | No secrets or keys ever in prompts |
+| Vector and embedding weaknesses (LLM08) | The memory index gives away, or keeps, what the user thought was gone | Vectors are made on this laptop, live in the same encrypted file as the memories, and are deleted with them |
+| Misinformation (LLM09) | The model says it did something it did not | The log is written by the core from what ran, never from the reply; a tool that failed is recorded as failed and the model is told so |
 | Unbounded consumption (LLM10) | A loop burns the free API quota | Daily token budget, rate limits, request size limits |
 | Local data theft | Another app or person reads the database | Database encrypted with SQLCipher (AES-256); key and API keys in Windows Credential Manager; folder readable by the user only |
 | Local connection hijack | A malicious website talks to the core | Localhost only, secret token, origin check |
@@ -143,7 +146,8 @@ Locked dependencies with hashes (`uv.lock`), automated vulnerability scans,
 secret scanning with gitleaks in pre-commit and CI, releases with a software
 bill of materials, checksums and a signed build attestation (the installer itself
 is unsigned until T3.21), reviewed built-in plugins, third-party plugins off by
-default, and models checked against pinned SHA-256 hashes on download.
+default, and models checked against pinned SHA-256 hashes on download and again
+each time one is loaded.
 
 Every model, with no exception: a library that fetches its own weights at first
 use is a second, unpinned road into the machine. `models.toml` is the whole

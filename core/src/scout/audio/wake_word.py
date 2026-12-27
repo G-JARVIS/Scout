@@ -35,6 +35,7 @@ from scout.audio.format import FORMAT, AudioFormat
 from scout.config import Settings, app_paths
 from scout.config.settings import WakeWordChoice, WakeWordKind
 from scout.log import get_logger
+from scout.models import ModelChangedError, refuse_if_changed
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     import onnxruntime
@@ -202,6 +203,10 @@ class OpenWakeWord:
             raise WakeWordError(
                 f"{path.name} is missing. Run python scripts/fetch_models.py to download it."
             )
+        try:
+            refuse_if_changed(path)
+        except ModelChangedError as error:
+            raise WakeWordError(str(error)) from error
 
         import onnxruntime  # noqa: PLC0415
 

@@ -204,6 +204,10 @@ def _adapter(
         # `openai_compat` with no URL: there is nowhere to send the request.
         log.warning("brain.no_base_url", kind=row.kind)
         return None
+    if not (is_this_laptop(base_url) or base_url.startswith("https://")):
+        # The key goes in a header of every request, and the words in its body.
+        log.warning("brain.address_not_encrypted", kind=row.kind)
+        return None
 
     return OpenAiCompatProvider(
         kind=row.kind,

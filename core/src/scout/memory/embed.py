@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from scout.log import get_logger
+from scout.models import ModelChangedError, refuse_if_changed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, never imported at runtime
     from fastembed import TextEmbedding
@@ -108,6 +109,10 @@ class FastEmbedder:
                     f"{self._model_name} is not installed; "
                     f"run scripts/fetch_models.py to download it"
                 )
+            try:
+                refuse_if_changed(Path(str(self._folder)))
+            except ModelChangedError as error:
+                raise ModelMissingError(str(error)) from error
             # Imported here, not at module scope: constructing it reads a
             # 67 MB ONNX file, and most starts never touch a memory.
             from fastembed import TextEmbedding as Loaded  # noqa: PLC0415

@@ -1150,11 +1150,16 @@ class Pipeline:
         """Open the `commands` row. A turn that cannot be recorded still runs."""
         if self._connection is None or self._session_id is None:
             return
+        said = outcomes.transcript
+        if outcomes.route == "dictation":
+            # F5 §7: a dictated sentence is content, not an instruction. That it
+            # happened and how long it was are kept; the words are not.
+            said = f"dictated {len(said)} characters"
         record_command(
             self._connection,
             command_id=str(outcomes.command_id),
             session_id=self._session_id,
-            transcript=outcomes.transcript,
+            transcript=said,
             route=outcomes.route,
             intent=decision.intent,
             # `06-data-model.md` allows four statuses and none of them means
@@ -1170,7 +1175,7 @@ class Pipeline:
             self._connection,
             session_id=self._session_id,
             role="user",
-            content=outcomes.transcript,
+            content=said,
         )
 
     def _close_command(self, outcomes: Outcomes) -> None:

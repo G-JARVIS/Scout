@@ -20,6 +20,8 @@ is why the whole module skips.
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 import time
 import wave
 from collections.abc import Callable
@@ -192,6 +194,42 @@ async def test_the_hinglish_hint_is_not_echoed_when_there_is_no_speech(
     transcript = await engine.transcribe(pcm)
 
     assert transcript.is_empty, f"{label} produced {transcript.text!r}"
+
+
+@pytest.mark.skipif(not clip_installed, reason="the recording is not installed")
+async def test_the_same_recording_is_the_same_words_every_time(engine: FasterWhisper) -> None:
+    """With the pause a real capture ends in, which is what made the engine
+    doubt itself: this one came back as four different sentences (T3.35)."""
+    heard = {(await engine.transcribe(read_clip() + silence(2))).text for _ in range(3)}
+
+    assert len(heard) == 1
+
+
+async def test_a_hiss_that_makes_the_engine_repeat_itself_is_nothing(
+    engine: FasterWhisper,
+) -> None:
+    """This one does it every time: 67 times "kha", where nobody spoke."""
+    hiss = np.random.default_rng(1).normal(0, 3, FORMAT.sample_rate * 3).astype(np.int16)
+
+    assert (await engine.transcribe(hiss.tobytes())).text == ""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asks Windows")
+def test_a_loaded_engine_sets_aside_little_more_than_the_model() -> None:
+    """In a process of its own, since which maths library to use is settled once.
+    It is about 170 MB. With Intel's, it was over 1,000."""
+    asked = (
+        "import scout.__main__, psutil\n"
+        "from scout.stt import FasterWhisper\n"
+        "engine = FasterWhisper()\n"
+        "print(psutil.Process().memory_info().private // 2**20)\n"
+    )
+
+    said = subprocess.run(  # noqa: S603 - this interpreter, and the lines above
+        [sys.executable, "-c", asked], capture_output=True, text=True, timeout=60, check=True
+    )
+
+    assert int(said.stdout.split()[-1]) < 500
 
 
 async def test_transcription_does_not_block_the_event_loop(engine: FasterWhisper) -> None:

@@ -149,7 +149,7 @@ export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
     supervisor.send("mic.mute", { muted: event.payload });
   });
   void listen<boolean>("scout://set-wake-word", (event) => {
-    supervisor.send("settings.set", { key: "wake_word.enabled", value: event.payload });
+    supervisor.send("settings.set", { key: "wake_word", value: event.payload ? "bundled" : "off" });
   });
   void listen("scout://quit", () => {
     // There is no shell-to-core "please shut down": `shutdown` travels the

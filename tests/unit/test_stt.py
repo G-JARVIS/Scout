@@ -10,8 +10,10 @@ reach a log line above DEBUG.
 from __future__ import annotations
 
 import logging
+import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -275,6 +277,66 @@ def test_the_default_size_is_the_one_that_is_pinned() -> None:
 
 
 # The Hinglish hint
+
+
+async def test_a_capture_is_decoded_once_and_not_guessed_at(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The engine's own answer to being unsure is to try again up to five times,
+    sampling: slower each time, and different words for the same recording."""
+    asked: dict[str, object] = {}
+
+    class Engine:
+        def __init__(self, *_: object, **__: object) -> None:
+            return None
+
+        def transcribe(self, *_: object, **options: object) -> tuple[list[object], object]:
+            asked.update(options)
+            return [], SimpleNamespace(language="en")
+
+    # Not the real module: importing it settles which maths library the rest of
+    # the run gets.
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Engine))
+    for name in MODEL_FILES:
+        (tmp_path / name).write_bytes(b"x")
+
+    await FasterWhisper(tmp_path).transcribe(b"\x01\x00" * FORMAT.frame_samples)
+
+    assert asked["temperature"] == 0.0
+
+
+async def test_a_loop_is_nothing_heard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """On a hum or a hiss the engine can say one syllable until it runs out of
+    room. That is not something the user said, whatever was said beside it."""
+
+    def said(text: str, ratio: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            text=text,
+            start=0.0,
+            end=1.0,
+            avg_logprob=-0.1,
+            no_speech_prob=0.1,
+            compression_ratio=ratio,
+        )
+
+    class Engine:
+        def __init__(self, *_: object, **__: object) -> None:
+            return None
+
+        def transcribe(self, *_: object, **__: object) -> tuple[list[object], object]:
+            return [said("open chrome", 0.9), said("kha. " * 60, 17.6)], SimpleNamespace(
+                language="en"
+            )
+
+    # Not the real module: importing it settles which maths library the rest of
+    # the run gets.
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Engine))
+    for name in MODEL_FILES:
+        (tmp_path / name).write_bytes(b"x")
+
+    heard = await FasterWhisper(tmp_path).transcribe(b"\x01\x00" * FORMAT.frame_samples)
+
+    assert heard.text == "open chrome"
 
 
 def test_the_hint_is_given_when_the_language_is_open() -> None:

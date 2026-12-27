@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from structlog.testing import capture_logs
 
-from scout.guard import Guard, Tier
+from scout.guard import Confirmation, Guard, Tier
 from scout.ipc import Frame
 from scout.ipc import messages as m
 from scout.pipeline import Outcomes, Pipeline
@@ -121,7 +121,8 @@ def test_everything_in_the_table_exists_and_asks_nothing(desk: Desk) -> None:
         declared = desk.host.plugins[following.plugin].manifest.tool(following.tool)
         assert declared is not None
         assert declared.tier <= Tier.REVERSIBLE
-        assert not declared.outside_effect
+        call = desk.host.tool_call(following.plugin, following.tool, dict(following.arguments))
+        assert desk.host._guard.check(call).confirmation is Confirmation.NONE, "a click is enough"
 
 
 async def test_ac1_one_offer_after_a_command_in_the_table(desk: Desk) -> None:

@@ -206,6 +206,10 @@ for, not promises the beta is breaking.
 | T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
 | T3.33 | The interface rebuilt on the design system: the orb as a shader that follows the microphone and the voice, a side panel with the conversation and the live action log, the confirmation card, the settings screen and the setup screens. Takes in the interface half of T3.2, T3.5, T3.8 and T3.32. Needs the core to send the microphone and voice levels, none of which it does today | F9, F17, F18 | IP | Not started |
 | T3.34 | `list_tasks` finds the ids `complete_task` and `cancel_task` need, but the brain is only told the sentence, so it cannot name a task by id; hand them over as `DETAIL`, as `find_files` does. The recorded evaluation hides it, because a recording already holds the id | F14 | BD | Not started |
+| T3.35 | A security review of the whole repository against `04-security-privacy.md` and the OWASP Top 10 for LLM applications, with a test for every row of the threat table, and a profile of start-up, idle memory and each stage. Three rows joined the table (LLM04, LLM08, LLM09). Idle memory set aside went from 1,558 MB to 168 MB | all | SC | Done |
+| T3.36 | The wake word is built and tested but the core never starts it, so the setting and the tray item switch nothing yet: run `WakeWordListener` from the session, under F1 §4's four rules, and give the tray its state from the core instead of from its own label | F1, F9 | VC | Not started |
+| T3.37 | Transcription is about 1.3 s against 900 ms. Naming the language halves it (F2 §10), and needs the Hinglish clips of T1.8 to know what it costs | F2 | VC | Not started |
+| T3.38 | A budget for cold start and for memory at idle: the design spec gives neither, so nothing fails when they grow. Today 3.5 s and 168 MB set aside, on an i5-12500H on battery | INF | BD | Not started |
 
 ## Not scheduled
 
