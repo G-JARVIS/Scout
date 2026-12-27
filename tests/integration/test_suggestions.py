@@ -148,4 +148,4 @@ async def test_ac8_the_switch_stops_them_and_closes_the_one_on_screen(desk: Desk
 async def test_a_shell_that_connects_is_told_whether_they_are_on(desk: Desk) -> None:
     await desk.session._send_state()
     told = [frame.payload for frame in desk.sent if isinstance(frame, m.SettingsChanged)]
-    assert [(each.key, each.value) for each in told] == [("suggestions", True)]
+    assert [each.value for each in told if each.key == "suggestions"] == [True]

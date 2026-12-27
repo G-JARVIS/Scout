@@ -193,7 +193,5 @@ recordings:
     - text: Site khol di.
   e060:
     - tool: modes.start_mode
-      arguments: {name: focus}
-    - text: >-
-        Focus mode is on. I cannot end it after an hour yet, so say "stop the
-        mode" when you are done.
+      arguments: {name: focus, minutes: 60}
+    - text: Focus mode is on for an hour.

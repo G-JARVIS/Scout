@@ -15,12 +15,14 @@ a memory except read it.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
+from scout.brain import Chunk, ChunkKind, ToolRequest, Usage
 from scout.bus import EventBus
 from scout.config import Settings
 from scout.ipc import Frame
@@ -290,3 +292,106 @@ async def test_approving_a_proposal_that_does_not_exist_does_nothing(session: An
 
     assert session.memory is not None
     assert await session.memory.listed() == []
+
+
+# --- What Scout offers by itself (§4.8, T3.30) ----------------------------------
+
+
+class Brain:
+    """Answers everything with one line, unless it is told to call a tool first."""
+
+    name = "fake"
+    accepts_images = False
+
+    def __init__(self) -> None:
+        self.first: ToolRequest | None = None
+
+    async def stream(self, conversation: Any, tools: Any = ()) -> AsyncIterator[Chunk]:
+        call, self.first = self.first, None
+        if call is not None:
+            yield Chunk(kind=ChunkKind.TOOL_REQUEST, tool_request=call)
+        else:
+            yield Chunk(kind=ChunkKind.TEXT, text="Press control and comma.")
+        yield Chunk(kind=ChunkKind.DONE, usage=Usage(prompt_tokens=1, reply_tokens=1))
+
+
+SAID = "I use VS Code, how do I change the font?"
+
+
+@pytest.fixture
+def brain(session: Any) -> Brain:
+    made = Brain()
+    session.pipeline._provider = made
+    return made
+
+
+def offered(session: Any) -> list[tuple[str, str]]:
+    return [
+        (frame.payload.content, frame.payload.kind)
+        for frame in session.sent
+        if isinstance(frame, MemoryProposed)
+    ]
+
+
+async def test_ac9_something_said_in_passing_is_offered_and_not_saved(
+    session: Any, brain: Brain, connection: Connection
+) -> None:
+    await session.pipeline.typed(SAID)
+
+    assert offered(session) == [("I use VS Code", "preference")]
+    assert isinstance(session.sent[-1], MemoryProposed), "after the answer, and not before it"
+    assert connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 0
+
+    await session.pipeline.typed("I prefer dark colours, which theme is best?")
+    assert len(offered(session)) == 1, "one question, and then a rest"
+
+
+async def test_what_is_already_kept_is_not_asked_about(session: Any, brain: Brain) -> None:
+    await remember(session, "they use VS Code for college")
+
+    await session.pipeline.typed(SAID)
+
+    assert offered(session) == []
+
+
+async def test_a_turn_that_saved_a_memory_is_not_asked_about_another(
+    session: Any, brain: Brain
+) -> None:
+    brain.first = ToolRequest("1", "memory.remember", {"content": "editor: visual studio code"})
+
+    await session.pipeline.typed(SAID)
+
+    assert session.memory is not None
+    assert len(await session.memory.listed()) == 1
+    assert offered(session) == []
+
+
+async def test_no_offer_when_the_user_wants_none(
+    session: Any, brain: Brain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session, "_settings", Settings(suggestions=False))
+
+    await session.pipeline.typed(SAID)
+
+    assert offered(session) == []
+
+
+async def test_a_mode_that_leaves_memory_out_is_not_interrupted(session: Any, brain: Brain) -> None:
+    await session.modes.start("focus")
+
+    await session.pipeline.typed(SAID)
+
+    assert offered(session) == []
+
+
+async def test_a_command_that_failed_asks_nothing(session: Any) -> None:
+    """No model is set up, so there is no answer for the question to follow."""
+    await session.pipeline.typed(SAID)
+
+    assert offered(session) == []
+
+
+async def test_a_credential_said_in_passing_is_not_offered(session: Any, brain: Brain) -> None:
+    await session.pipeline.typed("I use password hunter2 for college, is it good?")
+
+    assert offered(session) == []

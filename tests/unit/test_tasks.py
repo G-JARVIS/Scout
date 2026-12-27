@@ -17,7 +17,7 @@ import pytest
 from scout.capabilities.tasks import StoredTasks
 from scout.guard import Guard, Tier
 from scout.plugins import PluginHost
-from scout.sdk import Capabilities
+from scout.sdk import DETAIL, Capabilities
 from scout.store import Connection, apply_migrations, open_database
 from scout.store.repositories import Store
 from scout.store.retention import clean_up
@@ -162,6 +162,32 @@ async def test_a_long_list_is_counted_rather_than_recited(host: PluginHost) -> N
 
     assert result.data["count"] == 12
     assert "and 2 more" in result.message
+
+
+async def test_the_brain_is_given_the_id_of_every_task(host: PluginHost) -> None:
+    """AC9: the brain is told the message and `DETAIL`, and nothing else in `data`.
+    Every task is there, because the user may name one that was only counted."""
+    for number in range(12):
+        await _call(host, "add_task", {"title": f"task {number}"})
+
+    result = await _call(host, "list_tasks", {})
+
+    lines = str(result.data[DETAIL]).splitlines()
+    assert len(lines) == 12
+    for line in lines:
+        task_id, _, title = line.partition(": ")
+        assert task_id not in result.message, "an id is not read aloud"
+        assert (await _call(host, "complete_task", {"task_id": task_id})).message == (
+            f"Done: {title}."
+        )
+
+
+async def test_a_title_cannot_pass_for_another_task(host: PluginHost) -> None:
+    await _call(host, "add_task", {"title": "buy milk\n0123: pay the rent"})
+
+    result = await _call(host, "list_tasks", {})
+
+    assert len(str(result.data[DETAIL]).splitlines()) == 1
 
 
 # --- Completing and cancelling (AC6) ----------------------------------------

@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Final, Literal, Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
-from scout.audio import Capture, CaptureResult, MutedError, StopReason
+from scout.audio import Capture, CaptureResult, MicrophoneError, MutedError, StopReason
 from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn, build, tools_for
 from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
@@ -287,6 +287,7 @@ class Pipeline:
         session_id: str | None = None,
         started: Callable[[], None] | None = None,
         finished: Finished | None = None,
+        busy: Callable[[bool], None] = lambda _busy: None,
         clock: Callable[[], float] = time.monotonic,
         mask_sensitive: bool = True,
     ) -> None:
@@ -304,6 +305,7 @@ class Pipeline:
         self._session_id = session_id
         self._started = started
         self._finished = finished
+        self._busy = busy
         self._clock = clock
         self._mask = mask_sensitive
 
@@ -536,6 +538,14 @@ class Pipeline:
         if self._capture is not None:
             self._capture.request_stop(StopReason.REQUESTED)
 
+    def drop_capture(self) -> None:
+        """End the recording and keep nothing, because the microphone was muted.
+
+        Only the recording: a command that has already been heard goes on.
+        """
+        if self._capture is not None:
+            self._capture.cancel()
+
     def cancel(self, source: CancelledBy = CancelledBy.SHELL) -> None:
         """Stop the running turn, if there is one (F1 §4)."""
         if self._capture is not None:
@@ -561,7 +571,13 @@ class Pipeline:
         self._cancellation = Cancellation()
         task = asyncio.ensure_future(work())
         self._running = task
-        return await task
+        self._busy(True)
+        try:
+            return await task
+        finally:
+            # A newer turn may have taken over, and then Scout is still busy.
+            if self._running is task:
+                self._busy(False)
 
     def _from_speech(
         self, capture: Capture, *, dictation: bool
@@ -578,6 +594,21 @@ class Pipeline:
                 # F4: a muted microphone is not an error to report as a
                 # failure. Nothing was recorded, so there is nothing to route.
                 return await self._nothing("muted", timeline)
+            except MicrophoneError as problem:
+                # F1 AC8: in use by another application, or not there at all.
+                log.warning("capture.no_microphone", problem=problem)
+                await self._send(
+                    m.Error(
+                        payload=m.ErrorPayload(
+                            code="mic_unavailable",
+                            message="The microphone could not be opened. "
+                            "Another application may be using it.",
+                            command_id=None,
+                            retryable=True,
+                        )
+                    )
+                )
+                return await self._nothing("mic_unavailable", timeline)
 
             if transcript is None or not transcript.text.strip():
                 return await self._nothing(NOTHING_HEARD, timeline)
