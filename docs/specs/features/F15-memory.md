@@ -52,6 +52,21 @@ transcript. Any memory written from untrusted content without the user's word.
    expires on its own.
 7. A memory's vector is deleted with its row. A vector left behind would make a
    deleted memory still findable.
+8. **What Scout proposes by itself** (T3.30) is a lasting thing the user said about
+   themselves in passing: "I use VS Code, how do I change the font?". Fixed rules
+   decide, not the model, and they read only the user's own words, never what a tool
+   or a page said.
+   - What counts: what the user uses, prefers, studies or usually does, where they
+     work or live, and their name, course, job or tools. In English or Hinglish.
+   - What never does: a question, something that is true only today, words to be
+     written or sent to somebody else, a long number, a credential. Health, money,
+     family and beliefs are not on the list, so Scout does not ask about them.
+   - When: after an answer from the brain has been given. At most once a turn, **at
+     most once an hour**, and never the same line twice while Scout runs.
+   - Not when it is already remembered, when the turn saved something, when the mode
+     that is on leaves memory out, or when the user has switched off `suggestions`
+     (F21).
+   - The card shows the exact words that would be saved. Silence saves nothing.
 
 ## 5. Interfaces
 
@@ -116,6 +131,8 @@ Guard rules specific to this feature:
   as a command.
 - **AC8.** Given retention clean-up, when it runs, then only memories past
   their `expires_at` are removed.
+- **AC9.** Given a lasting fact said in passing, when the brain has answered, then the
+  user's own words are offered once, and nothing is saved until they agree.
 
 ## 9. Test plan
 
@@ -152,9 +169,9 @@ Guard rules specific to this feature:
 
 ## 12. Open questions
 
-- The design spec does not say when Scout should propose a memory. Assumed:
-  rarely, and never more than once a turn; a proposal on every turn would be
-  trained away in a week.
+- ~~The design spec does not say when Scout should propose a memory.~~ **Settled
+  (T3.30)** in §4.8: rarely, by fixed rules. An offer on every turn would be trained
+  away in a week.
 - Nothing says what importance means in practice. Assumed: it orders retrieval
   ties and nothing else in v0.2.
 - Whether "forget the last hour" should also delete the matching command rows
