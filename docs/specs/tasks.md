@@ -171,23 +171,24 @@ for, not promises the beta is breaking.
 
 | ID | Task | Feature | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Not started |
-| T3.2 | Action log panel listing every action with tier, confirmation and outcome | F17 | IP | Not started |
-| T3.3 | Undo for reversible actions from `undo_json` | F17 | BD | Not started |
+| T3.0 | Feature specs for F17 to F23 from the template, and the design system: tokens, type scale, motion, orb behaviour, sound, accessibility rules. The specs are written; the design system is waiting for its source text | F17–F23 | All | In progress |
+| T3.1 | `actions` hash chain: `prev_hash`/`row_hash` computation and a verification pass | F17 | BD | Done in T1.29 and T2.71 |
+| T3.2 | Action log panel listing every action with tier, confirmation and outcome, live while a command runs, with a Verify button | F17 | IP | Done |
+| T3.3 | Undo for reversible actions from `undo_json`, as a new row that names the old one (ADR 0013). A closed app is not reopened, because no tool closes one | F17 | BD | Done |
 | T3.4 | Time the seven setup steps on a clean Windows 11 account against the ten-minute target; the wizard itself landed in T2.41 | F18 | IP | Not started |
 | T3.5 | Settings panels: hotkeys, language, voice, reply length, humour, privacy controls | F18 | IP | Not started |
 | T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
 | T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
-| T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
-| T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only | F19 | BD | Not started |
+| T3.9 | `files` plugin: find and open (T1), move and rename (T2), delete (T3) | F19 | IP | Done |
+| T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
 | T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
-| T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
-| T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Not started |
-| T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Not started |
-| T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Not started |
-| T3.17 | Usage stats dashboard | F23 | IP | Not started |
+| T3.13 | Suggestions: at most one per command and one in ten minutes, silence counts as no | F21 | BD | Done |
+| T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Done, not yet tried against a real Ollama |
+| T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Done |
+| T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Done |
+| T3.17 | Usage stats dashboard: commands a day, how many finished without a problem, the median time of each route, and tokens against the limit | F23 | IP | Done |
 | T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
 | T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
 | T3.20 | `release.yml` beyond the beta: sign the installer and publish the release outright instead of drafting it (build, bundle and SBOM landed in T2.24) | INF | VC | Not started |
@@ -195,7 +196,7 @@ for, not promises the beta is breaking.
 | T3.22 | Manual release checklist run, demo video, README | INF | All | Not started |
 | T3.23 | Per-release performance benchmark against every target in `07-quality.md` §2 | INF | VC | Not started |
 | T3.24 | Privacy notice and the Astro website on GitHub Pages | INF | IP | Not started |
-| T3.25 | The `anthropic` and `ollama` adapters, so offline mode is a provider rather than an absence (was T2.32). **Moved:** the beta ships with `gemini` and `groq` working, and a second cloud provider is a choice the beta does not need to offer. | F8 | VC | Not started |
+| T3.25 | The `anthropic` adapter (was T2.32). `ollama` was here too and is done in T3.14. **Moved:** the beta ships with `gemini` and `groq` working, and a second cloud provider is a choice the beta does not need to offer. | F8 | VC | Not started |
 | T3.26 | `cargo audit` ignores three unmaintained zbus advisories that reach the lock through `notify-rust`'s Linux backend; drop the ignores when it moves to a maintained zbus (was T2.44). **Moved:** waiting on somebody else's release, and the code reached is a Linux backend Scout never runs. | F14 | SC | Not started |
 | T3.27 | Drop the `--ignore-vuln CVE-2026-137940` from the dependency audit once a fixed Pillow ships; it reaches the tree through fastembed's image embedding, which Scout never uses (was T2.47). **Moved:** waiting on an upstream release, and the vulnerable path is one Scout does not call. | F15 | SC | Not started |
 | T3.28 | An image channel for `openai_compat`, so a screenshot can be explained offline or on Groq: a data URL in an `image_url` part, behind a per-model flag rather than the adapter-wide `accepts_images = False` T2.29 left (was T2.48). **Moved:** explain-screen works on `gemini`, which is what the beta ships with; this widens it rather than enabling it. | F12 | VC | Not started |
@@ -203,6 +204,12 @@ for, not promises the beta is breaking.
 | T3.31 | A level meter inside the setup wizard: "hold the key and watch the orb" proves the hotkey, not that the microphone works, and the capture pipeline is not running yet at that point (was T2.53). **Moved:** the wizard's microphone step works and names the device; a meter is reassurance, and it needs the capture path running before the wizard is done with it. | F18 | IP | Not started |
 | T3.32 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them (was T2.54). **Moved:** setup writes every setting the beta needs and the file is editable; a screen for changing them later is the next version's work, not this one's. | F18 | IP | Not started |
 | T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
+| T3.33 | The interface rebuilt on the design system: the orb as a shader that follows the microphone and the voice, a side panel with the conversation and the live action log, the confirmation card, the settings screen and the setup screens. Takes in the interface half of T3.2, T3.5, T3.8 and T3.32. Needs the core to send the microphone and voice levels, none of which it does today | F9, F17, F18 | IP | Not started |
+| T3.34 | `list_tasks` finds the ids `complete_task` and `cancel_task` need, but the brain is only told the sentence, so it cannot name a task by id; hand them over as `DETAIL`, as `find_files` does. The recorded evaluation hides it, because a recording already holds the id | F14 | BD | Not started |
+| T3.35 | A security review of the whole repository against `04-security-privacy.md` and the OWASP Top 10 for LLM applications, with a test for every row of the threat table, and a profile of start-up, idle memory and each stage. Three rows joined the table (LLM04, LLM08, LLM09). Idle memory set aside went from 1,558 MB to 168 MB | all | SC | Done |
+| T3.36 | The wake word is built and tested but the core never starts it, so the setting and the tray item switch nothing yet: run `WakeWordListener` from the session, under F1 §4's four rules, and give the tray its state from the core instead of from its own label | F1, F9 | VC | Not started |
+| T3.37 | Transcription is about 1.3 s against 900 ms. Naming the language halves it (F2 §10), and needs the Hinglish clips of T1.8 to know what it costs | F2 | VC | Not started |
+| T3.38 | A budget for cold start and for memory at idle: the design spec gives neither, so nothing fails when they grow. Today 3.5 s and 168 MB set aside, on an i5-12500H on battery | INF | BD | Not started |
 
 ## Not scheduled
 

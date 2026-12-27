@@ -121,7 +121,7 @@ Security and privacy.
 | F16 | Startup briefing | Greeting, open tasks and reminders when Scout starts | v0.2 | P1 | T0 |
 | F17 | Action log and undo | Panel listing every action, with undo for reversible ones | v0.3 | P0 | — |
 | F18 | Settings and onboarding | Setup wizard, provider keys, hotkeys, privacy controls | v0.3 | P0 | — |
-| F19 | Files | Find and open files; move and rename with confirmation | v0.3 | P1 | T1 / T2 |
+| F19 | Files | Find and open files; move, rename and recycle with confirmation | v0.3 | P1 | T1 / T2 / T3 |
 | F20 | Browser tasks | Multi-step web tasks in a separate browser profile | v0.3 | P2 | T2 |
 | F21 | Suggestions | At most one next-step suggestion after a task | v0.3 | P2 | T0 |
 | F22 | Offline mode | Local LLM via Ollama plus local speech | v0.3 | P2 | — |

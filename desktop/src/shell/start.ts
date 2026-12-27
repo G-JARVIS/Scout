@@ -70,6 +70,34 @@ export function onMemoryRequested(open: () => void): () => void {
 }
 
 /**
+ * Subscribes to the tray's "What Scout did" item (T3.2).
+ *
+ * F17 §6: no tool reads the log or undoes an action, so the way in is a click.
+ */
+export function onLogRequested(open: () => void): () => void {
+  const pending = listen("scout://show-log", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
+/** Subscribes to the tray's "Usage and privacy" item (T3.17). */
+export function onUsageRequested(open: () => void): () => void {
+  const pending = listen("scout://show-usage", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
+/**
  * Store a provider key, for the fourth step of setup (T2.41).
  *
  * The only secret the shell ever handles, and it does not handle it for long:
@@ -121,7 +149,7 @@ export function startShell(): { link: SupervisorLink; supervisor: Supervisor } {
     supervisor.send("mic.mute", { muted: event.payload });
   });
   void listen<boolean>("scout://set-wake-word", (event) => {
-    supervisor.send("settings.set", { key: "wake_word.enabled", value: event.payload });
+    supervisor.send("settings.set", { key: "wake_word", value: event.payload ? "bundled" : "off" });
   });
   void listen("scout://quit", () => {
     // There is no shell-to-core "please shut down": `shutdown` travels the

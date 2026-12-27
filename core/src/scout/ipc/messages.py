@@ -305,6 +305,7 @@ class ActionStartedPayload(Payload):
     seq: Annotated[int, Field(ge=0)]
     plugin_id: str
     tool: str
+    args: dict[str, Any] = Field(description="As the row stores them; sensitive values are ***")
     risk_tier: RiskTier
 
 
@@ -319,7 +320,7 @@ class ActionFinishedPayload(Payload):
     status: Literal["ok", "failed", "refused", "undone"]
     confirmation: Literal["none", "voice", "click", "typed", "denied"]
     undoable: bool
-    error: str | None = Field(description="Message only, never a stack trace")
+    error: str | None = Field(description="The code the row keeps, never a stack trace")
     duration_ms: Annotated[int, Field(ge=0)]
 
 
@@ -337,6 +338,31 @@ class ActionUndo(Frame):
     direction: ClassVar[Direction] = "to_core"
     type: Literal["action.undo"] = "action.undo"
     payload: ActionUndoPayload
+
+
+class ActionsVerify(Frame):
+    """Check the audit chain, because the user asked (F17 §4.9)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["actions.verify"] = "actions.verify"
+    payload: EmptyPayload = EmptyPayload()
+
+
+class LogProblem(Payload):
+    action_id: UUID | None = Field(description="Null when the problem is with the whole log")
+    problem: str
+
+
+class ActionsVerifiedPayload(Payload):
+    checked: Annotated[int, Field(ge=0)]
+    ok: bool
+    problems: Annotated[tuple[LogProblem, ...], Field(max_length=50)]
+
+
+class ActionsVerified(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["actions.verified"] = "actions.verified"
+    payload: ActionsVerifiedPayload
 
 
 # --- Plugins, modes, settings (§8) -------------------------------------------
@@ -484,6 +510,22 @@ class SettingsSet(Frame):
 class SettingsChangedPayload(Payload):
     key: str
     value: Any = Field(description="Masked for sensitive keys")
+
+
+class ProviderChangedPayload(Payload):
+    """Which model answers, and whether what the user says stays here (F22 §4.7)."""
+
+    name: str | None = Field(description="None when no model is set up")
+    local: bool = Field(description="The model runs on this laptop")
+    speech_local: bool = Field(description="Speech is transcribed on this laptop")
+    offline: bool = Field(description="The switch is on, so both of them are")
+    note: str | None = Field(default=None, description="A warning the user should read")
+
+
+class ProviderChanged(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["provider.changed"] = "provider.changed"
+    payload: ProviderChangedPayload
 
 
 class SettingsChanged(Frame):
@@ -974,6 +1016,8 @@ ErrorCode = Literal[
     "admin_window_blocked",
     "model_missing",
     "db_locked",
+    "not_undoable",
+    "bad_query",
     "internal",
 ]
 
@@ -1007,6 +1051,7 @@ ToCoreMessage = Annotated[
     | ClarificationAnswered
     | ConfirmationAnswered
     | ActionUndo
+    | ActionsVerify
     | PluginPermissionAnswered
     | PluginsRescan
     | PluginsSetEnabled
@@ -1044,11 +1089,13 @@ ToShellMessage = Annotated[
     | ConfirmationRequested
     | ActionStarted
     | ActionFinished
+    | ActionsVerified
     | PluginPermissionRequested
     | PluginStateChanged
     | PluginsListed
     | ModeChanged
     | SettingsChanged
+    | ProviderChanged
     | SetupStatus
     | ModelsProgress
     | ModelsReady
@@ -1098,6 +1145,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     ActionStarted,
     ActionFinished,
     ActionUndo,
+    ActionsVerify,
+    ActionsVerified,
     PluginPermissionRequested,
     PluginPermissionAnswered,
     PluginStateChanged,
@@ -1109,6 +1158,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     ModeChanged,
     SettingsSet,
     SettingsChanged,
+    ProviderChanged,
     SetupStatus,
     SetupRefresh,
     SetupCompleted,

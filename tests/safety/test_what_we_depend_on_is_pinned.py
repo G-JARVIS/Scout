@@ -17,9 +17,21 @@ The fifth is that a release can be checked against what built it, which is in
 from __future__ import annotations
 
 import tomllib
+import urllib.request
 from pathlib import Path
 
 import pytest
+
+from scout import models
+from scout.audio import SileroVad
+from scout.audio.vad import VadError
+from scout.audio.wake_word import FALLBACK_MODEL, OpenWakeWord, WakeWordError
+from scout.config import app_paths
+from scout.memory import FOLDER as EMBEDDER_FOLDER
+from scout.memory.embed import FastEmbedder, ModelMissingError
+from scout.stt import TranscriptionError
+from scout.stt.whisper import FasterWhisper
+from scout.tts.voice import PiperTts, SpeechError
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -126,3 +138,74 @@ def test_the_python_version_is_pinned_rather_than_latest() -> None:
     pyproject = tomllib.loads((ROOT / "core" / "pyproject.toml").read_text(encoding="utf-8"))
 
     assert pyproject["project"]["requires-python"].startswith(">=3.12")
+
+
+SWAPPED = b"not the bytes models.toml pins"
+
+
+@pytest.fixture
+def swapped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A models folder where every file has been replaced since it was fetched."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    for model in models.load_registry().values():
+        path = models.destination(model)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(SWAPPED)
+    return app_paths().models_dir
+
+
+def test_a_model_that_was_swapped_is_not_loaded(swapped: Path) -> None:
+    """Checked at the door of every loader: these files are parsed by native
+    code, and the check at download says nothing about the file today."""
+    with pytest.raises(VadError, match="not the file"):
+        SileroVad()
+    with pytest.raises(WakeWordError, match="not the file"):
+        OpenWakeWord(FALLBACK_MODEL)
+    with pytest.raises(TranscriptionError, match="not the file"):
+        FasterWhisper()
+    with pytest.raises(SpeechError, match="not the file"):
+        PiperTts().speak("hello")
+    with pytest.raises(ModelMissingError, match="not the file"):
+        FastEmbedder(folder=swapped / EMBEDDER_FOLDER)._loaded()
+
+
+def test_a_model_the_user_brought_is_theirs(swapped: Path, tmp_path: Path) -> None:
+    """`wake_word` may name a file of the user's own, which nobody can pin."""
+    models.refuse_if_changed(tmp_path / "my_own_word.onnx")
+
+
+def test_a_download_that_does_not_end_is_abandoned(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Endless:
+        served = 0
+
+        def read(self, size: int = -1) -> bytes:
+            Endless.served += size
+            assert Endless.served < 100 * models.CHUNK, "it would have filled the disk"
+            return b"x" * size
+
+        def __enter__(self) -> Endless:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *_, **__: Endless())
+    model = models.Model(
+        name="x", file="x", url="https://x.test/x", sha256="a" * 64, expected_bytes=10
+    )
+
+    with pytest.raises(models.DownloadError):
+        models.fetch(model, tmp_path / "x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_installed_shell_starts_the_core_it_came_with() -> None:
+    """The other two ways to find a core are a developer's, and a build that is
+    given to a user must not have them: whatever starts is handed the token
+    and any key that is pasted. `sidecar.rs` has the test of the choice."""
+    source = (ROOT / "desktop" / "src-tauri" / "src" / "sidecar.rs").read_text(encoding="utf-8")
+
+    assert "choose_core(cfg!(debug_assertions)," in source
+    assert source.count('SCOUT_CORE_EXE")') == 1, "read in one place"

@@ -18,9 +18,15 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
+import pytest
+
 from scout.brain import prompt as prompt_module
+from scout.brain.configure import provider_from
+from scout.brain.google import BASE_URL as GOOGLE_BASE_URL
+from scout.brain.openai_compat import GROQ_BASE_URL
 from scout.brain.prompt import PromptInputs, build
 from scout.config.secrets import secret_ref_for, write_secret
+from scout.store.models import Provider as ProviderRow
 
 PROVIDER_KEY = "AIza-not-a-real-key-7f3b9c2e1d5a8406"
 DATABASE_KEY = "9" * 64
@@ -110,3 +116,28 @@ def test_a_memory_is_in_the_prompt_because_that_is_the_point(
     text = _everything(credential_store)
 
     assert "my editor is vs code" in text
+
+
+@pytest.mark.parametrize(
+    "address", ["http://api.example.test/v1", "ftp://api.example.test", "file:///x", "api.example"]
+)
+def test_a_key_is_never_sent_in_the_clear(credential_store: object, address: str) -> None:
+    """The key travels in a header of every request, to whatever address the
+    provider's row holds."""
+    write_secret(secret_ref_for("provider", "groq"), PROVIDER_KEY)
+
+    assert provider_from(ProviderRow(id="1", kind="groq", model="x", base_url=address)) is None
+
+
+@pytest.mark.parametrize("address", ["https://api.example.test/v1", "http://127.0.0.1:8000/v1"])
+def test_it_is_to_an_encrypted_address_or_to_this_laptop(
+    credential_store: object, address: str
+) -> None:
+    write_secret(secret_ref_for("provider", "groq"), PROVIDER_KEY)
+
+    assert provider_from(ProviderRow(id="1", kind="groq", model="x", base_url=address))
+
+
+def test_nor_is_the_address_the_adapters_ship_with() -> None:
+    assert GROQ_BASE_URL.startswith("https://")
+    assert GOOGLE_BASE_URL.startswith("https://")

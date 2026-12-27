@@ -31,6 +31,7 @@ import httpx
 
 from scout.brain.google import DEFAULT_MODEL as GEMINI_MODEL
 from scout.brain.google import GeminiProvider
+from scout.brain.ollama import OLLAMA_URL, OllamaProvider, is_this_laptop
 from scout.brain.openai_compat import GROQ_BASE_URL, GROQ_MODEL, OpenAiCompatProvider
 from scout.brain.provider import Budget, Provider
 from scout.config.secrets import secret_exists, secret_ref_for
@@ -46,9 +47,12 @@ __all__ = [
     "KINDS",
     "MODELS",
     "SUPPORTED",
+    "budget_in_force",
     "ensure_provider",
+    "is_local",
     "provider_for",
     "provider_from",
+    "use_ollama",
 ]
 
 log = get_logger(__name__)
@@ -59,12 +63,12 @@ Kind = Literal["gemini", "groq", "openai_compat", "anthropic", "ollama"]
 KINDS: Final[tuple[Kind, ...]] = ("gemini", "groq", "openai_compat", "anthropic", "ollama")
 """Every kind the `providers` table allows, in ADR 0003's order."""
 
-SUPPORTED: Final = frozenset({"gemini", "groq", "openai_compat"})
+SUPPORTED: Final = frozenset({"gemini", "groq", "openai_compat", "ollama"})
 """The kinds this build has an adapter for.
 
-`anthropic` and `ollama` are in ADR 0003 and in the table's CHECK constraint;
-their adapters are later tasks. A row naming one is reported as unavailable, not
-rejected: the row is the user's and will work when the adapter lands.
+`anthropic` is in ADR 0003 and in the table's CHECK constraint; its adapter is a
+later task. A row naming it is reported as unavailable, not rejected: the row is
+the user's and will work when the adapter lands.
 """
 
 MODELS: Final[dict[Kind, str]] = {"gemini": GEMINI_MODEL, "groq": GROQ_MODEL}
@@ -99,17 +103,47 @@ def provider_for(
     row = _row_for(connection, settings)
     if row is None:
         return None
+    if settings.offline and not is_this_laptop(row.base_url or OLLAMA_URL):
+        # Only a row edited by hand gets here, and no model is better than one
+        # that is told what the user was promised would stay.
+        log.warning("brain.not_on_this_laptop", kind=row.kind)
+        return None
     return provider_from(
         row,
         budget=Budget(
-            # 0 in a row is one that was never filled in, not a way out of having
-            # a limit.
-            limit=row.daily_token_budget or settings.daily_token_budget,
+            limit=_limit(row, settings),
             ledger=Store(connection).metrics,
             today=partial(today_in, settings.timezone),
         ),
         client=client,
     )
+
+
+def budget_in_force(connection: Connection, settings: Settings) -> int:
+    """What a day may cost with the provider in use, for the dashboard (F23 §4.5)."""
+    return _limit(_row_for(connection, settings), settings)
+
+
+def _limit(row: ProviderRow | None, settings: Settings) -> int:
+    # 0 in a row is one that was never filled in, not a way out of having a limit.
+    return (None if row is None else row.daily_token_budget) or settings.daily_token_budget
+
+
+def is_local(provider: Provider | None) -> bool:
+    """Whether what the user says stays on this laptop with this provider."""
+    return isinstance(provider, OllamaProvider) and provider.on_this_laptop
+
+
+def use_ollama(connection: Connection, model: str) -> None:
+    """Write down which model in Ollama to use. It does not become the default."""
+    providers = Store(connection).providers
+    row = providers.of_kind("ollama")
+    if row is None:
+        providers.add(
+            ProviderRow(id=str(uuid.uuid4()), kind="ollama", model=model, base_url=OLLAMA_URL)
+        )
+    elif row.model != model:
+        providers.update(row.id, model=model)
 
 
 def provider_from(
@@ -126,6 +160,13 @@ def provider_from(
         log.warning("brain.unsupported_provider", kind=row.kind, model=row.model)
         return None
 
+    budget = budget or Budget()
+    if row.kind == "ollama":
+        log.info("brain.provider", kind=row.kind, model=row.model, budget=budget.limit)
+        return OllamaProvider(
+            model=row.model, base_url=row.base_url or OLLAMA_URL, budget=budget, client=client
+        )
+
     ref = row.secret_ref or secret_ref_for("provider", row.kind)
     if not secret_exists(ref):
         # Not an error and not a crash: the first run of a new installation
@@ -133,7 +174,6 @@ def provider_from(
         log.warning("brain.no_key", kind=row.kind, ref=ref)
         return None
 
-    budget = budget or Budget()
     provider = _adapter(row, ref=ref, budget=budget, client=client)
     if provider is None:
         return None
@@ -164,6 +204,10 @@ def _adapter(
         # `openai_compat` with no URL: there is nowhere to send the request.
         log.warning("brain.no_base_url", kind=row.kind)
         return None
+    if not (is_this_laptop(base_url) or base_url.startswith("https://")):
+        # The key goes in a header of every request, and the words in its body.
+        log.warning("brain.address_not_encrypted", kind=row.kind)
+        return None
 
     return OpenAiCompatProvider(
         kind=row.kind,
@@ -186,7 +230,7 @@ def ensure_provider(connection: Connection, kind: str) -> ProviderRow | None:
         choose on the user's behalf.
     """
     providers = Store(connection).providers
-    existing = next((row for row in providers.all() if row.kind == kind), None)
+    existing = providers.of_kind(kind)
 
     if existing is not None:
         if providers.default() is None:
@@ -216,7 +260,7 @@ def ensure_provider(connection: Connection, kind: str) -> ProviderRow | None:
 def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
     """The row the settings name, the default row, or None."""
     providers = Store(connection).providers
-    named = settings.provider
+    named = "ollama" if settings.offline else settings.provider
 
     if named is None:
         row = providers.default()
@@ -224,7 +268,7 @@ def _row_for(connection: Connection, settings: Settings) -> ProviderRow | None:
             log.info("brain.no_provider", reason="no_default_row")
         return row
 
-    row = next((one for one in providers.all() if one.kind == named), None)
+    row = providers.of_kind(named)
     if row is not None:
         return row
 

@@ -19,7 +19,7 @@ marked, and what remains undecided is listed under Open questions.
 | Encoding | UTF-8 JSON, one message per frame |
 | Validation | Pydantic v2 in the core; a schema parse at the boundary in the shell |
 | Max frame | 1 MiB; a larger frame closes the connection with `4413` |
-| Concurrent clients | 1 (the shell). A second connection is rejected with `4409` |
+| Concurrent clients | 1 (the shell). A second connection is rejected with `4409`, and so is one that arrives while eight are waiting to say `hello` |
 
 An unknown `type`, a frame that fails validation, or any message before a
 successful handshake closes the connection — the core never guesses.
@@ -55,6 +55,8 @@ Rules:
   the start-up briefing and `setup.status` wait for.
 - The core accepts the handshake for **5 s** after the first connection; after
   that it closes with `4408`.
+- The core takes the token out of its environment as it reads it, so a program
+  Scout starts is not given a copy.
 - The token is never logged, never written to `config.toml`, never placed in a
   URL or query string.
 
@@ -118,7 +120,7 @@ Direction in the tables below: **→** shell to core, **←** core to shell.
 | `profile_name` | string | `profile.display_name`. |
 | `state` | enum | Current orb state (§5). |
 | `mode` | string or null | Active mode name. |
-| `offline` | boolean | True when the active provider is local. |
+| `offline` | boolean | The offline switch is on: the model and speech are both on this laptop (F22). |
 | `muted` | boolean | Hard mute state. |
 
 ```json
@@ -297,13 +299,18 @@ One question only; the session stays open.
 
 ### `action.started` ←
 
+Sent before a tool runs. A call that never ran, because it was refused or denied,
+is announced and finished at once, so that every row of the log arrives the same
+way.
+
 | Field | Type | Notes |
 | --- | --- | --- |
 | `action_id` | UUID | The `actions` row. |
 | `command_id` | UUID | |
-| `seq` | integer | Step number in the command. |
+| `seq` | integer | The order the call began in, from 1. |
 | `plugin_id` | string | |
 | `tool` | string | |
+| `args` | object | As the row stores them: sensitive values are `***`. |
 | `risk_tier` | integer | 0–4. |
 
 ### `action.finished` ←
@@ -313,8 +320,8 @@ One question only; the session stays open.
 | `action_id` | UUID | |
 | `status` | enum | `ok`, `failed`, `refused`, `undone`. |
 | `confirmation` | enum | `none`, `voice`, `click`, `typed`, `denied`. |
-| `undoable` | boolean | True when `undo_json` was returned. |
-| `error` | string or null | Message only, never a stack trace. |
+| `undoable` | boolean | True when the action can be taken back. |
+| `error` | string or null | The code the row keeps, such as `not_found`. Never a stack trace. |
 | `duration_ms` | integer | |
 
 ```json
@@ -328,7 +335,25 @@ One question only; the session stays open.
 | --- | --- | --- |
 | `action_id` | UUID | Must be `undoable` and `ok`. |
 
-The core answers with `action.finished` carrying `status: "undone"`.
+The core makes the undoing call as a turn of its own, through the Guard at that
+tool's tier, so it has an `action.started` and `action.finished` like any other.
+When it has worked, a second `action.finished` names the **first** action with
+`status: "undone"`. The stored row is not changed (ADR 0013). An action that cannot
+be undone is answered with an `error` whose code is `not_undoable`.
+
+### `actions.verify` →
+
+Empty payload. Check the audit chain (ADR 0009, ADR 0012).
+
+### `actions.verified` ←
+
+`corr_id` is the `actions.verify` message's `id`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `checked` | integer | How many rows were read. |
+| `ok` | boolean | True when `problems` is empty. |
+| `problems` | array of object | `action_id` (UUID or null) and `problem` (one sentence), in the order of the log. Null when the problem is with the log as a whole. At most 50. |
 
 ## 8. Plugins, modes, settings
 
@@ -437,6 +462,28 @@ Which store a key is written to depends on the key, and the core decides
 `ui.*` key to the `settings` table. Anything else is **refused** rather than
 stored -- the set of keys the shell can reach is a boundary, not a convenience.
 
+The core also sends `suggestions` when a shell connects, so that its switch shows
+what is so (F21).
+
+`offline` = `true` is the one that can be turned down for a reason outside the
+frame. The core looks for a model in Ollama first; when there is none it changes
+nothing, sends `error` with `provider_unavailable` and no `command_id`, and no
+`settings.changed`.
+
+### `provider.changed` ←
+
+Sent when the shell connects, and when a setting or a new key changes what the
+core uses (F22 §4.7). A turn that was running is cancelled first, because it holds
+the provider it began with.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string or null | As the preview before sharing a screen names it. Null when no model is set up |
+| `local` | boolean | The model runs on this laptop. An Ollama at another address does not |
+| `speech_local` | boolean | Speech is transcribed on this laptop |
+| `offline` | boolean | The switch is on |
+| `note` | string or null | A warning to show, such as too little memory |
+
 ### First-run setup (T2.41)
 
 `07-quality.md` §12's seven steps need three messages that no other screen
@@ -515,6 +562,40 @@ installed).
 | `resource` | enum | Echoed. |
 | `rows` | array of object | Shape per resource; sensitive fields masked. |
 | `next_cursor` | string or null | |
+
+The core answers two of these: `actions` and `metrics`.
+
+**`actions`** (T3.2). Rows are newest first.
+
+| Filter | Notes |
+| --- | --- |
+| `status` | `ok`, `failed`, `refused` or `undone`, as the row is shown |
+| `plugin_id` | One plugin |
+| `day` | `YYYY-MM-DD`, a day in the user's time zone |
+
+| Row field | Type | Notes |
+| --- | --- | --- |
+| `action_id`, `command_id` | UUID | |
+| `created_at` | timestamp | UTC |
+| `plugin_id`, `tool` | string | |
+| `args` | object | Masked |
+| `risk_tier` | integer | |
+| `confirmation` | enum | As `action.finished` |
+| `status` | enum | As shown: `undone` when a later row took it back |
+| `error` | string or null | |
+| `undoable` | boolean | It can be taken back now. The undo data itself is never sent |
+| `undoes` | UUID or null | The action this row took back |
+
+**`metrics`** (T3.16). `filter.days` is from 1 to 90, and 30 without it. `limit` and
+`cursor` are not used. There are three kinds of row:
+
+| `kind` | Fields |
+| --- | --- |
+| `day` | `day`, `commands`, `ok`, `avg_total_ms`, `tokens`. Every day of the span, oldest first |
+| `route` | `days` (1, 7 or 30), `route`, `median_ms`, and `commands`, how many it was worked out from |
+| `budget` | `tokens`, what today may cost |
+
+A filter or a cursor the core does not know is answered with an `error`.
 
 ### `mutate` →
 
@@ -704,7 +785,7 @@ database, and never logged at any level: it is read once and dropped.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `internal`. |
+| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `not_undoable`, `bad_query`, `internal`. |
 | `message` | string | One user-facing sentence. No stack traces, no paths outside the Scout folders, no secrets. |
 | `command_id` | UUID or null | |
 | `retryable` | boolean | |
@@ -729,10 +810,11 @@ database, and never logged at any level: it is read once and dropped.
 | `command.submit`, `clarification.answered` | → |
 | `command.routed`, `command.finished`, `reply.text`, `clarification.requested`, `tts.state` | ← |
 | `confirmation.requested`, `action.started`, `action.finished` | ← |
-| `confirmation.answered`, `action.undo` | → |
+| `confirmation.answered`, `action.undo`, `actions.verify` | → |
+| `actions.verified` | ← |
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
-| `mode.changed`, `settings.changed` | ← |
+| `mode.changed`, `settings.changed`, `provider.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |

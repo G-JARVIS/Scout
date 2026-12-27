@@ -5,8 +5,20 @@
 // confirmation is open, whether the orb may show idle -- are the ones F9 calls
 // Guard guarantees, and a rule inside a component is a rule nobody can see.
 
+import {
+  NO_FILTER,
+  finishAction,
+  landPage,
+  startAction,
+  type LogFilter,
+  type LogRow,
+  type PageKind,
+} from "../actions/log";
 import type { UnknownFrame } from "../ipc";
 import type {
+  ActionFinishedPayload,
+  ActionStartedPayload,
+  ActionsVerifiedPayload,
   BriefingLine,
   BriefingReadyPayload,
   ConfirmationKind,
@@ -20,12 +32,16 @@ import type {
   PluginPermissionRequestedPayload,
   PluginRow,
   PluginsListedPayload,
+  ProviderChangedPayload,
+  QueryResultPayload,
   SetupStatusPayload,
   StateChangedPayload,
+  SuggestionOfferedPayload,
   TaskRow,
   TasksListedPayload,
 } from "../ipc/generated";
 import type { OrbView } from "../orb/state";
+import { readUsage, type Usage } from "../usage/usage";
 
 export interface SessionState {
   view: OrbView;
@@ -114,6 +130,39 @@ export interface SessionState {
    * an unanswered proposal saves nothing, which is the rule anyway.
    */
   proposal: MemoryProposedPayload | null;
+  /** True while the action log is open (F17, T3.2). */
+  logOpen: boolean;
+  /** The rows of the log that have been fetched, newest first, and any running. */
+  logRows: LogRow[];
+  /** Where the next page starts, or null when there is none. */
+  logCursor: string | null;
+  logFilter: LogFilter;
+  /**
+   * The pages asked for and not answered yet, oldest first.
+   *
+   * The core answers in the order it was asked, so this is what says whether an
+   * answer replaces the list, adds to it, or belongs to a filter the user has
+   * since changed.
+   */
+  logAsked: PageKind[];
+  /** Why the last thing asked of the log was not done, in the core's words. */
+  logNote: string;
+  /** What the last check of the log found, or that one is running. */
+  logCheck: ActionsVerifiedPayload | "checking" | null;
+  /** True while the usage panel is open (F23, T3.17). */
+  usageOpen: boolean;
+  /** The numbers the core last sent, or null before it has. */
+  usage: Usage | null;
+  /** Goes up when a command is counted, so that an open panel asks again. */
+  usageCounted: number;
+  /** Where the user's words go, or null until the core has said (F22, T3.15). */
+  provider: ProviderChangedPayload | null;
+  /** The next step on offer, until it is answered or the user moves on (F21, T3.13). */
+  suggestion: SuggestionOfferedPayload | null;
+  /** Whether Scout offers any, or null until the core has said. */
+  suggestionsOn: boolean | null;
+  /** Why the last change of provider was refused, in the core's words. */
+  providerProblem: string;
 }
 
 export const INITIAL: SessionState = {
@@ -138,6 +187,20 @@ export const INITIAL: SessionState = {
   setup: null,
   download: null,
   models: null,
+  logOpen: false,
+  logRows: [],
+  logCursor: null,
+  logFilter: NO_FILTER,
+  logAsked: [],
+  logNote: "",
+  logCheck: null,
+  usageOpen: false,
+  usage: null,
+  usageCounted: 0,
+  provider: null,
+  providerProblem: "",
+  suggestion: null,
+  suggestionsOn: null,
 };
 
 export type Action =
@@ -156,7 +219,17 @@ export type Action =
   | { kind: "tasks.close" }
   | { kind: "memory.open" }
   | { kind: "memory.close" }
-  | { kind: "memory.answered" };
+  | { kind: "memory.answered" }
+  | { kind: "log.open" }
+  | { kind: "log.close" }
+  | { kind: "log.filter"; filter: LogFilter }
+  | { kind: "log.asked"; page: "first" | "more" }
+  | { kind: "log.checking" }
+  | { kind: "log.undoing" }
+  | { kind: "usage.open" }
+  | { kind: "usage.close" }
+  | { kind: "provider.asked" }
+  | { kind: "suggestion.over" };
 
 /**
  * The next state after something happens.
@@ -181,6 +254,14 @@ export function reduce(state: SessionState, action: Action): SessionState {
         confirmation: null,
         draft: null,
         partial: "",
+        // A core that is gone sends nothing anywhere, and the next may differ.
+        provider: null,
+        suggestion: null,
+        // Nothing is running any more, and nothing asked will be answered. The
+        // rows stay: they happened.
+        logRows: state.logRows.filter((row) => row.status !== "running"),
+        logAsked: [],
+        logCheck: state.logCheck === "checking" ? null : state.logCheck,
       };
 
     case "answered":
@@ -232,6 +313,44 @@ export function reduce(state: SessionState, action: Action): SessionState {
 
     case "tasks.close":
       return { ...state, tasksOpen: false };
+
+    case "log.open":
+      // An old answer to "does the log add up?" says nothing about now.
+      return { ...state, logOpen: true, logNote: "", logCheck: null };
+
+    case "log.close":
+      return { ...state, logOpen: false };
+
+    case "log.filter":
+      return { ...state, logFilter: action.filter };
+
+    case "log.asked":
+      return {
+        ...state,
+        logNote: "",
+        logAsked:
+          action.page === "more"
+            ? [...state.logAsked, "more"]
+            : [...state.logAsked.map((): PageKind => "stale"), "first"],
+      };
+
+    case "log.checking":
+      return { ...state, logCheck: "checking" };
+
+    case "log.undoing":
+      return { ...state, logNote: "" };
+
+    case "usage.open":
+      return { ...state, usageOpen: true, providerProblem: "" };
+
+    case "suggestion.over":
+      return { ...state, suggestion: null };
+
+    case "provider.asked":
+      return { ...state, providerProblem: "" };
+
+    case "usage.close":
+      return { ...state, usageOpen: false };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -307,6 +426,10 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         const value = frame.payload["value"];
         return { ...state, muted: typeof value === "boolean" ? value : state.muted };
       }
+      if (frame.payload["key"] === "suggestions") {
+        const on = frame.payload["value"] === true;
+        return { ...state, suggestionsOn: on, suggestion: on ? state.suggestion : null };
+      }
       return state;
     }
 
@@ -361,6 +484,66 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
       // The card appears on its own: the question is Scout's, and a question
       // nobody is shown is a memory that is never saved (F15 §4.2).
       return { ...state, proposal: frame.payload as unknown as MemoryProposedPayload };
+    }
+
+    case "action.started": {
+      const payload = frame.payload as unknown as ActionStartedPayload;
+      return { ...state, logRows: startAction(state.logRows, state.logFilter, payload, frame.ts) };
+    }
+
+    case "action.finished": {
+      const payload = frame.payload as unknown as ActionFinishedPayload;
+      return { ...state, logRows: finishAction(state.logRows, payload) };
+    }
+
+    case "query.result": {
+      const payload = frame.payload as unknown as QueryResultPayload;
+      if (payload.resource === "metrics") return { ...state, usage: readUsage(payload.rows) };
+      if (payload.resource !== "actions") return state;
+      const [page, ...logAsked] = state.logAsked;
+      if (page === undefined || page === "stale") return { ...state, logAsked };
+      return {
+        ...state,
+        logAsked,
+        logRows: landPage(state.logRows, payload.rows, page),
+        logCursor: payload.next_cursor,
+      };
+    }
+
+    case "suggestion.offered":
+      return { ...state, suggestion: frame.payload as unknown as SuggestionOfferedPayload };
+
+    case "command.routed":
+      // The user went on to something else, and the core has closed the offer.
+      return { ...state, suggestion: null };
+
+    case "provider.changed":
+      return {
+        ...state,
+        provider: frame.payload as unknown as ProviderChangedPayload,
+        providerProblem: "",
+      };
+
+    case "metrics.updated":
+      return { ...state, usageCounted: state.usageCounted + 1 };
+
+    case "actions.verified":
+      return { ...state, logCheck: frame.payload as unknown as ActionsVerifiedPayload };
+
+    case "error": {
+      const { code, message, command_id } = frame.payload;
+      // One that names a command is about that command, and not the switch.
+      if (code === "provider_unavailable" && !command_id && typeof message === "string") {
+        return { ...state, providerProblem: message };
+      }
+      if ((code !== "not_undoable" && code !== "bad_query") || typeof message !== "string") {
+        return state;
+      }
+      return {
+        ...state,
+        logNote: message,
+        logAsked: code === "bad_query" ? state.logAsked.slice(1) : state.logAsked,
+      };
     }
 
     case "reminder.fired":

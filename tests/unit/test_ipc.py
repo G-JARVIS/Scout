@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import get_args
 from uuid import uuid4
 
 import pytest
@@ -24,6 +25,8 @@ from scout.ipc.messages import (
     Hello,
     HelloPayload,
     StateChanged,
+    ToCoreMessage,
+    ToShellMessage,
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -226,6 +229,14 @@ def test_every_message_in_the_spec_index_has_a_model() -> None:
 
     assert in_spec <= modelled, f"in the spec but not modelled: {sorted(in_spec - modelled)}"
     assert modelled <= in_spec, f"modelled but not in the spec: {sorted(modelled - in_spec)}"
+
+
+def test_every_frame_the_core_can_name_is_in_the_list() -> None:
+    """One left out is in no generated type, and nothing else would notice."""
+    in_the_union = {
+        frame for side in (ToCoreMessage, ToShellMessage) for frame in get_args(get_args(side)[0])
+    }
+    assert in_the_union == set(MESSAGES)
 
 
 def test_every_message_declares_a_direction() -> None:

@@ -22,6 +22,7 @@ A test that has to touch the machine says so with `@pytest.mark.real_machine`.
 from __future__ import annotations
 
 import ctypes
+import importlib
 import os
 import subprocess
 import sys
@@ -63,9 +64,15 @@ NATIVE = frozenset(
         "ShellExecuteExW",
         "WinExec",
         "CreateProcessW",
+        # Deleting through the shell.
+        "SHFileOperationW",
+        "SHEmptyRecycleBinW",
     }
 )
 """Windows calls no test may make, by name, in any DLL."""
+
+FILE_OPERATION = "{3AD05575-8857-4850-9277-11B85BDB8E09}"
+"""The COM class Explorer moves, copies and recycles files with."""
 
 PROGRAMS = frozenset({"icacls", "python", PureWindowsPath(sys.executable).stem.lower()})
 """The only programs a test may start: file permissions on a temporary folder,
@@ -133,6 +140,7 @@ class MachineGuard:
         self._sound()
         self._processes()
         self._native()
+        self._shell_files()
 
         endpoint = WindowsAudio._endpoint
         self._patch.setattr(
@@ -194,6 +202,22 @@ class MachineGuard:
             real(self, args, *rest, **options)
 
         self._patch.setattr(subprocess.Popen, "__init__", start)
+
+    def _shell_files(self) -> None:
+        """The Recycle Bin, which is reached through COM and not by name."""
+        try:
+            comtypes: Any = importlib.import_module("comtypes")
+        except ImportError:
+            return
+        real = comtypes.CoCreateInstance
+        guard = self
+
+        def create(clsid: Any, *rest: Any, **options: Any) -> Any:
+            if str(clsid).upper() == FILE_OPERATION and not guard.lifted:
+                guard.refuse("changed files through the shell")
+            return real(clsid, *rest, **options)
+
+        self._patch.setattr(comtypes, "CoCreateInstance", create)
 
     def _native(self) -> None:
         """ctypes looks a function up once and keeps it, so the lookup is what

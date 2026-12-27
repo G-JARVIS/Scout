@@ -12,10 +12,11 @@ someone's file should say so, not silently do nothing.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from enum import Enum, StrEnum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated, Literal
 
 import tomli_w
@@ -173,16 +174,29 @@ class Settings(BaseModel):
     # settings and the active one is shown in the panel". The row in the
     # `providers` table holds the model, the base URL and the budget (ADR
     # 0003); this names which of those rows to use, and None means the one
-    # marked `is_default`. A kind with no adapter yet -- `anthropic`,
-    # `ollama` -- is accepted and reported as unavailable at start-up rather
+    # marked `is_default`. A kind with no adapter yet -- `anthropic` --
+    # is accepted and reported as unavailable at start-up rather
     # than rejected here, because the settings file is not the place to learn
     # which adapters this build happens to ship.
     provider: Literal["gemini", "groq", "openai_compat", "anthropic", "ollama"] | None = None
+
+    # Keep what the user says on this laptop (F22): the model in Ollama and local
+    # speech, whatever the two settings above name. They are left as they are, so
+    # that turning this off brings them back.
+    offline: bool = False
+
+    # Offer one next step after some commands (F21).
+    suggestions: bool = True
 
     # What a day of the model may cost, over every provider. A provider's own row
     # may name another figure. There is no value for "no limit": the point of it
     # is the loop nobody is watching (`04-security-privacy.md` §3).
     daily_token_budget: Annotated[int, Field(ge=1_000, le=100_000_000)] = 1_000_000
+
+    # The only folders Scout may find, open or change files in (F19). None is
+    # Documents, Downloads and Desktop, wherever Windows keeps them; an empty
+    # list is no folder at all.
+    file_folders: Annotated[tuple[str, ...], Field(max_length=20)] | None = None
 
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
@@ -219,11 +233,27 @@ class Settings(BaseModel):
     # provider's logs (`F12-explain-screen.md` §4.6).
     mask_sensitive: bool = True
 
+    @field_validator("file_folders")
+    @classmethod
+    def _folders_on_this_computer(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        """Whole paths on a local drive: not a share, and not relative to
+        wherever the core happened to start."""
+        for folder in value or ():
+            path = PureWindowsPath(folder)
+            if not re.fullmatch(r"[A-Za-z]:", path.drive) or path.root != "\\":
+                raise ValueError("a folder must be a full path on this computer, like C:\\Work")
+        return value
+
     @field_validator("wake_word")
     @classmethod
     def _canonical_wake_word(cls, value: str) -> str:
         """Reject a value the audio package could not act on, and tidy the rest."""
         return str(WakeWordChoice.parse(value))
+
+    @property
+    def speech_stays_here(self) -> bool:
+        """Whether speech is transcribed on this laptop."""
+        return self.offline or self.stt_engine == "local"
 
     @property
     def wake_word_choice(self) -> WakeWordChoice:
@@ -314,6 +344,8 @@ def _toml_value(value: object) -> object:
     """TOML has no enums and no paths; everything else here it has."""
     if isinstance(value, Path):
         return str(value)
+    if isinstance(value, tuple):
+        return list(value)
     if isinstance(value, Enum):
         return value.value
     return value

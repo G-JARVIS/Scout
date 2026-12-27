@@ -141,6 +141,16 @@ which the design spec's list predates. It is Scout's own -- a third-party
 plugin still cannot declare a scope this list does not have, since a scope the
 Guard does not know cannot be enforced (F10 §12).
 
+`fs.read:granted` and `fs.write:granted` are the two file scopes with an API
+behind them (T3.9): `ctx.files` to find and open, `ctx.file_changes` to rename,
+move and recycle, both only in the folders the user chose in settings. A plugin
+that names a folder of its own, `fs.read:Documents`, is still shown and approved
+as such and is given no API.
+
+A tool answers with one sentence, which is spoken and is all the brain reads. What
+the brain's next step needs and nobody wants to hear, such as a file's address,
+goes in `Result` data as `DETAIL` and is added to what the brain reads.
+
 ### Isolation
 
 - v1: built-in and reviewed plugins run **inside the core**.

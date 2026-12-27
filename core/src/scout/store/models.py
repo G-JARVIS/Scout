@@ -202,7 +202,7 @@ class Command(Record):
     id: Uuid
     session_id: Uuid
     transcript: str
-    route: Literal["rule", "llm", "dictation"]
+    route: Literal["rule", "llm", "dictation", "panel"]
     intent: str | None = None
     status: Literal["ok", "failed", "cancelled", "refused"]
     stt_ms: int | None = None
@@ -233,6 +233,7 @@ class Action(Record):
     status: Literal["ok", "failed", "refused", "undone"]
     error: str | None = None
     undo_json: dict[str, Any] | None = None
+    undoes: Uuid | None = None
     prev_hash: str | None = None
     row_hash: str
     created_at: Utc

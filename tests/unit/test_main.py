@@ -92,7 +92,7 @@ async def test_verify_audit_reports_an_altered_log(
 
     output = capsys.readouterr().out
     assert "ALTERED" in output
-    assert "row_hash does not match" in output
+    assert "this row was changed" in output
 
 
 # Which plugins a started core loads (T2.34)

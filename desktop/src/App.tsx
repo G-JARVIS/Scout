@@ -11,16 +11,23 @@
  */
 import { useCallback, useEffect, useReducer, type JSX } from "react";
 
+import { ActionLogPanel } from "./actions/ActionLogPanel";
+import { wireFilter } from "./actions/log";
 import { BriefingBanner } from "./briefing/BriefingBanner";
 import { CommandBox } from "./command/CommandBox";
 import { ConfirmationPanel } from "./confirm/ConfirmationPanel";
 import type { ConfirmationKind, ReminderFiredPayload } from "./ipc/generated";
 import { Orb } from "./orb/Orb";
+import { PrivacySettings } from "./privacy/PrivacySettings";
+import { WhereItGoes } from "./privacy/WhereItGoes";
 import { PluginsPanel } from "./plugins/PluginsPanel";
 import { MemoryPanel } from "./memory/MemoryPanel";
 import { MemoryProposal } from "./memory/MemoryProposal";
+import { SuggestionCard } from "./suggestions/SuggestionCard";
 import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
+import { UsagePanel } from "./usage/UsagePanel";
+import { DAYS } from "./usage/usage";
 import type { CoreLink } from "./shell/link";
 import {
   INITIAL,
@@ -50,6 +57,10 @@ export interface AppProps {
   onPluginsRequested?: (open: () => void) => () => void;
   /** Subscribes to the tray's "What Scout remembers" item (T2.20). */
   onMemoryRequested?: (open: () => void) => () => void;
+  /** Subscribes to the tray's "What Scout did" item (T3.2). */
+  onLogRequested?: (open: () => void) => () => void;
+  /** Subscribes to the tray's "Usage and privacy" item (T3.17). */
+  onUsageRequested?: (open: () => void) => () => void;
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -71,11 +82,16 @@ export interface AppProps {
   storeProviderKey?: (provider: string, key: string) => Promise<void>;
 }
 
+/** F17 §4.1: how many rows of the action log are asked for at a time. */
+const PAGE = 50;
+
 export default function App({
   link,
   onCommandBox,
   onPluginsRequested,
   onMemoryRequested,
+  onLogRequested,
+  onUsageRequested,
   notify,
   storeProviderKey,
 }: AppProps): JSX.Element {
@@ -119,6 +135,38 @@ export default function App({
       dispatch({ kind: "memory.open" });
     });
   }, [onMemoryRequested]);
+
+  useEffect(() => {
+    if (onLogRequested === undefined) return;
+    return onLogRequested(() => {
+      dispatch({ kind: "log.open" });
+    });
+  }, [onLogRequested]);
+
+  useEffect(() => {
+    if (onUsageRequested === undefined) return;
+    return onUsageRequested(() => {
+      dispatch({ kind: "usage.open" });
+    });
+  }, [onUsageRequested]);
+
+  // The first page is asked for whenever the panel would otherwise show
+  // something else: it opened, the filter changed, or the core came back.
+  const connected = state.view !== "disconnected";
+  const { logOpen, logFilter } = state;
+  useEffect(() => {
+    if (link === undefined || !logOpen || !connected) return;
+    link.send("query", { resource: "actions", filter: wireFilter(logFilter), limit: PAGE, cursor: null });
+    dispatch({ kind: "log.asked", page: "first" });
+  }, [link, logOpen, connected, logFilter]);
+
+  // Asked again for every command that is counted: the medians are the core's to
+  // work out, and `metrics.updated` holds only the day (F23 AC4).
+  const { usageOpen, usageCounted } = state;
+  useEffect(() => {
+    if (link === undefined || !usageOpen || !connected) return;
+    link.send("query", { resource: "metrics", filter: { days: DAYS }, limit: 200, cursor: null });
+  }, [link, usageOpen, usageCounted, connected]);
 
   useEffect(() => {
     if (link === undefined || notify === undefined) return;
@@ -215,6 +263,27 @@ export default function App({
     [link, state],
   );
 
+  const changeSetting = useCallback(
+    (key: string, value: unknown) => {
+      dispatch({ kind: "provider.asked" });
+      link?.send("settings.set", { key, value });
+    },
+    [link],
+  );
+
+  const suggestion = state.suggestion;
+  const answerSuggestion = useCallback(
+    (accepted: boolean) => {
+      if (suggestion === null) return;
+      link?.send("suggestion.answered", { suggestion_id: suggestion.suggestion_id, accepted });
+      dispatch({ kind: "suggestion.over" });
+    },
+    [link, suggestion],
+  );
+  const dropSuggestion = useCallback(() => {
+    dispatch({ kind: "suggestion.over" });
+  }, []);
+
   const storeKey = useCallback(
     async (provider: string, key: string): Promise<void> => {
       if (storeProviderKey === undefined) {
@@ -234,9 +303,8 @@ export default function App({
           status={state.setup}
           downloading={state.download === null ? null : downloadFraction(state)}
           problem={state.models?.error ?? null}
-          onSetting={(key, value) => {
-            link?.send("settings.set", { key, value });
-          }}
+          offlineProblem={state.providerProblem}
+          onSetting={changeSetting}
           onKey={storeKey}
           onRefresh={() => {
             link?.send("setup.refresh", {});
@@ -258,6 +326,18 @@ export default function App({
   return (
     <main data-testid="scout-root" className="h-full w-full">
       <Orb view={state.view} level={state.level} />
+      <WhereItGoes provider={state.provider} />
+      {suggestion === null ? null : (
+        <SuggestionCard
+          offer={suggestion}
+          onAnswer={answerSuggestion}
+          onStop={() => {
+            answerSuggestion(false);
+            changeSetting("suggestions", false);
+          }}
+          onGone={dropSuggestion}
+        />
+      )}
       <BriefingBanner lines={state.briefing} onDismiss={dismissBriefing} />
       {state.partial === "" ? null : <p data-testid="caption">{state.partial}</p>}
       {state.confirmation === null ? null : (
@@ -303,6 +383,55 @@ export default function App({
             dispatch({ kind: "memory.close" });
           }}
         />
+      )}
+      {!state.logOpen ? null : (
+        <ActionLogPanel
+          rows={state.logRows}
+          filter={state.logFilter}
+          plugins={state.plugins}
+          loading={state.logAsked.length > 0}
+          more={state.logCursor !== null}
+          note={state.logNote}
+          check={state.logCheck}
+          onFilter={(filter) => {
+            dispatch({ kind: "log.filter", filter });
+          }}
+          onMore={() => {
+            link?.send("query", {
+              resource: "actions",
+              filter: wireFilter(state.logFilter),
+              limit: PAGE,
+              cursor: state.logCursor,
+            });
+            dispatch({ kind: "log.asked", page: "more" });
+          }}
+          onUndo={(actionId) => {
+            link?.send("action.undo", { action_id: actionId });
+            dispatch({ kind: "log.undoing" });
+          }}
+          onVerify={() => {
+            link?.send("actions.verify", {});
+            dispatch({ kind: "log.checking" });
+          }}
+          onClose={() => {
+            dispatch({ kind: "log.close" });
+          }}
+        />
+      )}
+      {!state.usageOpen ? null : (
+        <UsagePanel
+          usage={state.usage}
+          onClose={() => {
+            dispatch({ kind: "usage.close" });
+          }}
+        >
+          <PrivacySettings
+            provider={state.provider}
+            problem={state.providerProblem}
+            suggestionsOn={state.suggestionsOn}
+            onSetting={changeSetting}
+          />
+        </UsagePanel>
       )}
       {!state.tasksOpen ? null : (
         <TaskPanel

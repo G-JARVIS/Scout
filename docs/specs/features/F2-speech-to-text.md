@@ -198,6 +198,29 @@ point is that a Hinglish command must not be forced into one language.
 
 T1.34 measured this and changed nothing: adopting a setting is its own task,
 with its own tests.
+
+**T3.35 adopted `temperature=0`.** The table above was measured on the bare clip,
+and a real capture ends in the silence that closed it. With two to four seconds
+of that, the engine doubts itself and decodes up to five times more, sampling:
+
+| The same clip, on battery | Median | What came back over three to six runs |
+| --- | --- | --- |
+| retries, 2 s of silence after | 1550–1623 ms | three different sentences |
+| retries, 4 s of silence after | 1596–1797 ms | three different sentences |
+| one decode, any length of silence | 1092–1155 ms | the same words every time |
+
+One decode is a steady cost, and the same speech is always the same command.
+Being unsure is reported as a low `confidence`. What it costs a Hinglish command
+is unmeasured until the clips exist (T1.8).
+
+The retries did have one use. A hum or a hiss can come out as one syllable over and
+over, and they were how the engine got out of it, in as long as 15 s. A segment that
+repeats itself is now dropped, by the engine's own measure, and the turn ends as one
+in which nothing was heard (§4.3).
+
+T3.35 also loads the engine without Intel's maths library, which sets 900 MB
+aside as it starts and was no faster. The stage is still over budget, at about
+1.3 s on battery; the fourth way out below is the one that closes it.
 | 5 s, mostly silence | 3.6 s | A typical command |
 | 5 s, all speech | 8.9 s | Decoding dominates once there are tokens to emit |
 | 10 s, all speech | 22.8 s | Superlinear in tokens, not in audio |

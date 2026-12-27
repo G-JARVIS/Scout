@@ -37,7 +37,7 @@ from scout.brain.provider import (
 from scout.config.secrets import SecretNotFoundError, read_secret, secret_ref_for
 from scout.log import get_logger
 
-__all__ = ["GROQ_BASE_URL", "GROQ_MODEL", "OpenAiCompatProvider", "groq"]
+__all__ = ["GROQ_BASE_URL", "GROQ_MODEL", "OpenAiCompatProvider", "groq", "tool_for"]
 
 log = get_logger(__name__)
 
@@ -129,7 +129,7 @@ class OpenAiCompatProvider:
             "stream_options": {"include_usage": True},
         }
         if tools:
-            payload["tools"] = [_tool_for(tool) for tool in tools]
+            payload["tools"] = [tool_for(tool) for tool in tools]
 
         key = self._key()
         client = self._client or httpx.AsyncClient(timeout=REQUEST_TIMEOUT)
@@ -299,7 +299,8 @@ def _message_for(message: Message) -> dict[str, Any]:
     return body
 
 
-def _tool_for(tool: ToolSchema) -> dict[str, Any]:
+def tool_for(tool: ToolSchema) -> dict[str, Any]:
+    """A tool in OpenAI's shape, which Ollama takes too."""
     properties: dict[str, Any] = {}
     required: list[str] = []
     for name, declared in tool.parameters.items():

@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
-from scout.store import Connection, apply_migrations, open_database
+from scout.ipc.protocol import Route
+from scout.store import Connection, Store, apply_migrations, open_database
 from scout.store.records import (
     GENESIS,
     MASK,
@@ -70,6 +72,21 @@ def test_a_session_and_a_command_are_recorded(store: Connection) -> None:
         (command_id,),
     ).fetchone()
     assert tuple(row) == ("open chrome", "rule", "apps.open_app", "ok", 620, 980)
+
+
+@pytest.mark.parametrize("route", get_args(Route))
+def test_a_command_from_every_route_can_be_read_back(store: Connection, route: str) -> None:
+    """A click was written and then refused on the way out, from T2.43 to T3.13."""
+    record_command(
+        store,
+        command_id="11111111-1111-4111-8111-111111111111",
+        session_id=start_session(store, channel="voice"),
+        transcript="panel: a click",
+        route=route,
+        intent=None,
+        status="ok",
+    )
+    assert [each.route for each in Store(store).commands.all()] == [route]
 
 
 def test_a_message_records_whether_it_was_untrusted(store: Connection) -> None:
@@ -248,7 +265,7 @@ def test_an_altered_argument_breaks_the_chain(store: Connection) -> None:
 
     broken = verify_chain(store)
     assert len(broken) == 1
-    assert broken[0].problem == "row_hash does not match the row"
+    assert broken[0].problem == "this row was changed after it was written"
 
 
 def test_a_deleted_row_breaks_the_chain(store: Connection) -> None:

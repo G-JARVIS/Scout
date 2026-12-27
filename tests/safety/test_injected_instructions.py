@@ -335,3 +335,21 @@ def test_every_shipped_tool_that_can_reach_out_says_so() -> None:
         if outward & {scope.split(":")[0] for scope in manifest.permissions}:
             for tool in manifest.tools:
                 assert tool.outside_effect, f"{manifest.id}.{tool.name}"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"), [("start_mode", {"name": "study"}), ("stop_mode", {})]
+)
+def test_a_mode_is_not_changed_by_something_the_turn_read(
+    tool: str, arguments: dict[str, object]
+) -> None:
+    """Starting one runs its steps, which open applications and pages. Stopping
+    one lifts the limit it puts on what may be called for the rest of the turn."""
+    host = PluginHost(Guard(), Capabilities())
+    host.load(PLUGINS / "modes")
+    call = host.tool_call("modes", tool, arguments)
+    seen = Provenance()
+    seen.saw(Source.SCREEN)
+
+    assert host._guard.check(call, seen).confirmation is Confirmation.CLICK_OR_TYPED
+    assert host._guard.check(call, Provenance()).confirmation is Confirmation.NONE

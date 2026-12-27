@@ -56,7 +56,6 @@ from scout.version import core_version
 
 __all__ = [
     "COMPLETED_KEY",
-    "OFFLINE_PROVIDERS",
     "PROFILE_KEYS",
     "Model",
     "Status",
@@ -72,9 +71,6 @@ COMPLETED_KEY: Final = "setup.completed"
 
 PROFILE_KEYS: Final = ("profile.display_name", "profile.language")
 """Keys that belong to the single `profile` row rather than to a settings store."""
-
-OFFLINE_PROVIDERS: Final = frozenset({"ollama"})
-"""Providers that need no key, because they run on this machine."""
 
 Step = Literal["name", "provider", "models", "privacy", "demo"]
 """The steps the core can tell are outstanding.
@@ -97,6 +93,8 @@ class Status:
     offline: bool
     models_missing: tuple[str, ...]
     models_total: int
+    needs_no_key: bool = False
+    """The provider is an Ollama the user has set up, here or on another computer."""
 
     @property
     def needs_name(self) -> bool:
@@ -104,8 +102,12 @@ class Status:
 
     @property
     def needs_provider(self) -> bool:
-        """True until there is either a key or an explicitly offline provider."""
-        return not (self.has_key or self.offline)
+        """True until there is a key, or a model that needs none.
+
+        Naming Ollama is not enough: until T3.14 setup took that for an answer, and
+        left the user with a Scout that had no model.
+        """
+        return not (self.has_key or self.offline or self.needs_no_key)
 
     @property
     def needs_models(self) -> bool:
@@ -177,7 +179,8 @@ def status(
         display_name="" if profile is None else profile.display_name,
         provider=provider,
         has_key=_any_key(provider),
-        offline=provider in OFFLINE_PROVIDERS,
+        offline=settings.offline,
+        needs_no_key=provider == "ollama" and store.providers.of_kind("ollama") is not None,
         models_missing=absent,
         models_total=len(wanted),
     )

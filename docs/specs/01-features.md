@@ -28,7 +28,7 @@ time allows. Risk tiers T0–T4 are defined in `04-security-privacy.md`.
 | F16 | Startup briefing | Greeting, open tasks and reminders when Scout starts | v0.2 | P1 | T0 |
 | F17 | Action log and undo | Panel listing every action, with undo for reversible ones | v0.3 | P0 | — |
 | F18 | Settings and onboarding | Setup wizard, provider keys, hotkeys, privacy controls | v0.3 | P0 | — |
-| F19 | Files | Find and open files; move and rename with confirmation | v0.3 | P1 | T1 / T2 |
+| F19 | Files | Find and open files; move, rename and recycle with confirmation | v0.3 | P1 | T1 / T2 / T3 |
 | F20 | Browser tasks | Multi-step web tasks in a separate browser profile | v0.3 | P2 | T2 |
 | F21 | Suggestions | At most one next-step suggestion after a task | v0.3 | P2 | T0 |
 | F22 | Offline mode | Local LLM via Ollama plus local speech | v0.3 | P2 | — |
@@ -75,7 +75,7 @@ Detail the design spec states explicitly; anything absent is an open question.
 - **F16 Startup briefing.** Greeting by name, open tasks and today's reminders when Scout starts.
 - **F17 Action log and undo.** Panel over the append-only `actions` table; undo uses `undo_json` where the tool marked itself undoable.
 - **F18 Settings and onboarding.** Setup wizard, provider keys (stored in Credential Manager), hotkeys, privacy controls. Target: under 10 minutes — see `07-quality.md`.
-- **F19 Files.** Find and open is T1; move and rename are T2 and need confirmation. Paths restricted to granted folders; deletes go to the Recycle Bin only.
+- **F19 Files.** Find and open is T1; move and rename are T2 and need confirmation; deleting is T3. Paths restricted to granted folders; deletes go to the Recycle Bin only.
 - **F20 Browser tasks.** Playwright in a separate profile, isolated from the user's main browser.
 - **F21 Suggestions.** At most one next step after a task. Silence counts as no.
 - **F22 Offline mode.** Ollama with a small local model plus local speech. Recommended only on 16 GB+ machines.
@@ -92,6 +92,6 @@ clipboard and screen, drafts, tasks, memory, modes, files, browser.
 - F24 has no release target beyond "Later" and no priority or risk tier.
 - The design spec does not say which features are available while offline mode (F22) is active, beyond "local LLM plus local speech".
 - F13 Drafts: the spec does not define which compose windows are supported (Outlook? Gmail in a browser? any focused window?).
-- F19 Files: the set of folders allowed by default is not specified, only that paths are "restricted to allowed folders".
+- ~~F19 Files: the set of folders allowed by default is not specified.~~ **Answered in T3.10:** Documents, Downloads and Desktop, until the user chooses others.
 - F23 Usage stats: no definition of "success rate" at the feature level; `07-quality.md` defines it for the evaluation suite only.
 - F11 Workspace modes: the spec gives "study mode" as the example with a 50-minute timer, but does not say whether modes ship pre-seeded or start empty.

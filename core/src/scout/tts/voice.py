@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from scout.config import app_paths
 from scout.log import get_logger
+from scout.models import ModelChangedError, refuse_if_changed
 
 __all__ = [
     "DEFAULT_VOICE",
@@ -135,6 +136,10 @@ class PiperTts:
             return self._voice
         if not self.available():
             raise SpeechError(f"no voice model at {self._model_path}; run scripts/fetch_models.py")
+        try:
+            refuse_if_changed(self._model_path, Path(f"{self._model_path}.json"))
+        except ModelChangedError as error:
+            raise SpeechError(str(error)) from error
         try:
             from piper_tts import PiperVoice  # noqa: PLC0415 - see the module docstring
         except ImportError as error:  # pragma: no cover - the wheel is a dependency

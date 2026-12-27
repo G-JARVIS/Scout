@@ -42,6 +42,16 @@ pub const EVENT_PLUGINS: &str = "scout://show-plugins";
 /// open the panel that does not go through saying anything to Scout.
 pub const EVENT_MEMORY: &str = "scout://show-memory";
 
+/// Emitted when "What Scout did" is chosen: the webview opens the action log.
+///
+/// The only way in (T3.2). No tool reads the log or undoes an action, because a
+/// model that could take back an action could hide one (F17 §6).
+pub const EVENT_LOG: &str = "scout://show-log";
+
+/// Emitted when "Usage and privacy" is chosen: the webview opens the usage
+/// numbers (T3.17). No tool reads them, so this is the way in.
+pub const EVENT_USAGE: &str = "scout://show-usage";
+
 /// Exit the shell, once the webview has stopped the core.
 ///
 /// Quitting is two steps in a fixed order -- stop the child, then exit -- and
@@ -64,8 +74,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let wake = MenuItem::with_id(app, "wake", "Turn off the wake word", true, None::<&str>)?;
     let plugins = MenuItem::with_id(app, "plugins", "Plugins", true, None::<&str>)?;
     let memory = MenuItem::with_id(app, "memory", "What Scout remembers", true, None::<&str>)?;
+    let log = MenuItem::with_id(app, "log", "What Scout did", true, None::<&str>)?;
+    let usage = MenuItem::with_id(app, "usage", "Usage and privacy", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &memory, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show, &mute, &wake, &plugins, &memory, &log, &usage, &quit],
+    )?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
         tauri::Error::InvalidIcon(std::io::Error::other("no default window icon"))
@@ -118,6 +133,20 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
             "memory" => {
                 let _ = app.emit(EVENT_MEMORY, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "log" => {
+                let _ = app.emit(EVENT_LOG, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "usage" => {
+                let _ = app.emit(EVENT_USAGE, ());
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();

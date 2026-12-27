@@ -21,6 +21,7 @@ import numpy.typing as npt
 from scout.audio.format import FORMAT, AudioFormat
 from scout.config import app_paths
 from scout.log import get_logger
+from scout.models import ModelChangedError, refuse_if_changed
 
 __all__ = [
     "MODEL_FILENAME",
@@ -80,6 +81,10 @@ class SileroVad:
             raise VadError(
                 f"{model_path} is missing. Run python scripts/fetch_models.py to download it."
             )
+        try:
+            refuse_if_changed(model_path)
+        except ModelChangedError as error:
+            raise VadError(str(error)) from error
 
         try:
             # Imported here rather than at module level: onnxruntime costs

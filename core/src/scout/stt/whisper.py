@@ -34,6 +34,8 @@ import numpy as np
 from scout.audio.format import FORMAT, AudioFormat
 from scout.config import Settings, app_paths
 from scout.log import get_logger
+from scout.models import ModelChangedError, refuse_if_changed
+from scout.native import set_for
 from scout.stt.base import (
     Segment,
     Transcript,
@@ -101,6 +103,17 @@ fitting the budget on a laptop CPU and not."""
 BEAM_SIZE: Final = 1
 """Greedy decoding. Beam search costs more time than the accuracy is worth at
 five seconds of audio, and the budget is 900 ms."""
+
+TEMPERATURE: Final = 0.0
+"""One decode, and always the same words for the same audio. Left to itself the
+engine answers its own doubt by decoding up to five times more, each a wilder
+guess than the last -- on a command that is about to be acted on. Being unsure
+is what `confidence` is for."""
+
+LOOPING: Final = 2.4
+"""How well a segment compresses before it is one syllable over and over, which
+is what a hum can come out as. The engine's own figure, where it would have
+started guessing; here it is nothing heard. Speech is around 1."""
 
 LANGUAGE_CODES: Final = {"en": "en", "hi": "hi", "auto": None}
 """`settings.language` to an engine code. `auto` means let Whisper decide,
@@ -173,9 +186,17 @@ class FasterWhisper:
                 "Run python scripts/fetch_models.py to download it.",
                 code="model_missing",
             )
+        try:
+            refuse_if_changed(self._directory)
+        except ModelChangedError as error:
+            raise TranscriptionError(str(error), code="model_missing") from error
 
         try:
-            from faster_whisper import WhisperModel  # noqa: PLC0415 - costs a second to import
+            # Intel's maths library sets 900 MB aside as it starts. The one the
+            # engine has otherwise is as fast here (F2 §10), and which of them it
+            # is to be is read as the engine is imported.
+            with set_for("CT2_USE_MKL", "0"):
+                from faster_whisper import WhisperModel  # noqa: PLC0415 - costs a second to import
         except ImportError as exc:  # pragma: no cover - the dependency is declared
             raise TranscriptionError(
                 "faster-whisper is required for transcription", code="model_missing"
@@ -243,6 +264,7 @@ class FasterWhisper:
                 samples,
                 language=language,
                 beam_size=BEAM_SIZE,
+                temperature=TEMPERATURE,
                 vad_filter=False,  # the capture path already decided what is speech
                 initial_prompt=hint_for(language, self._hint),
             )
@@ -255,6 +277,7 @@ class FasterWhisper:
                     no_speech_prob=segment.no_speech_prob,
                 )
                 for segment in segments
+                if segment.compression_ratio <= LOOPING
             ]
         except Exception as exc:
             raise TranscriptionError(

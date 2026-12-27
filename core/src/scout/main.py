@@ -32,17 +32,22 @@ from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
-from scout import __version__, models, setup
+from pydantic import ValidationError
+
+from scout import __version__, models, offline, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
-from scout.brain import KINDS, Provider, ensure_provider, provider_for
+from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
+from scout.brain.configure import budget_in_force, is_local
 from scout.briefing import Briefing
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
 from scout.capabilities.clipboard import WindowsClipboard
+from scout.capabilities.files import GrantedFolders, WindowsFileChanges, WindowsFiles
 from scout.capabilities.keyboard import WindowsKeyboard
 from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
@@ -65,6 +70,7 @@ from scout.guard import Guard
 from scout.ipc import Frame, IpcServer, TokenMissingError
 from scout.ipc import messages as m
 from scout.ipc.messages import (
+    ActionUndo,
     BriefingDismissed,
     Cancel,
     CaptureStart,
@@ -109,9 +115,9 @@ from scout.log import close_log_file, configure_logging, get_logger
 from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
 from scout.modes import ModeRunner
-from scout.pipeline import Pipeline
+from scout.pipeline import Outcomes, Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
-from scout.router import RuleRouter
+from scout.router import Decision, RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
 from scout.store import (
@@ -128,11 +134,21 @@ from scout.store import (
     export_all,
     open_store,
 )
+from scout.store.action_log import (
+    CannotUndoError,
+    LogFilter,
+    LogQueryError,
+    check_log,
+    read_page,
+)
 from scout.store.connection import StoreError
 from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
+from scout.store.usage import UsageFilter, count_command, count_what_is_kept, read_usage
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
+from scout.suggest import Suggestions
 from scout.tts import PiperTts, Speaker, SpeechError
+from scout.when import today_in
 
 __all__ = ["main", "run"]
 
@@ -189,7 +205,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
         session = _Session(bus)
         try:
-            session.server = IpcServer(session.handle)
+            session.server = IpcServer(session.handle, offline=lambda: session.offline)
         except TokenMissingError as error:
             # Checked before the database is opened, because a core nobody can
             # talk to should not be unlocking the user's data -- and because
@@ -356,7 +372,13 @@ class _Session:
         #: Held for the setup screens, which read all three stores (T2.41).
         self._connection: Connection | None = None
         self._config_file: Path | None = None
+        #: Where the user's files may be reached (F19). Not on any plugin's `ctx`.
+        self._folders: GrantedFolders | None = None
         self._downloading = False
+        #: What thinks and what transcribes, kept to say which they are (F22).
+        self._provider: Provider | None = None
+        self._transcriber: Transcriber | None = None
+        self.suggestions: Suggestions | None = None
         #: Set when the core should stop by itself.
         self.stopped = asyncio.Event()
         #: The rows are gone, and the files are to go once nothing has them open.
@@ -371,12 +393,14 @@ class _Session:
         is a core the shell reports as crashed.
         """
         self._settings = settings
+        count_what_is_kept(connection, settings.timezone)
         paths = app_paths()
         self._connection = connection
         self._config_file = paths.config_file
 
         guard = Guard()
-        host = PluginHost(guard, _capabilities(paths.cache_dir))
+        self._folders = GrantedFolders(settings.file_folders, private=(paths.roaming, paths.local))
+        host = PluginHost(guard, _capabilities(paths.cache_dir, self._folders))
         # Nothing is loaded by constructing this: `start()` discovers, and a
         # plugin the user has not approved stays pending (F10 §4.2, T2.6).
         self.plugins = PluginRegistry(
@@ -414,7 +438,8 @@ class _Session:
         )
 
         self.speaker = _speaker()
-        provider = _provider(settings, connection)
+        provider = self._provider = _provider(settings, connection)
+        self._transcriber = _transcriber(settings)
         self.pipeline = Pipeline(
             send=self._send,
             host=host,
@@ -423,13 +448,23 @@ class _Session:
             router=RuleRouter([*host.rules, *self.modes.rules()]),
             guard=guard,
             connection=connection,
-            transcriber=_transcriber(settings),
+            transcriber=self._transcriber,
             speaker=self.speaker,
             provider=provider,
             memory=self.memory,
             offer_memory=self._offer_memory,
             session_id=start_session(connection, channel="voice"),
+            started=self._started,
+            finished=self._finished,
             mask_sensitive=settings.mask_sensitive,
+        )
+        self.suggestions = Suggestions(
+            connection,
+            host=host,
+            guard=guard,
+            send=self._send,
+            wanted=lambda: self._settings is not None and self._settings.suggestions,
+            modes=self.modes.names,
         )
         log.info(
             "core.built",
@@ -438,6 +473,10 @@ class _Session:
             modes=len(self.modes.names()),
             provider=None if provider is None else provider.name,
         )
+
+    @property
+    def offline(self) -> bool:
+        return self._settings is not None and self._settings.offline
 
     async def start(self) -> None:
         """What has to happen before the first frame, not at build time.
@@ -460,6 +499,8 @@ class _Session:
         told does not need telling again because a window did. It comes after
         the tasks, since the panel it opens is the one that shows them.
         """
+        await self._announce_provider()
+        await self._announce_suggestions()
         await self._announce_tasks()
         await self._announce_plugins()
         await self._announce_memories()
@@ -496,6 +537,17 @@ class _Session:
             self._start(self._update_memory(frame.payload))
         elif isinstance(frame, MemoriesForgetRecent):
             self._start(self._forget_recent(frame.payload))
+        elif isinstance(frame, ActionUndo):
+            self._start(self._undo(frame))
+        elif isinstance(frame, m.SuggestionAnswered):
+            if self.suggestions is not None and self.pipeline is not None:
+                self._start(
+                    self.suggestions.answer(
+                        frame.payload.suggestion_id,
+                        accepted=frame.payload.accepted,
+                        pipeline=self.pipeline,
+                    )
+                )
         else:
             return False
         return True
@@ -565,6 +617,28 @@ class _Session:
             risk_tier=1,
         )
         await self._announce_memories()
+
+    async def _undo(self, frame: ActionUndo) -> None:
+        """Take an action back, from the action log (F17 §4.6)."""
+        if self.pipeline is None:
+            return
+        try:
+            await self.pipeline.undo(frame.payload.action_id)
+        except CannotUndoError as error:
+            await self._refuse(frame, "not_undoable", str(error))
+
+    async def _refuse(
+        self, frame: Frame, code: Literal["not_undoable", "bad_query"], message: str
+    ) -> None:
+        """Say why something a panel asked for was not done, naming the frame."""
+        await self._send(
+            m.Error(
+                corr_id=frame.id,
+                payload=m.ErrorPayload(
+                    code=code, message=message, command_id=None, retryable=False
+                ),
+            )
+        )
 
     async def _announce_memories(self) -> None:
         """Send the whole set, so the panel never has to ask (F15 §7)."""
@@ -858,11 +932,11 @@ class _Session:
         return await self._data_frame(frame)
 
     async def _data_frame(self, frame: Frame) -> bool:
-        """Taking the data out, and taking it away. True if this was one.
+        """Reading the log, taking the data out, and taking it away.
 
-        Only a frame from the shell gets here: there is no tool for either, so
-        nothing the model or a page says can reach them. The word the user
-        typed was checked where the frame was parsed.
+        True if this was one. Only a frame from the shell gets here: there is
+        no tool for any of them, so nothing the model or a page says can reach
+        them. The word the user typed was checked where the frame was parsed.
         """
         if self._connection is None:
             return False
@@ -870,9 +944,120 @@ class _Session:
             await self._export(self._connection)
         elif isinstance(frame, m.DataErase):
             await self._erase(self._connection, frame.payload)
+        elif isinstance(frame, m.Query) and frame.payload.resource == "actions":
+            await self._read_log(self._connection, frame)
+        elif isinstance(frame, m.Query) and frame.payload.resource == "metrics":
+            await self._read_usage(self._connection, frame)
+        elif isinstance(frame, m.ActionsVerify):
+            await self._check_log(self._connection, frame)
         else:
             return False
         return True
+
+    async def _read_log(self, connection: Connection, frame: m.Query) -> None:
+        """One page of the action log (F17 §4.1)."""
+        asked = frame.payload
+        zone = (self._settings or Settings()).timezone
+        try:
+            page = read_page(
+                connection,
+                LogFilter.model_validate(asked.filter),
+                zone=zone,
+                limit=asked.limit,
+                cursor=asked.cursor,
+            )
+        except (ValidationError, LogQueryError):
+            # What was asked for is not repeated: it came over the socket.
+            log.warning("actions.bad_query")
+            await self._refuse(frame, "bad_query", "The action log cannot be filtered like that.")
+            return
+        await self._send(
+            m.QueryResult(
+                corr_id=frame.id,
+                payload=m.QueryResultPayload(
+                    resource="actions",
+                    rows=[row.model_dump(mode="json") for row in page.rows],
+                    next_cursor=page.next_cursor,
+                ),
+            )
+        )
+
+    async def _read_usage(self, connection: Connection, frame: m.Query) -> None:
+        """The dashboard's numbers (F23 §4.5)."""
+        settings = self._settings or Settings()
+        try:
+            wanted = UsageFilter.model_validate(frame.payload.filter)
+        except ValidationError:
+            await self._refuse(frame, "bad_query", "The usage cannot be asked for like that.")
+            return
+        rows = read_usage(
+            connection,
+            wanted,
+            today=today_in(settings.timezone),
+            zone=settings.timezone,
+            budget=budget_in_force(connection, settings),
+        )
+        await self._send(
+            m.QueryResult(
+                corr_id=frame.id,
+                payload=m.QueryResultPayload(resource="metrics", rows=rows, next_cursor=None),
+            )
+        )
+
+    def _started(self) -> None:
+        """The user did something else, so an offer that was waiting is over (F21 §4.6)."""
+        if self.suggestions is not None:
+            self.suggestions.drop()
+
+    async def _finished(self, outcomes: Outcomes, decision: Decision) -> None:
+        """What happens once a command is over. None of it is worth a command that worked."""
+        if self.erased:
+            return
+        await self._count(outcomes)
+        if self.suggestions is not None:
+            try:
+                await self.suggestions.after(outcomes, decision)
+            except DatabaseError as error:
+                log.warning("suggestion.not_offered", problem=error)
+
+    async def _count(self, outcomes: Outcomes) -> None:
+        """Count a command, and say so to an open dashboard (F23 §4.1)."""
+        if self._connection is None or self._settings is None:
+            return
+        try:
+            day = count_command(self._connection, str(outcomes.command_id), self._settings.timezone)
+        except DatabaseError as error:
+            log.warning("usage.not_counted", problem=error)
+            return
+        if day is not None:
+            await self._send(
+                m.MetricsUpdated(
+                    payload=m.MetricsUpdatedPayload(
+                        day=day.day,
+                        commands=day.commands,
+                        ok=day.ok,
+                        avg_total_ms=day.avg_total_ms,
+                        tokens=day.tokens or 0,
+                    )
+                )
+            )
+
+    async def _check_log(self, connection: Connection, frame: m.ActionsVerify) -> None:
+        """Whether the audit chain adds up, because the user asked (F17 §4.9)."""
+        check = check_log(connection)
+        await self._send(
+            m.ActionsVerified(
+                corr_id=frame.id,
+                payload=m.ActionsVerifiedPayload(
+                    checked=check.checked,
+                    ok=check.ok,
+                    problems=tuple(
+                        m.LogProblem(action_id=each.action_id, problem=each.problem)
+                        for each in check.problems
+                    ),
+                ),
+            )
+        )
 
     async def _export(self, connection: Connection) -> None:
         """Write the zip on this thread, which is the one the store belongs to."""
@@ -1001,11 +1186,18 @@ class _Session:
         wizard that needed a working Scout to set Scout up would never finish.
         """
         if isinstance(frame, m.SetupRefresh):
+            if self._provider is None:
+                # A key was stored, which the core cannot see happen.
+                await self._use_models()
             await self._send_setup_status()
         elif isinstance(frame, m.SetupCompleted):
             if self._connection is not None:
                 setup.complete(self._connection)
             await self._send_setup_status()
+        elif isinstance(frame, m.SettingsSet) and (
+            frame.payload.key == "offline" and frame.payload.value is True
+        ):
+            self._start(self._go_offline())
         elif isinstance(frame, m.SettingsSet):
             await self._apply_setting(frame.payload.key, frame.payload.value)
         elif isinstance(frame, m.ModelsEnsure):
@@ -1014,7 +1206,65 @@ class _Session:
             return False
         return True
 
-    async def _apply_setting(self, key: str, value: object) -> None:
+    async def _go_offline(self) -> None:
+        """Turn the switch on, once it is certain that there is a model (F22 §4.5)."""
+        if self._connection is None:
+            return
+        try:
+            note = await offline.prepare(self._connection)
+        except ProviderError as problem:
+            log.info("offline.not_ready")
+            await self._send(
+                m.Error(
+                    payload=m.ErrorPayload(
+                        code="provider_unavailable",
+                        message=str(problem),
+                        command_id=None,
+                        retryable=True,
+                    )
+                )
+            )
+            return
+        await self._apply_setting("offline", True, note=note)
+
+    async def _use_models(self, *, was: Settings | None = None, note: str | None = None) -> None:
+        """Think and transcribe with what the settings name now, and say what it is."""
+        if self._connection is None or self._settings is None or self.pipeline is None:
+            return
+        self._provider = _provider(self._settings, self._connection)
+        if was is not None and was.speech_stays_here != self._settings.speech_stays_here:
+            # Only then: a model that is loaded takes seconds to load again.
+            self._transcriber = _transcriber(self._settings)
+        self.pipeline.models_changed(self._provider, self._transcriber)
+        await self._announce_provider(note)
+
+    async def _announce_suggestions(self) -> None:
+        """Whether offers are on, which the switch in the panel has to show."""
+        if self._settings is not None:
+            await self._send(
+                m.SettingsChanged(
+                    payload=m.SettingsChangedPayload(
+                        key="suggestions", value=self._settings.suggestions
+                    )
+                )
+            )
+
+    async def _announce_provider(self, note: str | None = None) -> None:
+        if self._settings is None:
+            return
+        await self._send(
+            m.ProviderChanged(
+                payload=m.ProviderChangedPayload(
+                    name=None if self._provider is None else self._provider.name,
+                    local=is_local(self._provider),
+                    speech_local=self._settings.speech_stays_here,
+                    offline=self.offline,
+                    note=note,
+                )
+            )
+        )
+
+    async def _apply_setting(self, key: str, value: object, *, note: str | None = None) -> None:
         """Write one setting and say what was written, or why it was not."""
         if self._connection is None or self._settings is None:
             return
@@ -1042,8 +1292,14 @@ class _Session:
             )
             return
 
-        self._settings = updated
+        was, self._settings = self._settings, updated
+        if self._folders is not None:
+            self._folders.choose(updated.file_folders)
         await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
+        if key == "suggestions" and not updated.suggestions and self.suggestions is not None:
+            self.suggestions.drop()
+        if key in {"offline", "provider", "stt_engine"}:
+            await self._use_models(was=was, note=note)
         await self._send_setup_status()
 
     async def _send_setup_status(self) -> None:
@@ -1220,12 +1476,14 @@ def _shipped_plugins() -> Path:
     return Path(__file__).resolve().parents[3] / "plugins"
 
 
-def _capabilities(cache_dir: Path) -> Capabilities:
+def _capabilities(cache_dir: Path, folders: GrantedFolders) -> Capabilities:
     """What this machine can do. Windows only, which is all v0.1 ships.
 
     `cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
     the cache holds "screenshots awaiting a request" and is emptied on start,
-    so the capability is told the folder rather than choosing one.
+    so the capability is told the folder rather than choosing one. `folders` is
+    where the user's files may be reached; the session keeps it, to change it when
+    the setting does.
     """
     return Capabilities(
         apps=WindowsApps(),
@@ -1237,6 +1495,8 @@ def _capabilities(cache_dir: Path) -> Capabilities:
         keyboard=WindowsKeyboard(),
         clipboard=WindowsClipboard(),
         screen=WindowsScreen(cache_dir),
+        files=WindowsFiles(folders),
+        file_changes=WindowsFileChanges(folders),
     )
 
 

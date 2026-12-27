@@ -11,6 +11,7 @@ microphone hears leaves the laptop before a person asked for it.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -19,8 +20,10 @@ from scout.audio.capture import Capture, MutedError
 from scout.audio.source import MemorySource
 from scout.config.settings import Settings, WakeWordKind
 from scout.ipc.messages import HelloOkPayload, MicMutePayload, StateChangedPayload
+from scout.setup import PROFILE_KEYS
 
 CORE = Path(__file__).resolve().parents[2] / "core" / "src" / "scout"
+SHELL = Path(__file__).resolve().parents[2] / "desktop" / "src"
 
 
 def test_the_wake_word_runs_on_this_machine() -> None:
@@ -83,6 +86,33 @@ def test_the_shell_is_told_the_microphone_state() -> None:
     assert "muted" in HelloOkPayload.model_fields
     assert "muted" in MicMutePayload.model_fields
     assert "state" in StateChangedPayload.model_fields
+
+
+def test_every_switch_in_the_shell_is_one_the_core_knows() -> None:
+    """The tray said the wake word was off and sent a name the core refuses.
+
+    A listening switch that changes only its own label is the worst one there
+    is, so every key the shell sends is read out of it and looked up here.
+    """
+    sent = {
+        key
+        for path in SHELL.rglob("*.ts*")
+        if ".test." not in path.name
+        for key in re.findall(r'"settings\.set",\s*\{\s*key:\s*"([^"]+)"', path.read_text("utf-8"))
+    }
+
+    assert "wake_word" in sent
+    assert {key for key in sent if not key.startswith(("ui.", "setup.", "retention."))} <= (
+        set(Settings.model_fields) | set(PROFILE_KEYS)
+    )
+
+
+def test_the_tray_s_two_answers_are_ones_the_core_accepts() -> None:
+    source = (SHELL / "shell" / "start.ts").read_text(encoding="utf-8")
+
+    assert 'event.payload ? "bundled" : "off"' in source
+    assert Settings(wake_word="off").wake_word_choice.kind is WakeWordKind.OFF
+    assert Settings(wake_word="bundled").wake_word_choice.kind is WakeWordKind.BUNDLED
 
 
 class _Everything:

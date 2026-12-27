@@ -224,6 +224,9 @@ class ProviderRepository(Repository[Provider]):
         rows = self.where("is_default = 1 LIMIT 1")
         return rows[0] if rows else None
 
+    def of_kind(self, kind: str) -> Provider | None:
+        return next((row for row in self.all() if row.kind == kind), None)
+
 
 class ModeRepository(Repository[Mode]):
     model = Mode
@@ -410,6 +413,10 @@ class TaskRepository(Repository[Task]):
 class SuggestionRepository(Repository[Suggestion]):
     model = Suggestion
 
+    def since(self, moment: datetime) -> list[Suggestion]:
+        """The offers made from this moment on."""
+        return self.where("created_at >= ?", (moment.isoformat(),))
+
 
 class FeedbackRepository(Repository[Feedback]):
     model = Feedback
@@ -430,6 +437,10 @@ class MetricsRepository(Repository[MetricsDay]):
             "ON CONFLICT (day) DO UPDATE SET tokens = coalesce(tokens, 0) + excluded.tokens",
             (day, tokens),
         )
+
+    def since(self, day: str) -> list[MetricsDay]:
+        """The days from this one on, oldest first."""
+        return self.where("day >= ? ORDER BY day", (day,))
 
     def expire(self, before_day: str) -> int:
         """Remove days older than the window. `06-data-model.md` §2: one year."""

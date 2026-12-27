@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import importlib
 import os
 import subprocess
 import sys
@@ -19,7 +20,14 @@ import mss
 import pytest
 
 from scout.capabilities.system import WindowsAudio, WindowsDisplay
-from tests.machine import NATIVE, Blocked, MachineGuard, TouchedTheMachineError, _ReadOnlyEndpoint
+from tests.machine import (
+    FILE_OPERATION,
+    NATIVE,
+    Blocked,
+    MachineGuard,
+    TouchedTheMachineError,
+    _ReadOnlyEndpoint,
+)
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows calls")
 
@@ -70,6 +78,15 @@ def test_a_native_call_is_blocked_however_the_library_was_opened(
 ) -> None:
     refused(machine_guard, getattr(ctypes.windll.user32, name))
     refused(machine_guard, getattr(ctypes.WinDLL("user32", use_last_error=True), name))
+
+
+def test_a_file_cannot_be_recycled(machine_guard: MachineGuard) -> None:
+    comtypes: Any = importlib.import_module("comtypes")
+
+    assert "MachineGuard" in comtypes.CoCreateInstance.__qualname__
+    with pytest.raises(TouchedTheMachineError):
+        comtypes.CoCreateInstance(comtypes.GUID(FILE_OPERATION))
+    assert machine_guard.taken()
 
 
 def test_the_volume_can_be_read_and_not_set(machine_guard: MachineGuard) -> None:

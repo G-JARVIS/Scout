@@ -14,7 +14,9 @@ frame is read.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import re
 import sys
 from collections.abc import AsyncIterator
@@ -22,13 +24,16 @@ from pathlib import Path
 
 import pytest
 from websockets.asyncio.client import connect
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from scout.ipc import server as server_module
+from scout.ipc.messages import Hello, HelloPayload
 from scout.ipc.server import (
     DEV_SERVER_ORIGIN,
+    MAX_WAITING,
     MIN_TOKEN_LENGTH,
     SHELL_ORIGIN,
+    TOKEN_VARIABLE,
     IpcServer,
     TokenMissingError,
     allowed_origins,
@@ -156,3 +161,41 @@ def test_the_server_binds_the_loopback_by_default() -> None:
 
 async def _nothing(frame: object) -> None:
     return None
+
+
+def test_the_token_does_not_stay_where_a_program_scout_starts_can_read_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child process is given a copy of the environment, and Scout starts
+    whatever application the user names."""
+    monkeypatch.setenv(TOKEN_VARIABLE, TOKEN)
+
+    IpcServer(_nothing)
+
+    # Asked for by name: a failure that printed the environment would print secrets.
+    assert os.environ.get(TOKEN_VARIABLE) is None
+
+
+async def test_only_so_many_may_wait_at_the_door(address: str) -> None:
+    """A connection that never says hello costs memory until it is timed out."""
+    waiting = [await connect(address) for _ in range(MAX_WAITING)]
+    try:
+        async with connect(address) as one_too_many:
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(one_too_many.recv(), timeout=1)
+    finally:
+        for socket in waiting:
+            await socket.close()
+
+
+async def test_two_that_arrive_together_are_not_both_let_in(address: str) -> None:
+    """Both know the token and both were waiting: still one client."""
+    hello = Hello(payload=HelloPayload(token=TOKEN, client="desktop-shell", client_version="0"))
+    async with connect(address) as first, connect(address) as second:
+        await asyncio.gather(*(c.send(hello.model_dump_json()) for c in (first, second)))
+        answers = await asyncio.gather(
+            *(asyncio.wait_for(c.recv(), timeout=2) for c in (first, second)),
+            return_exceptions=True,
+        )
+
+    assert sum(isinstance(answer, str) for answer in answers) == 1

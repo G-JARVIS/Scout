@@ -12,8 +12,7 @@ hashing the same row differently makes it unverifiable without anyone having
 tampered with anything.
 
 What this module will not do is update an `actions` row. A mistake is a new
-row; the only column that ever changes is `status`, moving to `undone`, and
-that transition is itself in the chain.
+row, and so is an undo, which names the row it took back (ADR 0013).
 """
 
 from __future__ import annotations
@@ -74,7 +73,8 @@ _HASHED_COLUMNS: Final = (
 )
 """Every column the row asserts, `prev_hash` included -- which is what makes it
 a chain rather than a list of independent digests. `undo_json` is deliberately
-absent; see ADR 0009."""
+absent; see ADR 0009. `undoes` is added by `as_hashed`, on the rows that have
+it (ADR 0013)."""
 
 
 def _now() -> str:
@@ -98,9 +98,15 @@ class ActionRow:
     prev_hash: str
     error: str | None = None
     undo_json: str | None = None
+    undoes: str | None = None
 
     def as_hashed(self) -> dict[str, Any]:
-        return {column: getattr(self, column) for column in _HASHED_COLUMNS}
+        hashed = {column: getattr(self, column) for column in _HASHED_COLUMNS}
+        if self.undoes is not None:
+            # Only when it is set, so that a row written before the column
+            # existed keeps the digest it was given.
+            hashed["undoes"] = self.undoes
+        return hashed
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,8 +251,13 @@ def record_action(
     status: str,
     error: str | None = None,
     undo: Mapping[str, Any] | None = None,
+    undoes: str | None = None,
+    action_id: str | None = None,
 ) -> ActionRow:
     """Append one tool call to the audit log.
+
+    `action_id` is given by the pipeline, which told the shell about the call
+    before it ran, and `undoes` names the action this one took back (ADR 0013).
 
     Each row follows the last one written, whichever command that belonged to;
     `seq` numbers it within its own. What it follows is read from the head
@@ -268,7 +279,7 @@ def record_action(
     )
 
     row = ActionRow(
-        id=str(uuid4()),
+        id=action_id or str(uuid4()),
         command_id=command_id,
         seq=seq,
         plugin_id=plugin_id,
@@ -281,6 +292,7 @@ def record_action(
         status=status,
         error=error,
         undo_json=None if undo is None else json.dumps(dict(undo), sort_keys=True),
+        undoes=undoes,
         created_at=_now(),
         prev_hash=prev_hash,
     )
@@ -288,8 +300,8 @@ def record_action(
 
     connection.execute(
         "INSERT INTO actions (id, command_id, seq, plugin_id, tool, args_json, risk_tier, "
-        "confirmation, status, error, undo_json, prev_hash, row_hash, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "confirmation, status, error, undo_json, undoes, prev_hash, row_hash, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             row.id,
             row.command_id,
@@ -302,6 +314,7 @@ def record_action(
             row.status,
             row.error,
             row.undo_json,
+            row.undoes,
             row.prev_hash,
             digest,
             row.created_at,
@@ -459,12 +472,16 @@ def _broken_links(rows: list[tuple[ActionRow, str]], start: str) -> list[BrokenL
                 BrokenLink(
                     action_id=row.id,
                     seq=row.seq,
-                    problem="prev_hash does not match the row before it",
+                    problem="the row before this one was changed or is missing",
                 )
             )
         if row_digest(row) != stored:
             broken.append(
-                BrokenLink(action_id=row.id, seq=row.seq, problem="row_hash does not match the row")
+                BrokenLink(
+                    action_id=row.id,
+                    seq=row.seq,
+                    problem="this row was changed after it was written",
+                )
             )
         previous = last_of[row.command_id] = stored
     return broken
@@ -492,7 +509,8 @@ def _stored_rows(connection: Connection) -> list[tuple[ActionRow, str]]:
     """Every row in the order it was written, with the digest stored beside it."""
     rows = connection.execute(
         "SELECT id, command_id, seq, plugin_id, tool, args_json, risk_tier, confirmation, "
-        "status, error, undo_json, prev_hash, row_hash, created_at FROM actions ORDER BY rowid"
+        "status, error, undo_json, prev_hash, row_hash, created_at, undoes "
+        "FROM actions ORDER BY rowid"
     ).fetchall()
     return [
         (
@@ -510,6 +528,7 @@ def _stored_rows(connection: Connection) -> list[tuple[ActionRow, str]]:
                 undo_json=record[10],
                 prev_hash=str(record[11]),
                 created_at=str(record[13]),
+                undoes=record[14],
             ),
             str(record[12]),
         )

@@ -55,6 +55,8 @@ export interface SetupWizardProps {
   downloading: number | null;
   /** What the last download run reported, if it failed. */
   problem: string | null;
+  /** Why Scout could not go offline, in the core's words, or "". */
+  offlineProblem: string;
   /** Write one setting. */
   onSetting: (key: string, value: unknown) => void;
   /** Store a provider key, outside IPC. Rejects with a message to show. */
@@ -73,6 +75,7 @@ export function SetupWizard({
   status,
   downloading,
   problem,
+  offlineProblem,
   onSetting,
   onKey,
   onRefresh,
@@ -140,7 +143,7 @@ export function SetupWizard({
 
   const chooseOffline = useCallback(() => {
     setKey("");
-    onSetting("provider", "ollama");
+    onSetting("offline", true);
   }, [onSetting]);
 
   return (
@@ -295,6 +298,14 @@ export function SetupWizard({
           >
             Use a local model instead
           </button>
+          <p className="mt-2 text-xs text-slate-400">
+            A local model needs Ollama on this laptop, with a model in it that can use tools.
+          </p>
+          {offlineProblem === "" ? null : (
+            <p role="alert" className="mt-2 text-sm text-amber-300" data-testid="offline-problem">
+              {offlineProblem}
+            </p>
+          )}
         </div>
       )}
 

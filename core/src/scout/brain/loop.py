@@ -33,7 +33,7 @@ from scout.guard import Outcome, Provenance, Source, Verdict
 from scout.log import get_logger
 from scout.plugins.host import PluginHost, PluginLoadError
 from scout.sdk import Result
-from scout.sdk.result import CONTENT, CONTENT_IMAGE, CONTENT_LABEL, CONTENT_SOURCE
+from scout.sdk.result import CONTENT, CONTENT_IMAGE, CONTENT_LABEL, CONTENT_SOURCE, DETAIL
 
 __all__ = [
     "MAX_FAILURES",
@@ -435,10 +435,11 @@ class AgentLoop:
         )
 
     def _answer(self, turn: Turn, request: ToolRequest, result: Result) -> None:
+        detail = str(result.data.get(DETAIL, ""))
         turn.conversation.add(
             Message(
                 role=Role.TOOL,
-                text=result.message,
+                text=f"{result.message}\n{detail}" if detail else result.message,
                 tool_call_id=request.id,
                 source=Source.TOOL,
             )

@@ -18,22 +18,50 @@ stops, and why it has to fail the test as well as refuse the call.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import keyring
 import pytest
+import structlog
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
 from tests.machine import MACHINE, MARKER, MachineGuard
 
+_configure = structlog.configure
+
+
+def _configure_for_tests(*args: Any, **options: Any) -> None:
+    """`structlog.configure`, with loggers that never keep an old set-up.
+
+    Scout's loggers keep the one they were first used with, which is right for one
+    process and wrong for a thousand tests: a logger first used under an earlier
+    test's set-up is not heard by `capture_logs`, and a test that says "this was
+    not logged" then passes having heard nothing.
+    """
+    _configure(*args, **{**options, "cache_logger_on_first_use": False})
+
 
 def pytest_configure() -> None:
     """Before collection, so that importing a test module is covered too."""
     MACHINE.install()
+    structlog.configure = _configure_for_tests
 
 
 def pytest_unconfigure() -> None:
     MACHINE.uninstall()
+
+
+@pytest.fixture(autouse=True)
+def logging_as_it_was() -> Iterator[None]:
+    """Give the next test the logging this one was given.
+
+    A script under test turns the level down to WARNING for the whole process, and
+    every later test that listens for an INFO line then hears silence.
+    """
+    before = structlog.get_config()
+    yield
+    structlog.configure(**before)
 
 
 @pytest.fixture(autouse=True)

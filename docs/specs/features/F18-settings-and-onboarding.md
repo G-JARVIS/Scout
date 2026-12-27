@@ -24,8 +24,9 @@ is built differently every time.
 how it gets there; the model download and its progress; the packaged core; the
 per-user installer; the release workflow that produces it.
 
-**Out.** The settings screen for an installed Scout (every setting here is
-written through the same path, but the screen itself is T2.54). Code signing
+**Out.** The settings screen for an installed Scout, which has a spec of its own:
+[F18-settings-screen.md](F18-settings-screen.md) (every setting here is written
+through the same path; the screen was T2.54 and is now T3.32). Code signing
 (T3.21) and the signed update manifest (T3.18): §11 makes both manual for the
 friends beta. The plugins screen, which is F10's. Anything that downloads the
 weights outside setup.

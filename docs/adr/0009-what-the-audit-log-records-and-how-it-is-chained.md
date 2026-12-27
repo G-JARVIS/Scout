@@ -1,7 +1,7 @@
 # 0009 — What the audit log records, and how it is chained
 
 > Status: Accepted · Date: 2026-12-23 · Deciders: VC, BD
-> Tasks: T1.29 · Supersedes nothing
+> Tasks: T1.29 · Supersedes nothing · Amended by ADR 0012 and ADR 0013
 
 ## Context
 
@@ -38,9 +38,10 @@ anyone tampering with anything.
   One canonical form, so two writers in two languages agree.
 - **Every column the row asserts**, including `prev_hash`, which is what makes
   it a chain rather than a list of independent digests.
+- `undoes` is hashed when it is set (added by ADR 0013).
 - `undo_json` is **not** hashed. It is written for the undo feature and may be
-  rewritten when an action is undone; `status` moving to `undone` is in the
-  chain, and that is the fact being attested.
+  rewritten; that an action was undone is a row of its own (ADR 0013), and that
+  is the fact being attested.
 - Nulls are JSON `null`, not the empty string: a row with no error and a row
   whose error is `""` are different rows.
 
