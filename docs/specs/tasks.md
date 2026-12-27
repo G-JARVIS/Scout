@@ -187,8 +187,8 @@ for, not promises the beta is breaking.
 | T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
 | T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Not started |
 | T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Not started |
-| T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Not started |
-| T3.17 | Usage stats dashboard | F23 | IP | Not started |
+| T3.16 | `metrics_daily` counters for commands, success rate, latency and tokens | F23 | BD | Done |
+| T3.17 | Usage stats dashboard: commands a day, how many finished without a problem, the median time of each route, and tokens against the limit | F23 | IP | Done |
 | T3.18 | Signed `latest.json` update manifest; check at launch and every 6 hours; install only on user consent | INF | VC | Not started |
 | T3.19 | Signed feature-flag file on GitHub Pages with minimum version and plugin kill switch | INF | VC | Not started |
 | T3.20 | `release.yml` beyond the beta: sign the installer and publish the release outright instead of drafting it (build, bundle and SBOM landed in T2.24) | INF | VC | Not started |

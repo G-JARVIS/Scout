@@ -14,10 +14,9 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime
 from typing import Any, Final, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -25,7 +24,7 @@ from scout.store.connection import Connection
 from scout.store.models import Action
 from scout.store.records import verify_chain
 from scout.store.repositories import ActionRepository
-from scout.when import DEFAULT_ZONE
+from scout.when import day_bounds
 
 __all__ = [
     "PAGE",
@@ -159,7 +158,10 @@ def read_page(
         values.append(wanted.plugin_id)
     if wanted.day is not None:
         clauses.append("a.created_at >= ? AND a.created_at < ?")
-        values.extend(_day(wanted.day, zone))
+        try:
+            values.extend(day_bounds(wanted.day, zone))
+        except OverflowError as error:
+            raise LogQueryError("that is not a day the log could reach") from error
 
     # One more than was asked for, which is how to know there is another page.
     found = connection.execute(
@@ -229,20 +231,3 @@ def _as_id(text: str) -> UUID | None:
         return UUID(text)
     except ValueError:
         return None
-
-
-def _day(day: str, zone: str) -> tuple[str, str]:
-    """Where a day begins and ends, as `created_at` is written."""
-    try:
-        where = ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError):
-        where = ZoneInfo(DEFAULT_ZONE)
-    first = date.fromisoformat(day)
-    try:
-        start, end = (
-            datetime.combine(each, time.min, tzinfo=where).astimezone(UTC).isoformat()
-            for each in (first, first + timedelta(days=1))
-        )
-    except OverflowError as error:
-        raise LogQueryError("that is not a day the log could reach") from error
-    return start, end

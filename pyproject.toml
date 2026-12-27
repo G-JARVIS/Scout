@@ -60,6 +60,7 @@ check-typed-exception = true
 # satisfied by hiding them, not by making them safer.
 "core/src/scout/store/repositories.py" = ["S608"]
 "core/src/scout/store/action_log.py" = ["S608"]
+"core/src/scout/store/usage.py" = ["S608"]
 # Windows decides these signatures, and comtypes reads the argument names.
 "core/src/scout/capabilities/recycle.py" = ["ARG002", "N802"]
 # mss opens a connection to the display when it is imported and constructed. A

@@ -46,6 +46,7 @@ __all__ = [
     "KINDS",
     "MODELS",
     "SUPPORTED",
+    "budget_in_force",
     "ensure_provider",
     "provider_for",
     "provider_from",
@@ -102,14 +103,22 @@ def provider_for(
     return provider_from(
         row,
         budget=Budget(
-            # 0 in a row is one that was never filled in, not a way out of having
-            # a limit.
-            limit=row.daily_token_budget or settings.daily_token_budget,
+            limit=_limit(row, settings),
             ledger=Store(connection).metrics,
             today=partial(today_in, settings.timezone),
         ),
         client=client,
     )
+
+
+def budget_in_force(connection: Connection, settings: Settings) -> int:
+    """What a day may cost with the provider in use, for the dashboard (F23 §4.5)."""
+    return _limit(_row_for(connection, settings), settings)
+
+
+def _limit(row: ProviderRow | None, settings: Settings) -> int:
+    # 0 in a row is one that was never filled in, not a way out of having a limit.
+    return (None if row is None else row.daily_token_budget) or settings.daily_token_budget
 
 
 def provider_from(

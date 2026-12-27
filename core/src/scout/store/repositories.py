@@ -431,6 +431,10 @@ class MetricsRepository(Repository[MetricsDay]):
             (day, tokens),
         )
 
+    def since(self, day: str) -> list[MetricsDay]:
+        """The days from this one on, oldest first."""
+        return self.where("day >= ? ORDER BY day", (day,))
+
     def expire(self, before_day: str) -> int:
         """Remove days older than the window. `06-data-model.md` §2: one year."""
         return self.delete_where("day < ?", (before_day,))

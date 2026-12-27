@@ -23,6 +23,8 @@ import { MemoryPanel } from "./memory/MemoryPanel";
 import { MemoryProposal } from "./memory/MemoryProposal";
 import { SetupWizard } from "./setup/SetupWizard";
 import { TaskPanel } from "./tasks/TaskPanel";
+import { UsagePanel } from "./usage/UsagePanel";
+import { DAYS } from "./usage/usage";
 import type { CoreLink } from "./shell/link";
 import {
   INITIAL,
@@ -54,6 +56,8 @@ export interface AppProps {
   onMemoryRequested?: (open: () => void) => () => void;
   /** Subscribes to the tray's "What Scout did" item (T3.2). */
   onLogRequested?: (open: () => void) => () => void;
+  /** Subscribes to the tray's "Usage and privacy" item (T3.17). */
+  onUsageRequested?: (open: () => void) => () => void;
   /**
    * Raises a desktop notification (F14 §4.4).
    *
@@ -84,6 +88,7 @@ export default function App({
   onPluginsRequested,
   onMemoryRequested,
   onLogRequested,
+  onUsageRequested,
   notify,
   storeProviderKey,
 }: AppProps): JSX.Element {
@@ -135,6 +140,13 @@ export default function App({
     });
   }, [onLogRequested]);
 
+  useEffect(() => {
+    if (onUsageRequested === undefined) return;
+    return onUsageRequested(() => {
+      dispatch({ kind: "usage.open" });
+    });
+  }, [onUsageRequested]);
+
   // The first page is asked for whenever the panel would otherwise show
   // something else: it opened, the filter changed, or the core came back.
   const connected = state.view !== "disconnected";
@@ -144,6 +156,14 @@ export default function App({
     link.send("query", { resource: "actions", filter: wireFilter(logFilter), limit: PAGE, cursor: null });
     dispatch({ kind: "log.asked", page: "first" });
   }, [link, logOpen, connected, logFilter]);
+
+  // Asked again for every command that is counted: the medians are the core's to
+  // work out, and `metrics.updated` holds only the day (F23 AC4).
+  const { usageOpen, usageCounted } = state;
+  useEffect(() => {
+    if (link === undefined || !usageOpen || !connected) return;
+    link.send("query", { resource: "metrics", filter: { days: DAYS }, limit: 200, cursor: null });
+  }, [link, usageOpen, usageCounted, connected]);
 
   useEffect(() => {
     if (link === undefined || notify === undefined) return;
@@ -360,6 +380,14 @@ export default function App({
           }}
           onClose={() => {
             dispatch({ kind: "log.close" });
+          }}
+        />
+      )}
+      {!state.usageOpen ? null : (
+        <UsagePanel
+          usage={state.usage}
+          onClose={() => {
+            dispatch({ kind: "usage.close" });
           }}
         />
       )}

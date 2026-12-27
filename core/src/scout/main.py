@@ -41,6 +41,7 @@ from scout import __version__, models, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ensure_provider, provider_for
+from scout.brain.configure import budget_in_force
 from scout.briefing import Briefing
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
@@ -114,9 +115,9 @@ from scout.log import close_log_file, configure_logging, get_logger
 from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
 from scout.modes import ModeRunner
-from scout.pipeline import Pipeline
+from scout.pipeline import Outcomes, Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
-from scout.router import RuleRouter
+from scout.router import Decision, RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
 from scout.store import (
@@ -143,8 +144,10 @@ from scout.store.action_log import (
 from scout.store.connection import StoreError
 from scout.store.models import Task
 from scout.store.records import start_session, verify_chain
+from scout.store.usage import UsageFilter, count_command, count_what_is_kept, read_usage
 from scout.stt import Transcriber, TranscriptionError, transcriber_for
 from scout.tts import PiperTts, Speaker, SpeechError
+from scout.when import today_in
 
 __all__ = ["main", "run"]
 
@@ -385,6 +388,7 @@ class _Session:
         is a core the shell reports as crashed.
         """
         self._settings = settings
+        count_what_is_kept(connection, settings.timezone)
         paths = app_paths()
         self._connection = connection
         self._config_file = paths.config_file
@@ -444,6 +448,7 @@ class _Session:
             memory=self.memory,
             offer_memory=self._offer_memory,
             session_id=start_session(connection, channel="voice"),
+            finished=self._finished,
             mask_sensitive=settings.mask_sensitive,
         )
         log.info(
@@ -911,6 +916,8 @@ class _Session:
             await self._erase(self._connection, frame.payload)
         elif isinstance(frame, m.Query) and frame.payload.resource == "actions":
             await self._read_log(self._connection, frame)
+        elif isinstance(frame, m.Query) and frame.payload.resource == "metrics":
+            await self._read_usage(self._connection, frame)
         elif isinstance(frame, m.ActionsVerify):
             await self._check_log(self._connection, frame)
         else:
@@ -944,6 +951,51 @@ class _Session:
                 ),
             )
         )
+
+    async def _read_usage(self, connection: Connection, frame: m.Query) -> None:
+        """The dashboard's numbers (F23 §4.5)."""
+        settings = self._settings or Settings()
+        try:
+            wanted = UsageFilter.model_validate(frame.payload.filter)
+        except ValidationError:
+            await self._refuse(frame, "bad_query", "The usage cannot be asked for like that.")
+            return
+        rows = read_usage(
+            connection,
+            wanted,
+            today=today_in(settings.timezone),
+            zone=settings.timezone,
+            budget=budget_in_force(connection, settings),
+        )
+        await self._send(
+            m.QueryResult(
+                corr_id=frame.id,
+                payload=m.QueryResultPayload(resource="metrics", rows=rows, next_cursor=None),
+            )
+        )
+
+    async def _finished(self, outcomes: Outcomes, _decision: Decision) -> None:
+        """Count a command that is over, and say so to an open dashboard (F23 §4.1)."""
+        if self._connection is None or self._settings is None or self.erased:
+            return
+        try:
+            day = count_command(self._connection, str(outcomes.command_id), self._settings.timezone)
+        except DatabaseError as error:
+            # A number is not worth a command that already worked.
+            log.warning("usage.not_counted", problem=error)
+            return
+        if day is not None:
+            await self._send(
+                m.MetricsUpdated(
+                    payload=m.MetricsUpdatedPayload(
+                        day=day.day,
+                        commands=day.commands,
+                        ok=day.ok,
+                        avg_total_ms=day.avg_total_ms,
+                        tokens=day.tokens or 0,
+                    )
+                )
+            )
 
     async def _check_log(self, connection: Connection, frame: m.ActionsVerify) -> None:
         """Whether the audit chain adds up, because the user asked (F17 §4.9)."""

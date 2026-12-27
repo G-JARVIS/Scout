@@ -85,6 +85,18 @@ export function onLogRequested(open: () => void): () => void {
   };
 }
 
+/** Subscribes to the tray's "Usage and privacy" item (T3.17). */
+export function onUsageRequested(open: () => void): () => void {
+  const pending = listen("scout://show-usage", () => {
+    open();
+  });
+  return () => {
+    void pending.then((unlisten) => {
+      unlisten();
+    });
+  };
+}
+
 /**
  * Store a provider key, for the fourth step of setup (T2.41).
  *

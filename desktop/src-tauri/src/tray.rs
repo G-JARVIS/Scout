@@ -48,6 +48,10 @@ pub const EVENT_MEMORY: &str = "scout://show-memory";
 /// model that could take back an action could hide one (F17 §6).
 pub const EVENT_LOG: &str = "scout://show-log";
 
+/// Emitted when "Usage and privacy" is chosen: the webview opens the usage
+/// numbers (T3.17). No tool reads them, so this is the way in.
+pub const EVENT_USAGE: &str = "scout://show-usage";
+
 /// Exit the shell, once the webview has stopped the core.
 ///
 /// Quitting is two steps in a fixed order -- stop the child, then exit -- and
@@ -71,8 +75,9 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let plugins = MenuItem::with_id(app, "plugins", "Plugins", true, None::<&str>)?;
     let memory = MenuItem::with_id(app, "memory", "What Scout remembers", true, None::<&str>)?;
     let log = MenuItem::with_id(app, "log", "What Scout did", true, None::<&str>)?;
+    let usage = MenuItem::with_id(app, "usage", "Usage and privacy", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Scout", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &memory, &log, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &mute, &wake, &plugins, &memory, &log, &usage, &quit])?;
 
     let icon = app.default_window_icon().cloned().ok_or_else(|| {
         tauri::Error::InvalidIcon(std::io::Error::other("no default window icon"))
@@ -132,6 +137,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
             "log" => {
                 let _ = app.emit(EVENT_LOG, ());
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "usage" => {
+                let _ = app.emit(EVENT_USAGE, ());
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();

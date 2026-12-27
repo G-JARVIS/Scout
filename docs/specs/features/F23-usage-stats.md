@@ -1,7 +1,7 @@
 # F23 — Usage stats
 
 > Status: Draft · Release: v0.3 · Priority: P2 · Owner role: BD
-> Tasks: T3.16 (the counters), T3.17 (the dashboard)
+> Tasks: T3.16 (the counters), T3.17 (the dashboard) — both done
 
 ## 1. Problem
 
@@ -30,8 +30,8 @@ measures stages on the reference laptop and is not a user's own day.
 ## 4. Behaviour
 
 1. When a command finishes, the core adds to that day's row in `metrics_daily`:
-   one to `commands`, one to `ok` if it ended `ok`, and its time to the average.
-   Only `tokens` is written today; the other counters stay at 0.
+   one to `commands`, one to `ok` if it ended `ok`, and works out the average time
+   again. The day is the one the command was asked on.
 2. The day is the user's own, in `settings.timezone`, as it already is for tokens.
 3. A cancelled turn that recorded no command counts as nothing. Neither does the
    start-up briefing.
@@ -48,7 +48,7 @@ measures stages on the reference laptop and is not a user's own day.
 7. **Commands that waited for an answer are left out of the times.**
    `commands.total_ms` includes the wait (`03-command-pipeline.md` §7), and that is
    the user being careful, not Scout being slow.
-8. The dashboard updates when a command finishes (`metrics.updated`). With nothing
+8. The dashboard opens from the tray ("Usage and privacy") and updates when a command finishes (`metrics.updated`). With nothing
    to show it says so and draws no empty chart.
 9. The first time this runs, the days still in `commands` are counted once, so the
    dashboard does not start blank.
@@ -57,9 +57,9 @@ measures stages on the reference laptop and is not a user's own day.
 
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
-| → | `query` | `resource: "metrics"`, for a number of days |
-| ← | `query.result` | One object per day, and the medians by route |
-| ← | `metrics.updated` | Today's row after a command. In the protocol; never sent yet |
+| → | `query` | `resource: "metrics"`, `filter.days` from 1 to 90 |
+| ← | `query.result` | `kind: "day"` for each day, `kind: "route"` for each median over 1, 7 and 30 days with how many commands it came from, and `kind: "budget"` |
+| ← | `metrics.updated` | The day's row after a command. An open dashboard asks again, since the medians are not in it |
 
 This feature adds no tools.
 

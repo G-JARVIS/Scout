@@ -214,6 +214,10 @@ class MemoryOffer(Protocol):
     async def __call__(self, content: str, source: str) -> bool: ...
 
 
+Finished = Callable[[Outcomes, Decision], Awaitable[None]]
+"""Told about each command once it is over: recorded, answered and closed."""
+
+
 REMEMBER: Final = "memory.remember"
 """The tool whose refusal becomes a question (ADR 0011, F15 §4.2)."""
 
@@ -262,6 +266,8 @@ class Pipeline:
         typist: Where dictated text goes, instead of the `dictation` plugin.
             None is the normal case and the guarded one.
         session_id: The session row these commands belong to.
+        finished: What to do once a command is over (F21, F23). It comes after the
+            reply and after the orb is idle, so nothing it does is waited for.
     """
 
     def __init__(
@@ -279,6 +285,7 @@ class Pipeline:
         offer_memory: MemoryOffer | None = None,
         typist: Typist | None = None,
         session_id: str | None = None,
+        finished: Finished | None = None,
         clock: Callable[[], float] = time.monotonic,
         mask_sensitive: bool = True,
     ) -> None:
@@ -294,6 +301,7 @@ class Pipeline:
         self._offer_memory = offer_memory
         self._typist = typist
         self._session_id = session_id
+        self._finished = finished
         self._clock = clock
         self._mask = mask_sensitive
 
@@ -705,6 +713,8 @@ class Pipeline:
             outcomes.total_ms = int(timeline.elapsed_ms)
             self._close_command(outcomes)
             await self._finish(outcomes)
+            if self._finished is not None:
+                await self._finished(outcomes, decision)
 
         return outcomes
 

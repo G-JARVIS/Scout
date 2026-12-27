@@ -39,6 +39,7 @@ import type {
   TasksListedPayload,
 } from "../ipc/generated";
 import type { OrbView } from "../orb/state";
+import { readUsage, type Usage } from "../usage/usage";
 
 export interface SessionState {
   view: OrbView;
@@ -146,6 +147,12 @@ export interface SessionState {
   logNote: string;
   /** What the last check of the log found, or that one is running. */
   logCheck: ActionsVerifiedPayload | "checking" | null;
+  /** True while the usage panel is open (F23, T3.17). */
+  usageOpen: boolean;
+  /** The numbers the core last sent, or null before it has. */
+  usage: Usage | null;
+  /** Goes up when a command is counted, so that an open panel asks again. */
+  usageCounted: number;
 }
 
 export const INITIAL: SessionState = {
@@ -177,6 +184,9 @@ export const INITIAL: SessionState = {
   logAsked: [],
   logNote: "",
   logCheck: null,
+  usageOpen: false,
+  usage: null,
+  usageCounted: 0,
 };
 
 export type Action =
@@ -201,7 +211,9 @@ export type Action =
   | { kind: "log.filter"; filter: LogFilter }
   | { kind: "log.asked"; page: "first" | "more" }
   | { kind: "log.checking" }
-  | { kind: "log.undoing" };
+  | { kind: "log.undoing" }
+  | { kind: "usage.open" }
+  | { kind: "usage.close" };
 
 /**
  * The next state after something happens.
@@ -308,6 +320,12 @@ export function reduce(state: SessionState, action: Action): SessionState {
 
     case "log.undoing":
       return { ...state, logNote: "" };
+
+    case "usage.open":
+      return { ...state, usageOpen: true };
+
+    case "usage.close":
+      return { ...state, usageOpen: false };
 
     case "frame":
       return fromFrame(state, action.frame);
@@ -451,6 +469,7 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
 
     case "query.result": {
       const payload = frame.payload as unknown as QueryResultPayload;
+      if (payload.resource === "metrics") return { ...state, usage: readUsage(payload.rows) };
       if (payload.resource !== "actions") return state;
       const [page, ...logAsked] = state.logAsked;
       if (page === undefined || page === "stale") return { ...state, logAsked };
@@ -461,6 +480,9 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         logCursor: payload.next_cursor,
       };
     }
+
+    case "metrics.updated":
+      return { ...state, usageCounted: state.usageCounted + 1 };
 
     case "actions.verified":
       return { ...state, logCheck: frame.payload as unknown as ActionsVerifiedPayload };

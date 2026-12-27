@@ -539,8 +539,9 @@ installed).
 | `rows` | array of object | Shape per resource; sensitive fields masked. |
 | `next_cursor` | string or null | |
 
-**`actions`** is the resource the core answers today (T3.2). Rows are newest
-first.
+The core answers two of these: `actions` and `metrics`.
+
+**`actions`** (T3.2). Rows are newest first.
 
 | Filter | Notes |
 | --- | --- |
@@ -560,6 +561,15 @@ first.
 | `error` | string or null | |
 | `undoable` | boolean | It can be taken back now. The undo data itself is never sent |
 | `undoes` | UUID or null | The action this row took back |
+
+**`metrics`** (T3.16). `filter.days` is from 1 to 90, and 30 without it. `limit` and
+`cursor` are not used. There are three kinds of row:
+
+| `kind` | Fields |
+| --- | --- |
+| `day` | `day`, `commands`, `ok`, `avg_total_ms`, `tokens`. Every day of the span, oldest first |
+| `route` | `days` (1, 7 or 30), `route`, `median_ms`, and `commands`, how many it was worked out from |
+| `budget` | `tokens`, what today may cost |
 
 A filter or a cursor the core does not know is answered with an `error`.
 

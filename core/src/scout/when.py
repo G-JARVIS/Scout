@@ -27,11 +27,11 @@ wrong guess cheap (§4.2).
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
-__all__ = ["DEFAULT_ZONE", "resolve", "spoken", "today_in"]
+__all__ = ["DEFAULT_ZONE", "day_bounds", "day_of", "resolve", "spoken", "today_in"]
 
 DEFAULT_ZONE: Final = "Asia/Kolkata"
 """Where Scout is being written, and the default `settings.timezone` (§4.2)."""
@@ -248,11 +248,33 @@ def _day(text: str) -> int | None:
 
 def today_in(zone: str) -> str:
     """The date where the user is, as `YYYY-MM-DD`."""
+    return day_of(datetime.now(UTC), zone)
+
+
+def day_of(moment: datetime, zone: str) -> str:
+    """The date it was at that moment where the user is, as `YYYY-MM-DD`."""
+    return moment.astimezone(_place(zone)).date().isoformat()
+
+
+def day_bounds(day: str, zone: str) -> tuple[str, str]:
+    """Where a day begins and ends, in UTC, as the store writes `created_at`.
+
+    Raises:
+        OverflowError: No calendar reaches that day.
+    """
+    first = date.fromisoformat(day)
+    start, end = (
+        datetime.combine(each, time.min, tzinfo=_place(zone)).astimezone(UTC).isoformat()
+        for each in (first, first + timedelta(days=1))
+    )
+    return start, end
+
+
+def _place(zone: str) -> ZoneInfo:
     try:
-        where = ZoneInfo(zone)
+        return ZoneInfo(zone)
     except Exception:  # noqa: BLE001 - an unknown zone name is the user's typo
-        where = ZoneInfo(DEFAULT_ZONE)
-    return datetime.now(where).date().isoformat()
+        return ZoneInfo(DEFAULT_ZONE)
 
 
 def spoken(moment: datetime, *, now: datetime, zone: str = DEFAULT_ZONE) -> str:
@@ -262,11 +284,7 @@ def spoken(moment: datetime, *, now: datetime, zone: str = DEFAULT_ZONE) -> str:
     hears is a time nobody can correct, and §4.2 wants a misunderstanding heard
     "immediately rather than at six".
     """
-    try:
-        where = ZoneInfo(zone)
-    except Exception:  # noqa: BLE001 - an unknown zone name is the user's typo
-        where = ZoneInfo(DEFAULT_ZONE)
-
+    where = _place(zone)
     there = moment.astimezone(where)
     today = now.astimezone(where).date()
     days = (there.date() - today).days
