@@ -17,7 +17,8 @@ Dark first, light second. Everything is a neutral grey except one accent.
 | `bg` | `#0B0B0F` | `#F6F6F8` | The window |
 | `raised` | `#16161D` | `#FFFFFF` | Cards, menus, inputs |
 | `glass` | `#16161D` at 72% | `#FFFFFF` at 72% | Panels, over a subtle blur |
-| `hairline` | white at 10% | black at 10% | 1 px borders |
+| `hairline` | white at 10% | black at 10% | 1 px borders of panels and cards |
+| `edge` | `#70707D` | `#85858F` | Borders of buttons, inputs and switches |
 | `text` | `#F4F4F6` | `#17171C` | Reading |
 | `text-quiet` | `#A9A9B4` | `#5B5B66` | Labels, times, help |
 | `accent` | `#2563EB` to `#7C3AED` | the same | The orb, focus and primary actions, and **nothing else** |
@@ -28,6 +29,7 @@ The dark `bg` is the design spec's; the other values are ours.
 
 - A failure is said in words, with an icon. There is no red, and no green for success.
 - Depth comes from `raised` and a soft shadow, not from more colours.
+- A `hairline` is too faint to mark something to click, so a control has an `edge`.
 - Contrast is WCAG AA: 4.5 to 1 for text and 3 to 1 for borders of controls and focus.
   The lowest pair here is `asking` on the light window, at 4.65. White on the accent is
   5.17 at its blue end and 5.70 at its violet end.
@@ -36,7 +38,7 @@ The dark `bg` is the design spec's; the other values are ours.
 
 ## 2. Type
 
-Inter, shipped with the app and never fetched. Devanagari falls back to the font
+Inter, shipped with the app (131 KB, SIL Open Font License) and never fetched. Devanagari falls back to the font
 Windows has for it (Nirmala UI).
 
 | Size | Line height | Used for |
@@ -114,8 +116,16 @@ does ("Allow", "Move the file"), and a question names the thing it is about.
   before the user has moved to it.
 - Windows' high contrast colours win over all of §1.
 
-## 9. What is not decided
+## 9. In the code
+
+`desktop/src/ui/` holds the values (`tokens.css`) and the parts every screen is made of:
+buttons, fields, switches, cards, panels and notices. A test compares the values with the
+tables above and works out the contrast. A field or a switch without a name does not
+compile. `desktop/gallery.html` shows the parts in both themes while developing, and is
+not in the build.
+
+The theme setting is dark, light, or the same as Windows. Dark is the default.
+
+## 10. What is not decided
 
 - Where the switches for the two sounds are stored: they need settings of their own.
-- The name of the theme setting's third value, "same as Windows", and whether it is
-  the default. Dark is, until it is.
