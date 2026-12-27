@@ -1,0 +1,54 @@
+/* The design system's values: docs/specs/08-design-system.md §1 to §5.
+ *
+ * tokens.test.ts holds this file to the tables there and works out the contrast,
+ * so a colour is changed in both places or the test says so. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0f;
+  --raised: #16161d;
+  --glass: rgb(22 22 29 / 72%);
+  --hairline: rgb(255 255 255 / 10%);
+  --edge: #70707d;
+  --text: #f4f4f6;
+  --text-quiet: #a9a9b4;
+  --accent-from: #2563eb;
+  --accent-to: #7c3aed;
+  --focus: #6d8dff;
+  --asking: #f5b041;
+  --shadow: 0 12px 32px rgb(0 0 0 / 40%);
+
+  --quick: 150ms;
+  --panel: 200ms;
+  --orb: 250ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f6f8;
+  --raised: #ffffff;
+  --glass: rgb(255 255 255 / 72%);
+  --hairline: rgb(0 0 0 / 10%);
+  --edge: #85858f;
+  --text: #17171c;
+  --text-quiet: #5b5b66;
+  --focus: #2563eb;
+  --asking: #b45309;
+  --shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+
+/* Nothing slides or fades for somebody who has asked Windows for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --panel: 0ms;
+    --orb: 0ms;
+  }
+}
+
+/* Without blur, text over glass could stand on anything. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--raised);
+  }
+}
