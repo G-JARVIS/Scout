@@ -507,6 +507,18 @@ class SettingsSet(Frame):
     payload: SettingsSetPayload
 
 
+class RemoteConfigPayload(Payload):
+    config: str = Field(
+        max_length=16_000, description="The signed file's text. The shell checked the signature"
+    )
+
+
+class RemoteConfigChanged(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["remote.config"] = "remote.config"
+    payload: RemoteConfigPayload
+
+
 class SettingsChangedPayload(Payload):
     key: str
     value: Any = Field(description="Masked for sensitive keys")
@@ -1058,6 +1070,7 @@ ToCoreMessage = Annotated[
     | PluginsRemove
     | ModeActivate
     | SettingsSet
+    | RemoteConfigChanged
     | SetupRefresh
     | SetupCompleted
     | ModelsEnsure
@@ -1157,6 +1170,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     ModeActivate,
     ModeChanged,
     SettingsSet,
+    RemoteConfigChanged,
     SettingsChanged,
     ProviderChanged,
     SetupStatus,

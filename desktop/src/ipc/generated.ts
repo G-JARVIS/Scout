@@ -285,6 +285,11 @@ export interface SettingsSetPayload {
   value: unknown;
 }
 
+export interface RemoteConfigPayload {
+  /** The signed file's text. The shell checked the signature */
+  config: string;
+}
+
 export interface SettingsChangedPayload {
   key: string;
   /** Masked for sensitive keys */
@@ -663,6 +668,11 @@ export interface SettingsSetMessage extends EnvelopeBase {
   payload: SettingsSetPayload;
 }
 
+export interface RemoteConfigChangedMessage extends EnvelopeBase {
+  type: "remote.config";
+  payload: RemoteConfigPayload;
+}
+
 export interface SettingsChangedMessage extends EnvelopeBase {
   type: "settings.changed";
   payload: SettingsChangedPayload;
@@ -836,6 +846,7 @@ export type ToCoreMessage =
   | PluginsRemoveMessage
   | ModeActivateMessage
   | SettingsSetMessage
+  | RemoteConfigChangedMessage
   | SetupRefreshMessage
   | SetupCompletedMessage
   | ModelsEnsureMessage

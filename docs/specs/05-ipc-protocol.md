@@ -449,6 +449,17 @@ every path into these four is a click in the settings screen (F10 §6).
 Secrets are **never** sent over IPC. A provider key is written by the shell
 straight to Windows Credential Manager; IPC carries only `secret_ref`.
 
+### `remote.config` →
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `config` | string | The text of the signed file on the website (`07-quality.md` §9). At most 16,000 characters. |
+
+Sent when the file changed while Scout was running. The shell has checked its
+signature. What it held at start-up is in the core's environment instead, as
+`SCOUT_REMOTE_CONFIG`, so that a blocked plugin never loads. Text the core cannot
+read changes everything back to the defaults, which block nothing.
+
 ### `settings.changed` ←
 
 | Field | Type | Notes |
@@ -813,7 +824,7 @@ database, and never logged at any level: it is read once and dropped.
 | `confirmation.answered`, `action.undo`, `actions.verify` | → |
 | `actions.verified` | ← |
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
-| `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set` | → |
+| `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set`, `remote.config` | → |
 | `mode.changed`, `settings.changed`, `provider.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |

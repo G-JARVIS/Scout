@@ -67,7 +67,14 @@ pub fn start_core(
     stop_core(state.clone())?;
 
     let (program, args) = core_command(&app)?;
-    let mut child = Command::new(&program)
+    let mut command = Command::new(&program);
+    // Always set or cleared here, so that the core is told what the signed file
+    // says and never what some other program left in the environment.
+    match crate::remote::text(&app) {
+        Some(config) => command.env(crate::remote::ENVIRONMENT, config),
+        None => command.env_remove(crate::remote::ENVIRONMENT),
+    };
+    let mut child = command
         .args(&args)
         .env("SCOUT_IPC_TOKEN", &token)
         // stdout is the handshake channel; stderr is left attached so the

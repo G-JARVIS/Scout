@@ -1,0 +1,105 @@
+name: promote
+
+# Beta to stable (docs/specs/07-quality.md section 7, step 6): the same files, a week
+# later. Nothing is built, so nothing can be different from what was tested.
+#
+# To withdraw a release instead, turn it back into a draft and run `pages`:
+#
+#   gh release edit v0.3.1 --draft
+#   gh workflow run pages.yml
+#
+# Both channels then offer the version before it. Scout never installs a lower
+# version, so whoever already has the bad one needs the fix under a higher number.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to promote, like 0.3.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: is it ready
+    runs-on: windows-latest # the one that can read a Windows signature
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check its week in beta, its files and its signatures
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Host "::error::that is not a version like 0.3.0"
+            exit 1
+          }
+          $rules = gh api "repos/$env:GITHUB_REPOSITORY/environments/stable" --jq '.protection_rules[].type'
+          if ($rules -notcontains 'required_reviewers') {
+            Write-Host "::error::the stable environment has no reviewer: see docs/release/keys.md"
+            exit 1
+          }
+
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$env:VERSION" |
+            Out-File release.json -Encoding utf8NoBOM
+          python scripts/release_files.py promotable --release release.json
+
+          gh release download "v$env:VERSION" --repo $env:GITHUB_REPOSITORY --dir files
+          foreach ($line in Get-Content files/SHA256SUMS) {
+            $digest, $name = $line -split '  ', 2
+            if ((Get-FileHash "files/$name" -Algorithm SHA256).Hash -ne $digest) {
+              Write-Host "::error::$name is not the file that was released"
+              exit 1
+            }
+          }
+          $installer = Get-Item files/*-setup.exe
+          gh attestation verify $installer --repo $env:GITHUB_REPOSITORY
+
+          # What everyone downloads has to be signed for Windows (T3.21).
+          $signature = Get-AuthenticodeSignature $installer
+          if ($signature.Status -ne 'Valid') {
+            Write-Host "::error::the installer has no valid Windows signature ($($signature.Status))"
+            exit 1
+          }
+          Write-Host "::notice::signed by $($signature.SignerCertificate.Subject)"
+
+  promote:
+    name: make it stable
+    runs-on: ubuntu-latest
+    needs: check
+    environment: stable # waits for a person
+    permissions:
+      contents: write
+    steps:
+      - name: Mark the release as the latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: >
+          gh release edit "v${VERSION}" --prerelease=false --latest
+          --repo "${GITHUB_REPOSITORY}"
+
+  pages:
+    name: offer it to the stable channel
+    needs: promote
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

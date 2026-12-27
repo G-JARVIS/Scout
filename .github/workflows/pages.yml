@@ -1,0 +1,78 @@
+name: pages
+
+# What an installed Scout reads from the internet: which version each channel offers
+# (section 8) and the remote config (section 9). Both are signed somewhere else, and
+# the app checks them. Nothing here holds a key, so whoever could change this site
+# could withhold an update but not make one.
+#
+# Worked out afresh each time from the releases there are. There is no list to edit.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    name: put the site together
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Point each channel at its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/updates
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json
+          python3 scripts/release_files.py channels --releases releases.json > channels.txt
+          while read -r channel tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern latest.json --output "site/updates/$channel.json"
+            echo "::notice::$channel offers $tag"
+          done < channels.txt
+
+      # Signed by `remote-config.yml`, which keeps the result on a branch of its own.
+      - name: Add the remote config
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Asked for first, so that a network failure stops this instead of
+          # publishing a site without the config that is there.
+          found=$(git ls-remote origin refs/heads/signed-config)
+          if [ -n "$found" ]; then
+            git fetch --depth 1 origin signed-config
+            git show FETCH_HEAD:remote.json > site/remote.json
+            git show FETCH_HEAD:remote.json.sig > site/remote.json.sig
+          else
+            echo "::notice::no remote config has been signed yet, so the app uses its defaults"
+          fi
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    name: publish the site
+    runs-on: ubuntu-latest
+    needs: site
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployed.outputs.page_url }}
+    steps:
+      - id: deployed
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -5,8 +5,11 @@
 //! webview; this crate only starts things and passes events on.
 
 mod hotkey;
+mod remote;
 mod sidecar;
+mod signed;
 mod tray;
+mod updates;
 
 /// Build and run the shell.
 ///
@@ -19,12 +22,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(sidecar::CoreProcess::default())
+        .manage(remote::Remote::default())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             sidecar::start_core,
             sidecar::stop_core,
             sidecar::store_provider_key,
-            tray::quit_shell
+            tray::quit_shell,
+            remote::remote_config,
+            updates::update_status,
+            updates::download_update,
+            updates::install_update
         ])
         .setup(|app| {
             // A hotkey another application already holds is a clash to report,
@@ -43,6 +53,8 @@ pub fn run() {
             }
 
             tray::install(app.handle())?;
+            remote::load(app.handle());
+            updates::watch(app.handle().clone());
 
             Ok(())
         })

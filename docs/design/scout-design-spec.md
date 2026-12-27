@@ -564,7 +564,8 @@ stable (everyone).
 
 **Auto-update:** the app checks the update manifest at launch and every 6 hours,
 verifies the signature, and installs only after the user agrees. A bad release is
-rolled back by re-publishing the previous version as the latest.
+withdrawn, so that the previous version is the latest again, and fixed under a higher
+number: Scout never installs a lower version (ADR 0014).
 
 **Live features without a release:** a small signed JSON file on GitHub Pages
 holds feature flags, the minimum supported version and a kill switch for a broken

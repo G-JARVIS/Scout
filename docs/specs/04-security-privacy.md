@@ -68,7 +68,7 @@ Plugins cannot change Guard settings.
 | Unbounded consumption (LLM10) | A loop burns the free API quota | Daily token budget, rate limits, request size limits |
 | Local data theft | Another app or person reads the database | Database encrypted with SQLCipher (AES-256); key and API keys in Windows Credential Manager; folder readable by the user only |
 | Local connection hijack | A malicious website talks to the core | Localhost only, secret token, origin check |
-| Fake update | Malware delivered as an update | Today: no update channel at all, an installer that never elevates, and `SHA256SUMS` and a build attestation with every release. Before there is a channel: updates verified with a signature before install (T3.18) and a signed installer (T3.21) |
+| Fake update | Malware delivered as an update, or an old version offered as a new one | Updates signed with a key that no build job can reach, the version inside the signature, never a lower version, nothing installed without a click, a per-user installer that never elevates, `SHA256SUMS` and a build attestation. The remote config has a key of its own and can only switch things off (ADR 0014) |
 | Tampering with the log | Hiding what an action did | Append-only audit log where each row stores a hash of the previous row |
 | Unwanted listening | Mic picks up private talk | Push-to-talk by default; wake word runs on the device; visible mic state; hard mute |
 | Someone else in the room | A friend shouts a command | Each laptop has one owner; T2+ actions need an on-screen click; voice verification later |
@@ -125,6 +125,12 @@ Because user data never leaves the device to a Scout server, the project holds n
 user data. A plain privacy notice is still published, in the spirit of India's
 DPDP Act, 2023 (not legal advice).
 
+- **Scout asks GitHub two things by itself**: at launch and every six hours, whether
+  there is a new version and whether something has to be switched off. The questions
+  hold nothing about the user or the laptop, and GitHub sees the internet address they
+  come from, as every website does. Offline mode is about the user's words and does
+  not stop them.
+
 ## 7. Logging rules
 
 | Level | May contain |
@@ -144,8 +150,8 @@ App logs are rotated daily and kept 14 days (`06-data-model.md`).
 
 Locked dependencies with hashes (`uv.lock`), automated vulnerability scans,
 secret scanning with gitleaks in pre-commit and CI, releases with a software
-bill of materials, checksums and a signed build attestation (the installer itself
-is unsigned until T3.21), reviewed built-in plugins, third-party plugins off by
+bill of materials, checksums, a signed build attestation and a signed update (Windows
+sees no signature until T3.21), reviewed built-in plugins, third-party plugins off by
 default, and models checked against pinned SHA-256 hashes on download and again
 each time one is loaded.
 

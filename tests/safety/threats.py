@@ -53,7 +53,10 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
         "test_offline_stays_on_the_laptop",
         "test_dictation_is_not_written_down",
     ),
-    "Supply chain (LLM03)": ("test_what_we_depend_on_is_pinned",),
+    "Supply chain (LLM03)": (
+        "test_what_we_depend_on_is_pinned",
+        "test_a_remote_switch_only_takes_away",
+    ),
     "Data and model poisoning (LLM04)": (
         "test_memory_is_not_a_back_door",
         "test_what_we_depend_on_is_pinned",

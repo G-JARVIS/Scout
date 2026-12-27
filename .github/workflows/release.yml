@@ -10,15 +10,18 @@ name: release
 #   5. it publishes a GitHub Release and a signed update manifest for beta
 #   6. a clean beta week promotes the same build to stable
 #
-# Steps 4 and 5 are here as far as the friends beta needs them (T2.24): the
-# core is built with PyInstaller, bundled into a per-user NSIS installer that
-# needs no administrator, and published as a **draft** release for a person to
-# look at and release themselves. Two things are deliberately still missing and
-# fail loudly rather than shipping something hollow -- the signing certificate
-# (T3.21) and the signed update manifest (T3.18). Section 11 is explicit that
-# an unsigned build is acceptable for the beta and that updates are manual
-# until both land. Run it by hand with dry_run (the default) to exercise the
-# whole thing without publishing.
+# The work is split by what each job is trusted with (ADR 0014):
+#
+#   build     runs what npm, PyPI and crates.io sent. Holds nothing.
+#   windows   asks SignPath for a Windows signature. Holds a token that can ask.
+#   sign      signs the update. Holds the update key, and can write nowhere.
+#   publish   drafts the release. Can write here, and holds no key.
+#   beta      waits for a person, then lets the beta channel have it.
+#
+# Until there is a Windows certificate (T3.21) the `windows` job is skipped, the
+# beta is unsigned as far as Windows is concerned, and `promote.yml` refuses to
+# make it stable. Run this by hand with dry_run (the default) to build and check
+# everything and publish nothing.
 
 on:
   push:
@@ -87,6 +90,17 @@ jobs:
             $dryRun = $env:DRY_RUN_INPUT
           }
           Write-Host "version: $version (core $core, shell $shell, bundle $bundle, dry run: $dryRun)"
+          # Said now rather than after half an hour of building.
+          if ($dryRun -eq 'false') {
+            foreach ($key in 'update', 'config') {
+              if (-not (Get-Content "desktop/src-tauri/keys/$key.pub" -Raw)) {
+                Write-Host "::error::there is no $key key yet: docs/release/keys.md says how to make one"
+                exit 1
+              }
+            }
+            python scripts/release_files.py notes --version $version
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
           if ($core -ne $version -or $shell -ne $version -or $bundle -ne $version) {
             Write-Host "::error::version mismatch — tag $version, core $core, shell $shell, bundle $bundle"
             exit 1
@@ -163,21 +177,25 @@ jobs:
           pnpm --dir desktop exec tauri build --bundles nsis
           --config src-tauri/tauri.bundle.conf.json
 
-      # Section 7 step 4. A bill of materials is a supply-chain control
-      # (LLM03), not paperwork: it is what makes a later advisory answerable.
+      # Section 7 step 4. A supply-chain control (LLM03): it is what makes a later
+      # advisory answerable. What is in the build, and not what built it.
       - name: Generate the software bill of materials
         shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force sbom | Out-Null
-          uv export --project core --frozen --no-hashes |
+          uv export --project core --frozen --no-hashes --no-dev -q |
             Out-File sbom/python.txt -Encoding utf8
-          pnpm --dir desktop list --depth Infinity --json |
+          pnpm --dir desktop list --prod --depth Infinity --json |
             Out-File sbom/node.json -Encoding utf8
           Push-Location desktop/src-tauri
-          cargo tree --edges normal --prefix none |
+          cargo tree --locked --target x86_64-pc-windows-msvc --edges normal --prefix none |
             Out-File ../../sbom/rust.txt -Encoding utf8
           Pop-Location
-          Get-ChildItem sbom | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+          python scripts/sbom.py --version $env:VERSION --python sbom/python.txt `
+            --node sbom/node.json --rust sbom/rust.txt --out sbom/scout.spdx.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # Checked rather than assumed: a bundle whose resources lost the core is
       # an installer that installs a shell with nothing behind it, and that is
@@ -199,15 +217,16 @@ jobs:
           }
 
       # One flat folder: given several paths, the upload keeps every folder
-      # below the one they have in common. Summed here, beside the build, so
-      # that what is published can be compared with what was made.
+      # below the one they have in common. Summed here, beside the build, so that
+      # what is signed can be compared with what was made.
       - name: Gather the release and its checksums
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force release | Out-Null
+          New-Item -ItemType Directory -Force release, installer | Out-Null
           Copy-Item desktop/src-tauri/target/release/bundle/nsis/*-setup.exe release
-          Copy-Item sbom/* release
+          Copy-Item desktop/src-tauri/target/release/bundle/nsis/*-setup.exe installer
+          Copy-Item sbom/scout.spdx.json release
           $lines = Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           }
@@ -224,16 +243,64 @@ jobs:
           path: release/*
           if-no-files-found: error
 
-  publish:
-    name: publish (beta)
+      # On its own, because SignPath signs everything in the artifact it is given.
+      - name: Upload the installer for signing
+        id: installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-unsigned
+          path: installer/*
+          if-no-files-found: error
+    outputs:
+      installer: ${{ steps.installer.outputs.artifact-id }}
+
+  # The certificate's private key stays with SignPath, which fetches the installer
+  # from this run by itself and checks which commit and workflow made it. What is
+  # held here is a token that can ask. The program files inside the installer are
+  # not signed by this: that is the rest of T3.21.
+  windows:
+    name: sign for Windows
     runs-on: ubuntu-latest
     needs: [version, build]
-    if: needs.version.outputs.dry_run == 'false'
+    if: needs.version.outputs.dry_run == 'false' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    environment: release
     permissions:
-      contents: write # creating a release writes a tag object and assets
-      id-token: write # who is signing: this workflow, at this commit
-      attestations: write # where the signed statement is kept
+      actions: read # for SignPath to read this run and fetch the installer
+      contents: read
     steps:
+      - name: Ask SignPath to sign the installer
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY }}
+          github-artifact-id: ${{ needs.build.outputs.installer }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600 # a person approves it there
+          output-artifact-directory: signed
+
+      - name: Upload the signed installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-signed
+          path: signed/*
+          if-no-files-found: error
+
+  # Last to touch the installer, because a Windows signature changes the file and
+  # this one is over every byte of it.
+  sign:
+    name: sign the update
+    runs-on: ubuntu-latest
+    needs: [version, build, windows]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.windows.result) &&
+      needs.version.outputs.dry_run == 'false'
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: scout-${{ needs.version.outputs.version }}
@@ -243,42 +310,105 @@ jobs:
         working-directory: release
         run: sha256sum --check --strict SHA256SUMS
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.windows.result == 'success'
+        with:
+          name: installer-signed
+          path: release # over the unsigned one, which has the same name
+
+      # The signing tool at the digest in the lock file, with every install script
+      # left out: none of the other packages runs in a job that holds a key.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+
+      - name: Install the signing tool
+        run: pnpm --dir desktop install --frozen-lockfile --ignore-scripts
+
+      # The version goes into the signature. The app compares the two, so an old
+      # installer cannot be offered as a new one.
+      - name: Sign the update and write its manifest
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A line ending picked up on the way into the secret would make it unreadable.
+          TAURI_SIGNING_PRIVATE_KEY=$(tr -d '[:space:]' <<< "$TAURI_SIGNING_PRIVATE_KEY")
+          installer=$(ls "$PWD"/release/*-setup.exe)
+          pnpm --dir desktop exec tauri signer sign --app-version "$VERSION" "$installer"
+          python3 scripts/release_files.py manifest --version "$VERSION" \
+            --installer "$installer" --signature "$installer.sig" \
+            --repository "$GITHUB_REPOSITORY" --out release/latest.json
+          cd release
+          rm SHA256SUMS
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-signed
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    name: draft the release
+    runs-on: ubuntu-latest
+    needs: [version, windows, sign]
+    if: "!cancelled() && needs.sign.result == 'success'"
+    permissions:
+      contents: write # creating a release writes a tag object and assets
+      id-token: write # who is signing: this workflow, at this commit
+      attestations: write # where the signed statement is kept
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signed
+          path: release
+
+      - name: Check what arrived is what was signed
+        working-directory: release
+        run: sha256sum --check --strict SHA256SUMS
+
       # A signed statement that this workflow, at this commit, built these
-      # files. It is not a code-signing certificate (T3.21) and Windows does not
-      # read it; it is how somebody who was sent an installer can ask whether it
-      # came from here.
+      # files. Windows does not read it; it is how somebody who was sent an
+      # installer can ask whether it came from here.
       - name: Attest where the build came from
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
 
-      # A draft, always. The installer is unsigned until T3.21, so somebody has
-      # to install it on a clean account and walk the seven steps of
-      # `07-quality.md` section 12 before anyone else is handed the link. A
-      # workflow that published it outright would make that step optional.
+      # A draft, always. Somebody has to install it on a clean account and walk
+      # the seven steps of `07-quality.md` section 12 before anyone else is
+      # handed the link. The next job is where they say that they did.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          FOR_WINDOWS: ${{ needs.windows.result }}
         shell: bash
         run: |
           set -euo pipefail
           notes=$(mktemp)
           {
-            echo "Scout v${VERSION} — beta."
+            python3 scripts/release_files.py notes --version "$VERSION"
+            echo
+            echo "## Installing"
             echo
             echo "Per-user install: no administrator, nothing outside your own profile."
-            echo "Windows will warn that the installer is unsigned; that is expected"
-            echo "until a certificate is in place."
+            if [ "$FOR_WINDOWS" != success ]; then
+              echo "Windows will warn that the installer is unsigned; that is expected"
+              echo "until a certificate is in place. It gives the same warning for a"
+              echo "copy that is not ours, so check yours."
+            fi
+            echo "If you have Scout already, it will offer you this version by itself."
             echo
-            echo "First run walks setup: name, language, hotkey, microphone, a free"
-            echo "API key or a local model, the model download, what stays on the"
-            echo "laptop, and one command to try."
-            echo
-            echo "Updating is manual for now: download and run the new installer."
-            echo
-            echo "Windows gives the same warning for a copy that is not ours, so check"
-            echo "yours. In PowerShell, this has to match the line in SHA256SUMS:"
+            echo "In PowerShell, this has to match the line in SHA256SUMS:"
             echo
             echo "    Get-FileHash .\\Scout_${VERSION}_x64-setup.exe"
             echo
@@ -288,15 +418,55 @@ jobs:
           } > "$notes"
           gh release create "v${VERSION}" \
             --draft \
+            --prerelease \
+            --verify-tag \
             --title "Scout v${VERSION}" \
             --notes-file "$notes" \
             --repo "${GITHUB_REPOSITORY}" \
             release/*
 
-      # The one thing that must not be guessed at. Section 8 verifies a
-      # signature before anything is installed, so until there is something to
-      # sign with, there is no update manifest -- and the release notes say so.
-      - name: The update manifest
-        shell: bash
+  # Waits for whoever the `beta` environment names. GitHub makes an environment
+  # that does not exist, with nobody to ask, so that is checked first: otherwise
+  # forgetting to set it up would mean publishing without anybody looking.
+  beta-gate:
+    name: somebody has to approve
+    runs-on: ubuntu-latest
+    needs: publish
+    if: "!cancelled() && needs.publish.result == 'success'"
+    permissions:
+      actions: read
+    steps:
+      - name: Check that the beta environment asks a person
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::notice::no latest.json was published: T3.18 (signed manifest) and T3.21 (certificate) have not landed, and section 11 makes updates manual for the beta."
+          gh api "repos/${GITHUB_REPOSITORY}/environments/beta" \
+            --jq '.protection_rules[].type' | grep -qx required_reviewers ||
+            { echo "::error::the beta environment has no reviewer: see docs/release/keys.md"; exit 1; }
+
+  beta:
+    name: publish to beta
+    runs-on: ubuntu-latest
+    needs: [version, beta-gate]
+    if: "!cancelled() && needs.beta-gate.result == 'success'"
+    environment: beta
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: >
+          gh release edit "v${VERSION}" --draft=false --prerelease
+          --repo "${GITHUB_REPOSITORY}"
+
+  pages:
+    name: offer it to the beta channel
+    needs: beta
+    if: "!cancelled() && needs.beta.result == 'success'"
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

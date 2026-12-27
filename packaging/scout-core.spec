@@ -21,6 +21,7 @@
 #
 # which leaves `dist/scout-core/scout-core.exe` for the installer to pick up.
 
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
@@ -67,6 +68,23 @@ for plugin in sorted((ROOT / "plugins").iterdir()):
         if path.is_file() and "tests" not in path.parts and "__pycache__" not in path.parts:
             datas.append((str(path), str(Path("plugins") / path.relative_to(ROOT / "plugins").parent)))
 
+# What each of those folders adds up to, in a module inside the executable, so that
+# an update can tell Scout's own next version of a plugin from one that something
+# else edited (T2.57). Worked out from the files that are carried, by the code that
+# will compare them.
+sys.path.insert(0, str(PACKAGE.parent))
+from scout.plugins.registry import PluginRegistry  # noqa: E402 - from this checkout
+
+generated = Path(workpath) / "generated"
+generated.mkdir(parents=True, exist_ok=True)
+digests = {
+    plugin.name: PluginRegistry.folder_checksum(plugin, without=frozenset({"tests"}))
+    for plugin in sorted((ROOT / "plugins").iterdir())
+    if (plugin / "plugin.toml").is_file()
+}
+(generated / "scout_shipped.py").write_text(f"DIGESTS = {digests!r}\n", encoding="utf-8")
+hiddenimports.append("scout_shipped")
+
 # The vector extension is a library that SQLite loads by path, not a module
 # Python imports, so naming the package above brings its code and leaves the
 # library behind. The store does not open without it, and neither does the core.
@@ -74,7 +92,7 @@ binaries = collect_dynamic_libs("sqlite_vec")
 
 analysis = Analysis(
     [str(ROOT / "core" / "src" / "scout" / "__main__.py")],
-    pathex=[str(ROOT / "core" / "src")],
+    pathex=[str(ROOT / "core" / "src"), str(generated)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

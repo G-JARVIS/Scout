@@ -376,3 +376,156 @@ def test_a_shipped_plugin_keeps_the_tier_its_spec_gives_it(
     states = {row.id: row.state for row in registry.discover()}
 
     assert states["system"] == "loaded"
+
+
+# --- What an update does to a shipped plugin (T2.57) -------------------------
+
+
+def an_updated_registry(
+    host: PluginHost, connection: Connection, tmp_path: Path, *, came_with: Path | None
+) -> PluginRegistry:
+    """The registry of a build that knows the digest of each plugin made with it."""
+    digests = (
+        {} if came_with is None else {came_with.name: PluginRegistry.folder_checksum(came_with)}
+    )
+    return PluginRegistry(
+        host,
+        connection,
+        shipped=tmp_path / "shipped",
+        user=tmp_path / "user",
+        built_with=digests,
+    )
+
+
+def test_a_shipped_plugin_an_update_changed_still_runs(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    """Asking for Scout's own plugins again on every update teaches clicking."""
+    folder = a_plugin(tmp_path / "shipped", "apps")
+    a_registry(host, connection, tmp_path).discover()
+
+    (folder / "tools.py").write_text(TOOLS + "\n# the next version\n", encoding="utf-8")
+    listed = an_updated_registry(host, connection, tmp_path, came_with=folder).discover()
+
+    assert [row.state for row in listed] == ["loaded"]
+    row = Store(connection).plugins.get("apps")
+    assert row is not None
+    assert row.sha256 == PluginRegistry.folder_checksum(folder), "and the new one is on record"
+
+
+def test_a_shipped_plugin_nobody_built_waits_for_the_user(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    folder = a_plugin(tmp_path / "shipped", "apps")
+    a_registry(host, connection, tmp_path).discover()
+    updated = an_updated_registry(host, connection, tmp_path, came_with=folder)
+
+    (folder / "tools.py").write_text(TOOLS + "\n# not in the build\n", encoding="utf-8")
+
+    assert [row.state for row in updated.discover()] == ["pending"]
+    assert host.plugins == {}
+
+
+def test_an_update_that_wants_more_asks(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    a_plugin(tmp_path / "shipped", "apps")
+    a_registry(host, connection, tmp_path).discover()
+
+    folder = a_plugin(
+        tmp_path / "shipped", "apps", permissions='["apps.launch", "clipboard.write"]'
+    )
+    listed = an_updated_registry(host, connection, tmp_path, came_with=folder).discover()
+
+    assert [row.state for row in listed] == ["pending"]
+    assert "new permission" in (listed[0].problem or "")
+    assert host.plugins == {}
+
+
+def test_an_update_leaves_off_what_the_user_turned_off(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    folder = a_plugin(tmp_path / "shipped", "apps")
+    before = a_registry(host, connection, tmp_path)
+    before.discover()
+    before.set_enabled("apps", enabled=False)
+
+    (folder / "tools.py").write_text(TOOLS + "\n# the next version\n", encoding="utf-8")
+    listed = an_updated_registry(host, connection, tmp_path, came_with=folder).discover()
+
+    assert [row.state for row in listed] == ["disabled"]
+
+
+def test_an_update_approves_nothing_of_the_users(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    """Even a folder with the same bytes as one that shipped."""
+    folder = a_plugin(tmp_path / "user", "apps")
+    (tmp_path / "shipped").mkdir()
+
+    listed = an_updated_registry(host, connection, tmp_path, came_with=folder).discover()
+
+    assert [row.state for row in listed] == ["pending"]
+
+
+# --- Plugins Scout has been told to keep off (T3.19) --------------------------
+
+
+def test_a_blocked_plugin_does_not_load_and_says_why(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    registry = a_registry(host, connection, tmp_path)
+    a_plugin(tmp_path / "shipped", "apps")
+    a_plugin(tmp_path / "shipped", "web")
+    registry.discover()
+
+    registry.block({"apps": None})
+
+    assert [(row.id, row.state) for row in registry.listed] == [
+        ("apps", "disabled"),
+        ("web", "loaded"),
+    ]
+    assert "known problem" in (registry.listed[0].problem or "")
+    assert set(host.plugins) == {"web"}
+
+
+def test_a_blocked_plugin_cannot_be_turned_on_and_comes_back_by_itself(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    registry = a_registry(host, connection, tmp_path)
+    a_plugin(tmp_path / "shipped", "apps")
+    registry.block({"apps": None})
+    registry.discover()
+
+    registry.set_enabled("apps", enabled=True)
+    assert host.plugins == {}
+
+    registry.block({})
+    assert set(host.plugins) == {"apps"}
+
+
+def test_only_the_broken_version_is_blocked(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    registry = a_registry(host, connection, tmp_path)
+    a_plugin(tmp_path / "shipped", "apps")
+    registry.block({"apps": ("0.9.0",)})
+
+    assert [row.state for row in registry.discover()] == ["loaded"]
+
+    registry.block({"apps": ("0.9.0", "1.0.0")})
+    assert host.plugins == {}
+
+
+def test_unblocking_leaves_off_what_the_user_turned_off(
+    host: PluginHost, connection: Connection, tmp_path: Path
+) -> None:
+    registry = a_registry(host, connection, tmp_path)
+    a_plugin(tmp_path / "shipped", "apps")
+    registry.discover()
+    registry.set_enabled("apps", enabled=False)
+
+    registry.block({"apps": None})
+    registry.block({})
+
+    assert host.plugins == {}
