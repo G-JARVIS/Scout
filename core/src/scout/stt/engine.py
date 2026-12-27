@@ -53,7 +53,7 @@ async def transcribe_capture(
     Args:
         capture: The capture to transcribe. Its audio is gone afterwards.
         transcriber: Whichever engine the user chose.
-        language: An engine language code to force, or None to let it decide.
+        language: The one the user named, or None to let the engine decide.
     """
     try:
         return await transcriber.transcribe(capture.audio, language=language)

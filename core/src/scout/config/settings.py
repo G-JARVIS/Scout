@@ -151,7 +151,10 @@ class Settings(BaseModel):
     # default protects a laptop that is not plugged in. T1.4 adds the rest of
     # the wake-word choice (bundled, custom, or off).
     wake_word_on_battery: bool = False
-    language: Literal["en", "hi", "auto"] = "auto"
+    # What the user speaks. Naming it halves the time transcription takes, because
+    # the engine no longer works it out first (F2 §10). The screen offers auto,
+    # English and Hinglish: `hi` gives Devanagari, which no phrase of a plugin is in.
+    language: Literal["auto", "en", "hinglish", "hi"] = "auto"
     # Where the user is, for resolving "at six" and "kal shaam 6 baje" into an
     # instant (F14 §4.2). A zone name rather than an offset, so that a reminder
     # set before a daylight-saving change still fires at the hour it named --
@@ -203,8 +206,16 @@ class Settings(BaseModel):
     # core starts: a release whose core does not start is one to get away from.
     update_channel: Literal["stable", "beta"] = "stable"
 
-    # Interface
-    theme: Literal["system", "light", "dark"] = "system"
+    # How Scout sounds (F4). A short reply is one sentence aloud and a normal one is
+    # two; the whole text is on the screen either way. Humour never touches a
+    # failure (`00-product.md` §5).
+    spoken_replies: bool = True
+    speech_rate: Annotated[float, Field(ge=0.5, le=2.0)] = 1.0
+    reply_length: Literal["short", "normal"] = "normal"
+    humour: bool = True
+
+    # Interface. Dark first (`08-design-system.md` §2).
+    theme: Literal["system", "light", "dark"] = "dark"
     start_minimised: bool = True
     # The two sounds that are not speech (08-design-system.md §6). Neither plays
     # while Scout is muted.

@@ -186,7 +186,9 @@ class GroqWhisper:
             # with the verbose form.
             "response_format": "verbose_json",
         }
-        if language:
+        if language in {"en", "hi"}:
+            # Not for Hinglish: there is no hint here to keep its words from being
+            # turned into English ones, and Groq is fast without being told.
             data["language"] = language
 
         # The host and the size, never the audio and never the key.

@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { connect } from "../ipc/client";
 import { Supervisor, randomToken, type Endpoint, type Host } from "../core/supervisor";
 import { installUpdate, readStatus, type Updates } from "../updates/updates";
+import { Hotkey } from "./hotkey";
 import { SupervisorLink } from "./link";
 
 /** The shell's own version, reported in the handshake. */
@@ -111,11 +112,17 @@ export async function storeProviderKey(provider: string, key: string): Promise<v
   await invoke("store_provider_key", { provider, key });
 }
 
+/** Remove a provider key. The core looks again when it is sent `setup.refresh`. */
+export async function removeProviderKey(provider: string): Promise<void> {
+  await invoke("remove_provider_key", { provider });
+}
+
 /** Start the core, connect to it, and return the link the interface uses. */
 export function startShell(): {
   link: SupervisorLink;
   supervisor: Supervisor;
   updates: Updates;
+  hotkey: Hotkey;
 } {
   const link = new SupervisorLink();
 
@@ -147,7 +154,10 @@ export function startShell(): {
   const supervisor = new Supervisor({
     host,
     clientVersion: CLIENT_VERSION,
-    onFrame: link.deliver,
+    onFrame: (frame) => {
+      link.deliver(frame);
+      hotkey.onFrame(frame);
+    },
     onStatus: (status) => {
       link.report(status);
       // What the core was started with may be older than this by now (T3.19).
@@ -157,6 +167,12 @@ export function startShell(): {
     },
   });
   link.attach(supervisor);
+  const hotkey = new Hotkey(
+    (combination) => invoke("set_hotkey", { combination }),
+    (value) => {
+      supervisor.send("settings.set", { key: "hotkey", value });
+    },
+  );
 
   // The tray does nothing itself; each entry asks the core through the same
   // link the interface uses (F9 §5).
@@ -210,5 +226,5 @@ export function startShell(): {
   };
 
   void supervisor.start();
-  return { link, supervisor, updates };
+  return { link, supervisor, updates, hotkey };
 }

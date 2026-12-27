@@ -13,6 +13,8 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -301,3 +303,33 @@ async def test_whoever_watches_is_told_only_while_something_plays() -> None:
     await speaker.say("Chrome is open.")
 
     assert seen == ["begins", "plays", "ends"]
+
+
+# What the user chose about the voice (T3.33)
+
+
+async def test_a_short_reply_is_one_sentence_aloud_and_whole_on_the_screen() -> None:
+    playback = FakePlayback()
+    speaker = Speaker(FakeVoice(), playback)
+    speaker.sentences = 1
+    reply = await speaker.say("Chrome is open. The volume is at thirty.")
+    assert reply.spoken_text == "Chrome is open."
+    assert reply.text == "Chrome is open. The volume is at thirty."
+
+
+def test_the_speed_is_read_each_time_something_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Twice as fast is half as long, which is how Piper counts."""
+    asked: list[float] = []
+
+    class Piper:
+        def synthesize(self, text: str, config: Any) -> list[Any]:
+            asked.append(config.length_scale)
+            return [SimpleNamespace(audio_float_array=np.zeros(8), sample_rate=22_050)]
+
+    rate = [1.0]
+    voice = PiperTts(rate=lambda: rate[0])
+    monkeypatch.setattr(voice, "_load", Piper)
+    voice.speak("Hello.")
+    rate[0] = 2.0
+    voice.speak("Hello.")
+    assert asked == [1.0, 0.5]

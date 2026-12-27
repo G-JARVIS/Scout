@@ -56,6 +56,7 @@ __all__ = [
     "MODEL_FILES",
     "MODEL_SIZES",
     "FasterWhisper",
+    "engine_code",
     "engine_language",
     "hint_for",
     "model_dir_name",
@@ -115,9 +116,10 @@ LOOPING: Final = 2.4
 is what a hum can come out as. The engine's own figure, where it would have
 started guessing; here it is nothing heard. Speech is around 1."""
 
-LANGUAGE_CODES: Final = {"en": "en", "hi": "hi", "auto": None}
-"""`settings.language` to an engine code. `auto` means let Whisper decide,
-which is what Hinglish needs: there is no code for it."""
+LANGUAGE_CODES: Final = {"en": "en", "hi": "hi", "hinglish": "en"}
+"""What the user speaks, to an engine code. Hinglish has none: it is decoded as
+English with the Hinglish hint, which writes Hindi words in Latin letters, as the
+phrases of the plugins are (F2 §10). Anything else lets Whisper decide."""
 
 
 HINGLISH_HINT: Final = HINT
@@ -132,10 +134,15 @@ used when a language is forced: see `hint_for`.
 def hint_for(language: str | None, hint: str | None = HINGLISH_HINT) -> str | None:
     """The initial prompt to decode with, if any.
 
-    None when a language is forced: somebody who set `language = "en"` asked
-    for English, and seeding Hindi words would work against them.
+    None for one language: somebody who set `language = "en"` asked for English,
+    and seeding Hindi words would work against them.
     """
-    return None if language else hint
+    return hint if language in {None, "hinglish"} else None
+
+
+def engine_code(language: str | None) -> str | None:
+    """The code to decode with, or None to let the engine work it out first."""
+    return LANGUAGE_CODES.get(language or "")
 
 
 def model_path(size: str = DEFAULT_SIZE) -> Path:
@@ -262,7 +269,7 @@ class FasterWhisper:
         try:
             segments, info = self._model.transcribe(
                 samples,
-                language=language,
+                language=engine_code(language),
                 beam_size=BEAM_SIZE,
                 temperature=TEMPERATURE,
                 vad_filter=False,  # the capture path already decided what is speech
@@ -287,5 +294,5 @@ class FasterWhisper:
 
 
 def engine_language(settings: Settings) -> str | None:
-    """The engine code for `settings.language`, or None to let it decide."""
-    return LANGUAGE_CODES.get(settings.language)
+    """The language the user named, or None to let the engine decide."""
+    return None if settings.language == "auto" else settings.language

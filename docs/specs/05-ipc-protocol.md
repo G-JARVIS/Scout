@@ -443,11 +443,23 @@ every path into these four is a click in the settings screen (F10 §6).
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `key` | string | A `settings` table key. |
-| `value` | any JSON | Validated against that key's schema. |
+| `key` | string | One of the keys in `settings.listed`, `provider.<kind>` or `profile.language`. |
+| `value` | any JSON | Validated against that key's schema. For `provider.<kind>` it is `{"model", "address"}`. |
+
+A change the core refuses is answered with `error`, code `setting_refused`, whose
+`corr_id` is the id of this frame, and nothing is stored.
 
 Secrets are **never** sent over IPC. A provider key is written by the shell
 straight to Windows Credential Manager; IPC carries only `secret_ref`.
+
+### `settings.listed` ←
+
+Sent when the shell connects, after every change, and after `setup.refresh`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `settings` | array of `{key, value, applies}` | Every setting with a control, as it is now. `applies` is `now` or `next_start`. |
+| `providers` | array of `{kind, model, address, has_key, needs_key, supported}` | `has_key` is whether Credential Manager holds one, and never any part of it. |
 
 ### `remote.config` →
 
@@ -469,9 +481,11 @@ read changes everything back to the defaults, which block nothing.
 
 Which store a key is written to depends on the key, and the core decides
 (`scout/setup.py`): a field of `Settings` goes to `config.toml`, a
-`profile.*` key to the single profile row, and a `retention.*`, `setup.*` or
-`ui.*` key to the `settings` table. Anything else is **refused** rather than
-stored -- the set of keys the shell can reach is a boundary, not a convenience.
+`profile.*` key to the single profile row, a `retention.*` key to the `settings`
+table, and a `provider.*` key to its row in `providers`. Anything else is **refused**
+rather than stored -- the set of keys the shell can reach is a boundary, not a
+convenience. It is the list in `scout/preferences.py`, so a limit such as `max_steps`
+is not in it.
 
 The core also sends `suggestions` when a shell connects, so that its switch shows
 what is so (F21), and with it `wake_word`, `mic.muted` and `wake_word.state` (F1
@@ -798,7 +812,7 @@ database, and never logged at any level: it is read once and dropped.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `not_undoable`, `bad_query`, `internal`. |
+| `code` | string | Stable, machine-readable: `provider_unavailable`, `budget_exceeded`, `mic_unavailable`, `plugin_timeout`, `admin_window_blocked`, `model_missing`, `db_locked`, `not_undoable`, `bad_query`, `setting_refused`, `internal`. |
 | `message` | string | One user-facing sentence. No stack traces, no paths outside the Scout folders, no secrets. |
 | `command_id` | UUID or null | |
 | `retryable` | boolean | |
@@ -827,7 +841,7 @@ database, and never logged at any level: it is read once and dropped.
 | `actions.verified` | ← |
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set`, `remote.config` | → |
-| `mode.changed`, `settings.changed`, `provider.changed` | ← |
+| `mode.changed`, `settings.listed`, `settings.changed`, `provider.changed` | ← |
 | `query`, `mutate`, `data.export`, `data.erase` | → |
 | `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |

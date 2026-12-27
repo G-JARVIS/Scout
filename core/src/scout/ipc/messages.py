@@ -524,6 +524,38 @@ class SettingsChangedPayload(Payload):
     value: Any = Field(description="Masked for sensitive keys")
 
 
+class SettingValue(Payload):
+    """One setting as it is now."""
+
+    key: str
+    value: Any = Field(description="Null where null is a choice, as in keeping things for good")
+    applies: Literal["now", "next_start"] = Field(description="When a change to it is in force")
+
+
+class ProviderSetting(Payload):
+    """A kind of model, and whether it has a key. Never any part of the key."""
+
+    kind: str
+    model: str | None
+    address: str | None
+    has_key: bool
+    needs_key: bool
+    supported: bool = Field(description="Whether this version can use it")
+
+
+class SettingsListedPayload(Payload):
+    """What the settings screen shows (F18 settings screen §4.2)."""
+
+    settings: tuple[SettingValue, ...]
+    providers: tuple[ProviderSetting, ...]
+
+
+class SettingsListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["settings.listed"] = "settings.listed"
+    payload: SettingsListedPayload
+
+
 class ProviderChangedPayload(Payload):
     """Which model answers, and whether what the user says stays here (F22 §4.7)."""
 
@@ -1030,6 +1062,7 @@ ErrorCode = Literal[
     "db_locked",
     "not_undoable",
     "bad_query",
+    "setting_refused",
     "internal",
 ]
 
@@ -1107,6 +1140,7 @@ ToShellMessage = Annotated[
     | PluginStateChanged
     | PluginsListed
     | ModeChanged
+    | SettingsListed
     | SettingsChanged
     | ProviderChanged
     | SetupStatus
@@ -1171,6 +1205,7 @@ MESSAGES: tuple[type[Frame], ...] = (
     ModeChanged,
     SettingsSet,
     RemoteConfigChanged,
+    SettingsListed,
     SettingsChanged,
     ProviderChanged,
     SetupStatus,

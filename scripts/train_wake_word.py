@@ -178,7 +178,7 @@ class _Piper:
 
         voice = self._voices.get(speed)
         if voice is None:
-            voice = self._piper(length_scale=1.0 / speed)
+            voice = self._piper(rate=lambda: speed)
             self._voices[speed] = voice
         spoken = voice.speak(text)  # type: ignore[attr-defined]
         samples = np.asarray(spoken.samples, dtype=np.float32)

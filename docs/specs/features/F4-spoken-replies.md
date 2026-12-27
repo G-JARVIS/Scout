@@ -48,7 +48,7 @@ not the user's.
 | --- | --- | --- |
 | ← | `reply.text` | `spoken` false when muted or TTS is off |
 | ← | `tts.state` | `playing`, with the `command_id` it belongs to |
-| → | `settings.set` | `tts.enabled`, `tts.voice`, `tts.rate` |
+| → | `settings.set` | `spoken_replies`, `speech_rate` (0.5 to 2), `reply_length` (`short` is one sentence aloud, `normal` two). One voice is pinned, so there is none to choose |
 | → | `cancel` | Stops playback |
 
 This feature adds no tools. Muting is a setting, not an action the Guard rates.

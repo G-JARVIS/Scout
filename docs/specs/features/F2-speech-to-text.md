@@ -52,8 +52,8 @@ not in scope: Hinglish stays Hinglish unless the dictation route asks otherwise.
    is the default and the only size `models.toml` pins today.
 8. When no language is forced, the decoder is given a short Hinglish vocabulary
    as its initial prompt — the only lever an engine with no Hinglish code
-   offers. A forced language gets no hint: somebody who set `language = "en"`
-   asked for English.
+   offers. Hinglish named in the settings keeps it (§10). English does not:
+   somebody who set `language = "en"` asked for English.
 9. A transcript Whisper labels English is still read for Hinglish vocabulary,
    because Whisper labels "chrome kholo" as English about as often as not. One
    word English does not have is enough; otherwise two words that both
@@ -195,6 +195,24 @@ engine hears as "Hear my craft", and a wake word is not a command. What this
 table shows is which settings cost time; whether `en` loses Hinglish needs the
 clips T1.8 is waiting on, since Scout's own hint is Hinglish and §4.2's whole
 point is that a Hinglish command must not be forced into one language.
+
+### Naming the language (T3.33)
+
+The setting `language` is `auto` (the default), `en` or `hinglish`. No engine has a
+code for Hinglish, so three ways were compared, on five commands read by a Windows
+voice, with the computer busy:
+
+| Way | Time | What it heard for "chrome kholo" and "open notepad" |
+| --- | --- | --- |
+| `auto`, with the hint | 3.6 s | chrome kholo; open notepad |
+| **`en`, with the hint** | **1.8 s** | the same, and the same in all five |
+| `en`, without the hint | 2.0 s | Chrome Cola; Open NodePad |
+| `hi`, with the hint | 2.1 s | the same, but worse in two of the others |
+
+So `hinglish` is decoded as `en` with the hint, and `en` stays without it. **This is
+a rough reading:** an American voice reading Hinglish is not a person speaking it, so
+the default stays `auto`, and T3.37 still needs the clips of T1.8. Groq is told `en`
+but not `hinglish`: it gets no hint, and is fast without being told.
 
 T1.34 measured this and changed nothing: adopting a setting is its own task,
 with its own tests.

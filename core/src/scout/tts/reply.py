@@ -43,14 +43,14 @@ def _ends_in_abbreviation(sentence: str) -> bool:
     return bool(words) and words[-1].casefold() in _ABBREVIATIONS
 
 
-def short_form(text: str) -> str:
-    """At most two sentences of a reply, whole ones.
+def short_form(text: str, most: int = MAX_SENTENCES) -> str:
+    """At most two sentences of a reply, or as many as asked for, whole ones.
 
     A reply with no sentence end at all is returned as it is: adding a full
     stop would be putting words in Scout's mouth, and the voice handles a
     fragment fine.
     """
     sentences = sentences_in(text)
-    if len(sentences) <= MAX_SENTENCES:
+    if len(sentences) <= most:
         return text.strip()
-    return " ".join(sentences[:MAX_SENTENCES])
+    return " ".join(sentences[:most])

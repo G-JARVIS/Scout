@@ -34,6 +34,7 @@ import type {
   PluginsListedPayload,
   ProviderChangedPayload,
   QueryResultPayload,
+  SettingsListedPayload,
   SetupStatusPayload,
   StateChangedPayload,
   SuggestionOfferedPayload,
@@ -102,6 +103,8 @@ export interface SessionState {
    * window.
    */
   setup: SetupStatusPayload | null;
+  /** Every setting as it is now, for the settings screen (F18). Null until told. */
+  settings: SettingsListedPayload | null;
   /** The model download, while one is running (step 5 of §12). */
   download: ModelsProgressPayload | null;
   /** How the last download run ended, or null if none has. */
@@ -185,6 +188,7 @@ export const INITIAL: SessionState = {
   sessionId: null,
   briefing: [],
   setup: null,
+  settings: null,
   download: null,
   models: null,
   logOpen: false,
@@ -431,6 +435,10 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
         return { ...state, suggestionsOn: on, suggestion: on ? state.suggestion : null };
       }
       return state;
+    }
+
+    case "settings.listed": {
+      return { ...state, settings: frame.payload as unknown as SettingsListedPayload };
     }
 
     case "briefing.ready": {

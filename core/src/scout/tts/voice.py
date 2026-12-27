@@ -14,6 +14,7 @@ reply is still delivered as text and the failure is logged once".
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
@@ -92,9 +93,17 @@ class PiperTts:
     rest do not.
     """
 
-    def __init__(self, model_path: Path | None = None, *, length_scale: float = 1.0) -> None:
+    def __init__(
+        self, model_path: Path | None = None, *, rate: Callable[[], float] = lambda: 1.0
+    ) -> None:
+        """
+        Args:
+            model_path: The voice. The pinned one by default.
+            rate: How fast to speak, 1 being the voice's own speed. Asked for each
+                time, because the user may change it between two replies.
+        """
         self._model_path = model_path or default_voice_path()
-        self._length_scale = length_scale
+        self._rate = rate
         self._voice: object | None = None
 
     @property
@@ -117,9 +126,12 @@ class PiperTts:
             raise SpeechError("there is nothing to say")
 
         voice = self._load()
+        from piper_tts import SynthesisConfig  # noqa: PLC0415 - see the module docstring
+
         try:
             # Piper yields a chunk per sentence; the reply is two at most.
-            chunks = list(voice.synthesize(text))  # type: ignore[attr-defined]
+            pace = SynthesisConfig(length_scale=1 / self._rate())
+            chunks = list(voice.synthesize(text, pace))  # type: ignore[attr-defined]
         except Exception as error:
             raise SpeechError(f"the speech engine failed: {error}") from error
 

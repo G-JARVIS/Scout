@@ -24,12 +24,15 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(sidecar::CoreProcess::default())
+        .manage(hotkey::Current::default())
         .manage(remote::Remote::default())
         .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             sidecar::start_core,
             sidecar::stop_core,
             sidecar::store_provider_key,
+            sidecar::remove_provider_key,
+            hotkey::set_hotkey,
             tray::quit_shell,
             remote::remote_config,
             updates::update_status,
@@ -40,7 +43,7 @@ pub fn run() {
             // A hotkey another application already holds is a clash to report,
             // not a reason to refuse to start: Ctrl+Space (T1.9) and the tray
             // still work without it.
-            if let Err(error) = hotkey::register(app.handle(), hotkey::DEFAULT_HOTKEY) {
+            if let Err(error) = hotkey::register_default(app.handle()) {
                 eprintln!("scout: push-to-talk hotkey unavailable: {error}");
             }
 

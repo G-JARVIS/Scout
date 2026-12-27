@@ -108,7 +108,7 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> FakeMachine:
     monkeypatch.setattr("scout.main._capabilities", capabilities)
     # The voice is a capability in all but name: with a model installed, a
     # session built here would talk out of the speakers.
-    monkeypatch.setattr("scout.main._speaker", lambda: None)
+    monkeypatch.setattr("scout.main._speaker", lambda _settings: None)
 
     async def chime(chimes: Chimes, name: str) -> None:
         if chimes.wanted(name):

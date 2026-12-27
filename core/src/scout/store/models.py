@@ -134,6 +134,13 @@ class Setting(Record):
     value_json: Any
     updated_at: Utc
 
+    def to_columns(self) -> dict[str, Any]:
+        """The value as JSON whatever it is: null is an answer, "keep it for good"."""
+        columns = super().to_columns()
+        if self.value_json is None:
+            columns["value_json"] = "null"
+        return columns
+
 
 class Provider(Record):
     """A configured model provider. `secret_ref` names a credential; it is not one."""
