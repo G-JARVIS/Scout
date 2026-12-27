@@ -147,7 +147,7 @@ reconnects.
 | --- | --- | --- |
 | `state` | enum | `idle`, `listening`, `transcribing`, `thinking`, `confirming`, `acting`, `speaking`. |
 | `session_id` | UUID or null | The session this state belongs to. |
-| `level` | number or null | 0.0–1.0 microphone level; only while `listening`. |
+| `level` | number or null | 0.0–1.0, how loud it is: the microphone while `listening`, Scout's voice while `speaking`, null otherwise. The state is repeated with a new level 20 times a second; two digits. |
 
 ```json
 {"protocol":"1.0","id":"a19...","ts":"2026-12-21T09:14:03.002Z","type":"state.changed","corr_id":null,
@@ -854,7 +854,7 @@ database, and never logged at any level: it is read once and dropped.
   converter would turn every enum into a `$ref` chain, and a generator that
   refuses an unknown type is better than one that emits `any`.
 - **Reconnect.** Partly settled (T2.56): every accepted `hello` is answered with `setup.status`, `tasks.listed`, `plugins.listed`, `memories.listed` and any outstanding `plugin.permission.requested`, and with each `reminder.fired` that nobody has received yet. For everything else, behaviour after the shell reconnects is undefined: does the core replay missed events, or does the shell re-`query` everything? A per-session sequence number would allow replay; none is specified.
-- **Backpressure.** `transcript.partial` and `state.changed` with `level` can be high-frequency. No rate is specified for microphone level updates.
+- **Backpressure.** `transcript.partial` can be high-frequency. `state.changed` with a `level` comes 20 times a second (T3.33).
 - **Port discovery.** The stdout line is this spec's choice. An alternative is a user-only run file; the design spec picks neither.
 - **Token source.** The spec says "per-launch secret token" without saying which process mints it. This spec gives it to the shell so it never touches disk.
 - **`protocol` versioning.** Minor-version compatibility rules (ignore unknown fields? reject?) are not stated.

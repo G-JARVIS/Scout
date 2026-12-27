@@ -206,6 +206,10 @@ class Settings(BaseModel):
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True
+    # The two sounds that are not speech (08-design-system.md §6). Neither plays
+    # while Scout is muted.
+    chime_on_wake: bool = True
+    chime_on_done: bool = True
     # The start-up briefing (F16): spoken and shown, shown only, or nothing.
     # The design spec gives no default; on, because a P1 feature that is off by
     # default is not shipped, and `silent` exists for a shared room.

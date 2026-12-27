@@ -9,6 +9,9 @@ the model is not there.
 from __future__ import annotations
 
 import asyncio
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
@@ -243,3 +246,58 @@ async def test_an_interrupted_reply_does_not_claim_to_have_been_said() -> None:
 
     assert reply.spoken is True
     assert reply.spoken_text == ""
+
+
+# Making the speech, and being seen to speak (T3.33)
+
+
+async def test_the_core_goes_on_while_the_speech_is_made() -> None:
+    """Making it takes a few hundred milliseconds, and frames arrive meanwhile."""
+    where: list[bool] = []
+
+    class Slow(FakeVoice):
+        def speak(self, text: str) -> Spoken:
+            where.append(threading.current_thread() is threading.main_thread())
+            return super().speak(text)
+
+    await Speaker(Slow(), FakePlayback()).say("Chrome is open.")
+
+    assert where == [False]
+
+
+async def test_an_interruption_while_the_speech_is_made_is_not_lost() -> None:
+    playback = FakePlayback()
+
+    class Interrupted(FakeVoice):
+        def speak(self, text: str) -> Spoken:
+            speaker.interrupt()
+            return super().speak(text)
+
+    speaker = Speaker(Interrupted(), playback)
+    reply = await speaker.say("Chrome is open.")
+
+    assert playback.played == []
+    assert reply.spoken is False
+
+
+async def test_whoever_watches_is_told_only_while_something_plays() -> None:
+    seen: list[str] = []
+
+    @asynccontextmanager
+    async def around() -> AsyncIterator[None]:
+        seen.append("begins")
+        yield
+        seen.append("ends")
+
+    class Playing(FakePlayback):
+        async def play(self, spoken: Spoken) -> bool:
+            seen.append("plays")
+            return await super().play(spoken)
+
+    speaker = Speaker(FakeVoice(), Playing())
+    speaker.around = around
+    await speaker.say("Chrome is open.")
+    speaker.set_muted(True)
+    await speaker.say("Chrome is open.")
+
+    assert seen == ["begins", "plays", "ends"]

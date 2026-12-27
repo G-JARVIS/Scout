@@ -31,7 +31,11 @@ the usage dashboard (F23).
 
 1. The orb reflects `state.changed`: `idle`, `listening`, `transcribing`,
    `thinking`, `confirming`, `acting`, `speaking`
-   (`05-ipc-protocol.md` §5). While `listening`, it animates with `level`.
+   (`05-ipc-protocol.md` §5). While `listening` and while `speaking`, it animates
+   with `level`, which is the microphone's or the voice's. A spoken command goes
+   `listening`, `transcribing`, `acting`, `speaking`, `idle`; with a model it is
+   `thinking` before each action and after it, and `confirming` while a question
+   is open.
 2. The orb is always on top, click-through when idle, and draggable. Its
    position persists between launches.
 3. The tray menu offers: open the panel, mute or unmute the microphone, enable

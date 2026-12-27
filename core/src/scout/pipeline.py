@@ -32,8 +32,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import nullcontext, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -41,6 +41,7 @@ from typing import Any, Final, Literal, Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from scout.audio import Capture, CaptureResult, MicrophoneError, MutedError, StopReason
+from scout.audio.level import follow
 from scout.brain import AgentLoop, Allowed, Ending, PromptInputs, Provider, Turn, build, tools_for
 from scout.brain.loop import Disclosure
 from scout.brain.messages import Image, ToolSchema
@@ -194,6 +195,8 @@ class Outcomes:
     refusals: list[str] = field(default_factory=list)
     offered_memory: bool = False
     """Whether this turn has asked its one question about a memory (F15 §12)."""
+    spoken: bool = False
+    """Whether anything this turn said was read aloud."""
 
 
 @runtime_checkable
@@ -322,6 +325,15 @@ class Pipeline:
         self._announced: dict[UUID, float] = {}
         """The calls the shell has been told are running, and since when."""
         self._calls = 0
+        self._shown: OrbState = "idle"
+        """The state the orb was last told."""
+        self._saying: UUID | None = None
+        """The command whose reply is being read, while one is."""
+        self._spoke = False
+        self._reasoning = False
+        """Whether the model has the turn, which is what follows a tool then."""
+        if speaker is not None:
+            speaker.around = self._speaking
 
     # The three things the shell can start
 
@@ -566,6 +578,10 @@ class Pipeline:
             with suppress(asyncio.CancelledError):
                 await self._running
 
+        if self._speaker is not None:
+            # What is being said may belong to no turn at all: the briefing (F4 AC2).
+            self._speaker.interrupt()
+        self._spoke = False
         if self._started is not None:
             self._started()
         self._cancellation = Cancellation()
@@ -584,11 +600,12 @@ class Pipeline:
     ) -> Callable[[], Awaitable[Outcomes]]:
         async def run() -> Outcomes:
             timeline = Timeline()
-            await self._state("listening")
 
             try:
                 with timeline.measure(Stage.TRANSCRIBE):
-                    result = await capture.run()
+                    async with self._following("listening", lambda: capture.level):
+                        result = await capture.run()
+                    await self._state("transcribing")
                     transcript = await self._transcribe(result)
             except MutedError:
                 # F4: a muted microphone is not an error to report as a
@@ -721,8 +738,8 @@ class Pipeline:
 
         # Every tool call this turn makes is recorded through the host, which
         # is the one place both routes pass through.
-        self._host.observer = partial(self._record_call, command_id)
-        self._host.starting = partial(self._announce_call, command_id)
+        self._host.observer = partial(self._ended_call, command_id)
+        self._host.starting = partial(self._starting_call, command_id)
         self._calls = 0
         # And the turn's clock, for the same reason the observer is here: the
         # confirmation wait happens several frames down and is the one part of
@@ -745,6 +762,7 @@ class Pipeline:
         finally:
             self._host.observer = None
             self._host.starting = None
+            self._reasoning = False
             self._announced.clear()
             self._timeline = None
             self._discard_shots()
@@ -758,6 +776,7 @@ class Pipeline:
                 timeline.elapsed_ms,
             )
             outcomes.total_ms = int(timeline.elapsed_ms)
+            outcomes.spoken = self._spoke
             self._close_command(outcomes)
             await self._finish(outcomes)
             if self._finished is not None:
@@ -859,6 +878,7 @@ class Pipeline:
             return
 
         await self._state("thinking")
+        self._reasoning = True
         manifests = [loaded.manifest for loaded in self._host.plugins.values()]
         tools = _within(tools_for(manifests), self._guard.allowed_tools)
         # The same list in both places, which is the point: the prompt says
@@ -981,6 +1001,9 @@ class Pipeline:
             self._pending.pop(confirmation_id, None)
             log.info("confirmation.timeout", confirmation_id=str(confirmation_id))
             return None
+        finally:
+            if self._reasoning:
+                await self._state("thinking")
 
     async def _draft(
         self, confirmation_id: UUID, verdict: Verdict, arguments: Mapping[str, Any]
@@ -1113,20 +1136,70 @@ class Pipeline:
         return Allowed(text=shared, image=picture) if granted else None
 
     async def _say(self, text: str, command_id: UUID) -> None:
-        """Speak a reply and send its text, whether or not it was spoken."""
+        """Send a reply's text, and then speak it unless something says not to.
+
+        In that order: a reply takes seconds to say, and the text is there to be
+        read meanwhile (F4 §4.1).
+        """
         if not text:
             return
-        spoken = False
-        if self._speaker is not None:
-            reply = await self._speaker.say(text)
-            spoken = reply.spoken
+        made = None if self._speaker is None else await self._speaker.prepare(text)
         await self._send(
-            m.ReplyText(payload=m.ReplyTextPayload(command_id=command_id, text=text, spoken=spoken))
+            m.ReplyText(
+                payload=m.ReplyTextPayload(
+                    command_id=command_id, text=text, spoken=made is not None
+                )
+            )
+        )
+        if self._speaker is None or made is None:
+            return
+        self._saying = command_id
+        try:
+            self._spoke = await self._speaker.play(made) is not None or self._spoke
+        finally:
+            self._saying = None
+
+    async def _state(self, state: OrbState, level: float | None = None) -> None:
+        self._shown = state
+        await self._send(
+            m.StateChanged(
+                payload=m.StateChangedPayload(state=state, session_id=self._session(), level=level)
+            )
         )
 
-    async def _state(self, state: OrbState) -> None:
+    @asynccontextmanager
+    async def _following(self, state: OrbState, read: Callable[[], float]) -> AsyncIterator[None]:
+        """Show a state, and how loud it is, for as long as this is held."""
+
+        async def tell(level: float) -> None:
+            # A new command may already be showing something else.
+            if self._shown == state:
+                await self._state(state, level)
+
+        await self._state(state)
+        telling = asyncio.create_task(follow(read, tell))
+        try:
+            yield
+        finally:
+            telling.cancel()
+            await asyncio.gather(telling, return_exceptions=True)
+
+    @asynccontextmanager
+    async def _speaking(self) -> AsyncIterator[None]:
+        """What the shell is told around everything Scout says, whoever asked for it."""
+        command_id, speaker = self._saying, self._speaker
+        await self._playing(True, command_id)
+        try:
+            async with self._following("speaking", lambda: speaker.level if speaker else 0.0):
+                yield
+        finally:
+            await self._playing(False, command_id)
+            if self._shown == "speaking" and (self._running is None or self._running.done()):
+                await self._state("idle")
+
+    async def _playing(self, playing: bool, command_id: UUID | None) -> None:
         await self._send(
-            m.StateChanged(payload=m.StateChangedPayload(state=state, session_id=self._session()))
+            m.TtsState(payload=m.TtsStatePayload(playing=playing, command_id=command_id))
         )
 
     async def _nothing(self, why: str, timeline: Timeline) -> Outcomes:
@@ -1226,6 +1299,26 @@ class Pipeline:
                 role="assistant",
                 content=outcomes.reply,
             )
+
+    async def _starting_call(
+        self, command_id: UUID, verdict: Verdict, arguments: Mapping[str, Any], action_id: UUID
+    ) -> None:
+        await self._state("acting")
+        await self._announce_call(command_id, verdict, arguments, action_id)
+
+    async def _ended_call(  # noqa: PLR0917 - the host's `Observer`, plus the command
+        self,
+        command_id: UUID,
+        verdict: Verdict,
+        arguments: Mapping[str, Any],
+        result: Result | None,
+        confirmation: str,
+        action_id: UUID | None = None,
+    ) -> None:
+        await self._record_call(command_id, verdict, arguments, result, confirmation, action_id)
+        if self._reasoning:
+            # The model decides what comes next, and until then nothing is being done.
+            await self._state("thinking")
 
     async def _announce_call(
         self, command_id: UUID, verdict: Verdict, arguments: Mapping[str, Any], action_id: UUID
