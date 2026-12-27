@@ -105,6 +105,7 @@ class IpcServer:
         token: The expected token. Taken from the environment when omitted,
             which is how the shell passes it.
         offline: Whether the offline switch is on, for `hello.ok`.
+        muted: Whether the microphone is muted, for `hello.ok`.
     """
 
     def __init__(
@@ -114,6 +115,7 @@ class IpcServer:
         token: str | None = None,
         host: str = "127.0.0.1",
         offline: Callable[[], bool] = lambda: False,
+        muted: Callable[[], bool] = lambda: False,
     ) -> None:
         self._on_frame = on_frame
         self._token = token if token is not None else read_token_from_environment()
@@ -124,6 +126,7 @@ class IpcServer:
             )
         self._host = host
         self._offline = offline
+        self._muted = muted
         self._server: Server | None = None
         self._connection: ServerConnection | None = None
         self._admitted = False
@@ -312,7 +315,7 @@ class IpcServer:
                 state="idle",
                 mode=None,
                 offline=self._offline(),
-                muted=False,
+                muted=self._muted(),
             ),
         )
 

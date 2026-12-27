@@ -29,6 +29,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from scout.audio.format import FORMAT
+from scout.audio.source import MicrophoneError
+from scout.audio.wake_word import WakeWordError
 from scout.config import Settings
 from scout.log import get_logger
 from scout.power import on_mains_power
@@ -188,6 +190,8 @@ class WakeWordListener:
         on_detected: Called when the wake word is heard. It opens the capture;
             this class does not, so that the trigger and what follows it stay
             testable apart.
+        on_state: Told `listening`, the rule that stopped it, or `unavailable`.
+            Not told `busy`, which happens with every command.
         clock: Monotonic time in seconds, for the cooldown.
     """
 
@@ -198,12 +202,14 @@ class WakeWordListener:
         *,
         gate: WakeWordGate | None = None,
         on_detected: Callable[[], Awaitable[None]] | None = None,
+        on_state: Callable[[str], None] = lambda _state: None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._open_source = open_source
         self._detector = detector
         self._gate = gate or WakeWordGate()
         self._on_detected = on_detected
+        self._on_state = on_state
         self._clock = clock
         self._stopped = asyncio.Event()
         self._changed = asyncio.Event()
@@ -249,8 +255,22 @@ class WakeWordListener:
     async def run(self) -> None:
         """Listen until `stop`, arming and disarming as the gate dictates."""
         while not self._stopped.is_set():
-            if self._gate.armed:
-                if await self._listen() is EndedBecause.DEVICE:
+            why = self._gate.disarmed_because
+            if why is None:
+                try:
+                    ended = await self._listen()
+                except MicrophoneError as problem:
+                    # In use by another application, or not there. It may come back.
+                    log.info("wake_word.no_device", problem=problem)
+                    self._on_state("unavailable")
+                    await self._wait_for_change()
+                    continue
+                except WakeWordError as problem:
+                    # The model itself failed, and it would again.
+                    log.warning("wake_word.failed", problem=problem)
+                    self._on_state("unavailable")
+                    return
+                if ended is EndedBecause.DEVICE:
                     # The device stopped giving frames while listening was still
                     # allowed: unplugged, or taken by another application. Wait
                     # before trying again — without this, a dead microphone
@@ -259,15 +279,17 @@ class WakeWordListener:
                     log.info("wake_word.device_ended")
                     await self._wait_for_change(REOPEN_DELAY_S)
             else:
-                log.info("wake_word.disarmed", reason=self._gate.disarmed_because)
+                log.info("wake_word.disarmed", reason=why)
+                if why is not DisarmedBecause.BUSY:
+                    self._on_state(why.value)
                 await self._wait_for_change()
 
-    async def _wait_for_change(self, seconds: float = POLL_SECONDS) -> None:
+    async def _wait_for_change(self, seconds: float | None = None) -> None:
         self._changed.clear()
         with suppress(TimeoutError):
             # A timeout as well as the event: power can change without anyone
             # telling the core, and the gate reads it on each pass.
-            async with asyncio.timeout(seconds):
+            async with asyncio.timeout(POLL_SECONDS if seconds is None else seconds):
                 await self._changed.wait()
 
     async def _listen(self) -> EndedBecause:
@@ -278,6 +300,7 @@ class WakeWordListener:
         ended = EndedBecause.DEVICE
         try:
             async with self._open_source() as source:
+                self._on_state("listening")
                 async for frame in source.frames():
                     if self._stopped.is_set():
                         ended = EndedBecause.STOPPED

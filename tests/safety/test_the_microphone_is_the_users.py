@@ -32,9 +32,11 @@ def test_the_wake_word_runs_on_this_machine() -> None:
     The three values a user can choose are off, bundled and a path to their
     own model -- none of which is "a provider listens for it".
     """
-    choice = Settings().wake_word_choice
+    assert {kind.value for kind in WakeWordKind} == {"off", "bundled", "custom"}
 
-    assert choice.kind in (WakeWordKind.BUNDLED, WakeWordKind.OFF)
+
+def test_nothing_listens_until_the_user_asks_for_it() -> None:
+    assert Settings().wake_word_choice.kind is WakeWordKind.OFF
 
 
 def test_nothing_in_the_audio_path_can_reach_a_network() -> None:

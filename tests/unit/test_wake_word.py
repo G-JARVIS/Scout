@@ -410,7 +410,7 @@ async def test_the_battery_setting_takes_effect_while_running() -> None:
     await asyncio.sleep(0.05)
     quiet_on_battery = not listener.listening
 
-    listener.apply(Settings(wake_word_on_battery=True))
+    listener.apply(Settings(wake_word="bundled", wake_word_on_battery=True))
     await asyncio.sleep(0.05)
 
     assert quiet_on_battery, "on battery it should have stayed quiet"

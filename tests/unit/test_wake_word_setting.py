@@ -114,11 +114,11 @@ def test_a_bundled_choice_with_a_file_is_impossible() -> None:
 # The setting
 
 
-def test_the_default_is_the_bundled_phrase() -> None:
-    """The spec's default is a custom "Hey Scout" that is not trained yet
-    (T1.33), so the honest default is what Scout actually ships."""
-    assert Settings().wake_word == "bundled"
-    assert Settings().wake_word_choice.kind is WakeWordKind.BUNDLED
+def test_push_to_talk_is_the_default() -> None:
+    """The design spec: "push-to-talk by default, wake word optional". Since T3.36 the
+    other way round would be a microphone that is open from the first start."""
+    assert Settings().wake_word == "off"
+    assert not Settings().wake_word_choice.enabled
 
 
 def test_the_setting_is_stored_in_its_canonical_form() -> None:
