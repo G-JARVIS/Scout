@@ -422,7 +422,12 @@ class _Session:
         # The one capability that needs the host: a mode runs other plugins'
         # tools, so it cannot be built before them (T2.3).
         self.modes = ModeRunner(
-            host, guard, connection=connection, send=self._send, reminders=self.reminders
+            host,
+            guard,
+            connection=connection,
+            send=self._send,
+            reminders=self.reminders,
+            zone=settings.timezone,
         )
         # The other one that needs the store: a task is a row, and a plugin
         # reaches it through the `tasks` scope rather than opening the database
@@ -1173,6 +1178,8 @@ class _Session:
         if self.reminders is not None:
             await self.reminders.stop()
         await self._stop_turns()
+        if self.modes is not None:
+            await self.modes.close()
 
     async def _stop_turns(self) -> None:
         if self.pipeline is not None:
