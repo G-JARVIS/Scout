@@ -74,7 +74,7 @@ def test_a_missing_file_gives_the_defaults(tmp_path: Path) -> None:
     settings = load_settings(tmp_path / "config.toml")
 
     assert settings == Settings()
-    assert settings.wake_word == "bundled"
+    assert settings.wake_word == "off"
     assert settings.max_steps == 8
 
 

@@ -474,7 +474,9 @@ Which store a key is written to depends on the key, and the core decides
 stored -- the set of keys the shell can reach is a boundary, not a convenience.
 
 The core also sends `suggestions` when a shell connects, so that its switch shows
-what is so (F21).
+what is so (F21), and with it `wake_word`, `mic.muted` and `wake_word.state` (F1
+§4.8). The last two are not settings and cannot be set with `settings.set`: they are
+what the microphone is doing, sent again whenever it changes.
 
 `offline` = `true` is the one that can be turned down for a reason outside the
 frame. The core looks for a model in Ollama first; when there is none it changes
