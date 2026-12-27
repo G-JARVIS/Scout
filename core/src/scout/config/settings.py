@@ -132,6 +132,9 @@ class WakeWordChoice:
             raise ValueError(f"{file!r} must be a file name in Scout's models folder, not a path")
 
 
+ScreenPixel = Annotated[int, Field(ge=-100_000, le=100_000)]
+
+
 class Settings(BaseModel):
     """Everything the user can change that is not a secret.
 
@@ -217,6 +220,9 @@ class Settings(BaseModel):
     # Interface. Dark first (`08-design-system.md` §2).
     theme: Literal["system", "light", "dark"] = "dark"
     start_minimised: bool = True
+    # Where the orb was left, in the screen's own pixels: its window's top left corner.
+    # None is the corner it starts in (F9 §4.2).
+    orb_position: tuple[ScreenPixel, ScreenPixel] | None = None
     # The two sounds that are not speech (08-design-system.md §6). Neither plays
     # while Scout is muted.
     chime_on_wake: bool = True

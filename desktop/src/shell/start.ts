@@ -13,6 +13,7 @@ import { Supervisor, randomToken, type Endpoint, type Host } from "../core/super
 import { installUpdate, readStatus, type Updates } from "../updates/updates";
 import { Hotkey } from "./hotkey";
 import { SupervisorLink } from "./link";
+import { OrbFollower } from "./orb";
 
 /** The shell's own version, reported in the handshake. */
 const CLIENT_VERSION = "0.1.0";
@@ -157,9 +158,11 @@ export function startShell(): {
     onFrame: (frame) => {
       link.deliver(frame);
       hotkey.onFrame(frame);
+      orb.onFrame(frame);
     },
     onStatus: (status) => {
       link.report(status);
+      orb.onConnection(status.state === "running");
       // What the core was started with may be older than this by now (T3.19).
       if (status.state === "running") {
         void invoke("remote_config").then(passOn);
@@ -167,6 +170,14 @@ export function startShell(): {
     },
   });
   link.attach(supervisor);
+  const orb = new OrbFollower({
+    show: (view, level) => {
+      void invoke("show_orb", { view, level });
+    },
+    place: (at) => {
+      void invoke("place_orb", { at });
+    },
+  });
   const hotkey = new Hotkey(
     (combination) => invoke("set_hotkey", { combination }),
     (value) => {
@@ -188,6 +199,10 @@ export function startShell(): {
     // the child and then exiting, in that order, which is also what F9 AC9
     // asks for -- both processes gone.
     void supervisor.stop().then(() => invoke("quit_shell"));
+  });
+
+  void listen<[number, number]>("scout://orb-moved", (event) => {
+    supervisor.send("settings.set", { key: "orb_position", value: event.payload });
   });
 
   // Push-to-talk (T1.1) reaches the core the same way.

@@ -105,6 +105,18 @@ async def test_ac2_a_change_is_written_shown_and_still_there_after_a_restart(
     assert written.language == "hinglish"
 
 
+async def test_the_orb_is_where_it_was_left_after_a_restart(screen: Screen, tmp_path: Path) -> None:
+    """F9 AC4, the half that is the core's. A second screen can be left of the first."""
+    await screen.set("orb_position", [-1200, 40])
+
+    assert list(screen.value("orb_position")) == [-1200, 40]
+    written = await asyncio.to_thread(load_settings, tmp_path / "config.toml")
+    assert written.orb_position == (-1200, 40)
+
+    await screen.set("orb_position", [10**9, 0])
+    assert list(screen.value("orb_position")) == [-1200, 40]
+
+
 async def test_ac3_a_refusal_names_the_change_it_answers(screen: Screen) -> None:
     asked = await screen.set("speech_rate", 9)
 

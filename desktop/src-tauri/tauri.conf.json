@@ -27,11 +27,6 @@
         "enable": true,
         "scope": ["$LOCALDATA/Scout/cache/*.png"]
       }
-    },
-    "trayIcon": {
-      "id": "scout-tray",
-      "iconPath": "icons/32x32.png",
-      "tooltip": "Scout"
     }
   },
   "plugins": {

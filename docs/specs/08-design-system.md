@@ -70,8 +70,15 @@ It is the hero, and the only thing that moves without being asked.
 | `speaking` | Pulses with Scout's voice |
 | disconnected | Grey, and does not breathe |
 
+In `acting`, light also travels round its edge, so that doing something does not look
+like thinking about it. With "animation effects" off in Windows, each state is a still
+picture of itself. A computer without WebGL shows a plain circle in the state's colour.
+
 - 60 frames a second, using under 5% of the processor on the reference laptop,
   measured and not assumed. It stops drawing when it is not visible.
+  Measured so far on one laptop (i5-12500H, Iris Xe), every process of the shell counted:
+  idle 1.6%, acting 1.3% and listening 3.1%. The frames were counted while acting: 60 a
+  second. The reference laptop has not been measured.
 - Colour is never the only sign: every state also has its name in text for a screen
   reader, and the confirmation has its own card.
 - The core sends the microphone's level and the voice's level, 20 times a second and
@@ -125,7 +132,3 @@ compile. `desktop/gallery.html` shows the parts in both themes while developing,
 not in the build.
 
 The theme setting is dark, light, or the same as Windows. Dark is the default.
-
-## 10. What is not decided
-
-- Where the switches for the two sounds are stored: they need settings of their own.
