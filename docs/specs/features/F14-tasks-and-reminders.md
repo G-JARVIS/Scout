@@ -58,7 +58,7 @@ that fire while Scout is not running.
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
 | Tool | `add_task(title, notes, due_at, remind_at)` | Tier 1 |
-| Tool | `list_tasks(status)` | Tier 0 |
+| Tool | `list_tasks(status)` | Tier 0. The ids go to the brain beside the sentence, as `DETAIL`, for the two tools below |
 | Tool | `complete_task(id)` | Tier 1 |
 | Tool | `cancel_task(id)` | Tier 1 |
 | ← | `reminder.fired` | id, title, whether it is late |
@@ -108,6 +108,8 @@ Guard rules specific to this feature:
 - **AC7.** Given "what are my tasks", when it is asked, then the reply names
   the open ones and no others.
 - **AC8.** Given retention clean-up, when it runs, then no task row is removed.
+- **AC9.** Given open tasks, when they are listed, then the brain is given the id
+  of every one, and none of the ids is read aloud.
 
 ## 9. Test plan
 

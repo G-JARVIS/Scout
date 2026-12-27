@@ -9,6 +9,7 @@ network.
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,14 @@ def test_every_registry_url_is_https() -> None:
     """A model fetched over http is a model anyone on the network can replace."""
     for model in load_registry(REGISTRY).values():
         assert model.url.startswith("https://"), model.name
+
+
+def test_every_registry_url_names_one_version_of_the_file() -> None:
+    """A URL at a branch is a moving file. The digest still refuses what is behind it,
+    but then a new installation cannot get its models at all (T3.7)."""
+    fixed = re.compile(r"/[0-9a-f]{40}/|/v\d+\.\d+\.\d+/")
+    for model in load_registry(REGISTRY).values():
+        assert fixed.search(model.url), f"{model.name} is not at a commit or a release"
 
 
 def test_every_registry_entry_declares_a_size() -> None:
