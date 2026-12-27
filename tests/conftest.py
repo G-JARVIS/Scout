@@ -53,6 +53,18 @@ def pytest_unconfigure() -> None:
 
 
 @pytest.fixture(autouse=True)
+def logging_as_it_was() -> Iterator[None]:
+    """Give the next test the logging this one was given.
+
+    A script under test turns the level down to WARNING for the whole process, and
+    every later test that listens for an INFO line then hears silence.
+    """
+    before = structlog.get_config()
+    yield
+    structlog.configure(**before)
+
+
+@pytest.fixture(autouse=True)
 def machine_guard(request: pytest.FixtureRequest) -> Iterator[MachineGuard]:
     """Fail any test that tried to act on this computer, unless it is marked."""
     with MACHINE.around(allowed=request.node.get_closest_marker(MARKER) is not None):

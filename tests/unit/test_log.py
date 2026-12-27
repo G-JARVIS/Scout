@@ -287,3 +287,13 @@ def test_a_logger_already_in_use_is_still_heard_by_a_test(tmp_path: Path) -> Non
         log.info("heard")
 
     assert [line["event"] for line in logged] == ["heard"]
+
+
+@pytest.mark.parametrize("turn", ["quietens it", "still hears"])
+def test_one_test_cannot_quieten_the_next(turn: str) -> None:
+    """Run twice: the second time is the test."""
+    with structlog.testing.capture_logs() as logged:
+        get_logger("test.next").info("heard")
+    assert logged, turn
+
+    configure_logging(logging.WARNING, force=True)
