@@ -12,10 +12,11 @@ someone's file should say so, not silently do nothing.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from enum import Enum, StrEnum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated, Literal
 
 import tomli_w
@@ -184,6 +185,11 @@ class Settings(BaseModel):
     # is the loop nobody is watching (`04-security-privacy.md` §3).
     daily_token_budget: Annotated[int, Field(ge=1_000, le=100_000_000)] = 1_000_000
 
+    # The only folders Scout may find, open or change files in (F19). None is
+    # Documents, Downloads and Desktop, wherever Windows keeps them; an empty
+    # list is no folder at all.
+    file_folders: Annotated[tuple[str, ...], Field(max_length=20)] | None = None
+
     # Interface
     theme: Literal["system", "light", "dark"] = "system"
     start_minimised: bool = True
@@ -218,6 +224,17 @@ class Settings(BaseModel):
     # of not masking one that did is a phone number in somebody's model
     # provider's logs (`F12-explain-screen.md` §4.6).
     mask_sensitive: bool = True
+
+    @field_validator("file_folders")
+    @classmethod
+    def _folders_on_this_computer(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        """Whole paths on a local drive: not a share, and not relative to
+        wherever the core happened to start."""
+        for folder in value or ():
+            path = PureWindowsPath(folder)
+            if not re.fullmatch(r"[A-Za-z]:", path.drive) or path.root != "\\":
+                raise ValueError("a folder must be a full path on this computer, like C:\\Work")
+        return value
 
     @field_validator("wake_word")
     @classmethod
@@ -314,6 +331,8 @@ def _toml_value(value: object) -> object:
     """TOML has no enums and no paths; everything else here it has."""
     if isinstance(value, Path):
         return str(value)
+    if isinstance(value, tuple):
+        return list(value)
     if isinstance(value, Enum):
         return value.value
     return value

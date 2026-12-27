@@ -19,17 +19,23 @@ few lines that call them.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Final, NoReturn, Protocol, runtime_checkable
+from typing import Any, Final, NoReturn, Protocol, runtime_checkable
 
 __all__ = [
     "SCOPES",
     "AimedKeyboard",
     "Capabilities",
+    "ChangedFile",
     "Context",
+    "FileChanges",
+    "FileLine",
+    "FileProblemError",
+    "Files",
+    "FoundFiles",
     "Memories",
     "MemoryLine",
     "Modes",
@@ -95,6 +101,12 @@ SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     # permissions it declares, which the Guard checks before it runs.
     "memory.read": ("memory",),
     "memory.write": ("memory",),
+    # F19. The folders are the user's choice, made in settings after the plugin
+    # was approved, so the scope says "granted" and the core knows which. Two
+    # objects, unlike the clipboard's one: a plugin that may look at files has
+    # nothing in its hands that could move one.
+    "fs.read:granted": ("files",),
+    "fs.write:granted": ("file_changes",),
 }
 
 
@@ -115,6 +127,17 @@ class PermissionDeniedError(AttributeError):
 class WindowChangedError(Exception):
     """The window the user was asked about is not in front any more, so nothing
     was typed. A plugin that types catches this and says so."""
+
+
+class FileProblemError(OSError):
+    """Something about a file that the user should hear, in one sentence.
+
+    `code` is short and machine-readable; the message never holds an address.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @runtime_checkable
@@ -273,6 +296,56 @@ class Tasks(Protocol):
 
 
 @runtime_checkable
+class FileLine(Protocol):
+    """One file, as a plugin reads it (F19)."""
+
+    @property
+    def path(self) -> Path: ...
+    @property
+    def folder(self) -> str: ...
+
+
+@runtime_checkable
+class FoundFiles(Protocol):
+    @property
+    def files(self) -> Sequence[FileLine]: ...
+    @property
+    def total(self) -> int: ...
+    @property
+    def finished(self) -> bool: ...
+
+
+@runtime_checkable
+class ChangedFile(Protocol):
+    @property
+    def was(self) -> Path: ...
+    @property
+    def now(self) -> Path: ...
+
+
+@runtime_checkable
+class Files(Protocol):
+    """Looking at files in the folders the user granted (F19).
+
+    Every method raises `FileProblemError` for a file it may not or cannot use.
+    """
+
+    async def folders(self) -> Sequence[Path]: ...
+    async def find(self, query: str, folder: str | None = None) -> FoundFiles: ...
+    async def open(self, path: str) -> FileLine: ...
+    async def objection(self, arguments: Mapping[str, Any], *, changes: bool) -> str | None: ...
+
+
+@runtime_checkable
+class FileChanges(Protocol):
+    """Changing them, one at a time, after the Guard has asked."""
+
+    async def rename(self, path: str, new_name: str) -> ChangedFile: ...
+    async def move(self, path: str, folder: str) -> ChangedFile: ...
+    async def recycle(self, path: str) -> Path: ...
+
+
+@runtime_checkable
 class Modes(Protocol):
     """Workspace modes (F11). `start` returns a line for the user to hear."""
 
@@ -303,6 +376,8 @@ class Capabilities:
     modes: Modes | None = None
     tasks: Tasks | None = None
     memory: Memories | None = None
+    files: Files | None = None
+    file_changes: FileChanges | None = None
 
 
 class Context:
@@ -335,6 +410,8 @@ class Context:
     modes: Modes
     tasks: Tasks
     memory: Memories
+    files: Files
+    file_changes: FileChanges
 
     def __init__(
         self,

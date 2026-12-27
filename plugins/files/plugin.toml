@@ -1,0 +1,92 @@
+id = "files"
+name = "Files"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Find, open, rename, move and recycle files in the folders you choose"
+permissions = ["fs.read:granted", "fs.write:granted"]
+
+[[tools]]
+name = "find_files"
+description = "Find files by words in their name, newest first. Gives the full path each other files tool needs, and the folders that may be used"
+risk_tier = 1
+undoable = false
+phrases = [
+    "find my {query}",
+    "find the {query} file",
+    "find the {query} pdf",
+    "find the file {query}",
+    "where is my {query} file",
+    "{query} file dhundo",
+    "{query} file dhoondo",
+    "{query} wali file dhundo",
+    "{query} wali file dhoondo",
+]
+
+[tools.params]
+query = { type = "string", maxLength = 200, maxWords = 8 }
+folder = { type = "string", maxLength = 1000, optional = true }
+
+# "open {name}" belongs to the apps plugin. The English wordings below fit as
+# well as it does, and a tie goes to the brain (ADR 0008), which looks before it
+# opens: that is what they are for (F19 §11). None may start "open file", which
+# would take "open file explorer" from the apps plugin.
+[[tools]]
+name = "open_file"
+description = "Open one file with its usual program. Takes a full path from find_files, or words from its name when only one file can match"
+risk_tier = 1
+# It starts another program, so it is asked about once the turn has read
+# something (ADR 0010).
+outside_effect = true
+ask = "Open {path}"
+undoable = false
+phrases = [
+    "open the file called {path}",
+    "open the {path} file",
+    "open my {path} file",
+    "{path} file kholo",
+    "{path} wali file kholo",
+    { say = "open the {name} pdf", args = { path = "{name} pdf" } },
+    { say = "open my {name} pdf", args = { path = "{name} pdf" } },
+    { say = "{name} pdf kholo", args = { path = "{name} pdf" } },
+    { say = "{name} wali pdf kholo", args = { path = "{name} pdf" } },
+    { say = "open my {name} assignment", args = { path = "{name} assignment" } },
+    { say = "open the {name} assignment", args = { path = "{name} assignment" } },
+    { say = "{name} assignment kholo", args = { path = "{name} assignment" } },
+]
+
+[tools.params]
+path = { type = "string", maxLength = 1000, maxWords = 8 }
+
+# No phrases from here on: a change needs the file's full path, which nobody
+# says, so these are the brain's after it has looked.
+[[tools]]
+name = "rename_file"
+description = "Rename one file, keeping it where it is. The new name keeps the same ending, such as .pdf"
+risk_tier = 2
+ask = "Rename {path} to {new_name}"
+undoable = true
+
+[tools.params]
+path = { type = "string", maxLength = 1000 }
+new_name = { type = "string", maxLength = 255 }
+
+[[tools]]
+name = "move_file"
+description = "Move one file to another folder on the same drive. Both the file and the folder are full paths"
+risk_tier = 2
+ask = "Move {path} to {folder}"
+undoable = true
+
+[tools.params]
+path = { type = "string", maxLength = 1000 }
+folder = { type = "string", maxLength = 1000 }
+
+[[tools]]
+name = "delete_file"
+description = "Put one file in the Recycle Bin, where the user can restore it"
+risk_tier = 3
+ask = "Put {path} in the Recycle Bin"
+undoable = false
+
+[tools.params]
+path = { type = "string", maxLength = 1000 }

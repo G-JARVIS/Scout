@@ -142,6 +142,7 @@ def test_the_shipped_phrases_build_router_rules() -> None:
     assert len(rules) > 20
     assert {rule.plugin for rule in rules} == {
         "apps",
+        "files",
         "web",
         "system",
         "modes",

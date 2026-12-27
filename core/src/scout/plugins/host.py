@@ -31,7 +31,16 @@ from types import CodeType, ModuleType
 from typing import Any
 from uuid import UUID, uuid4
 
-from scout.guard import Guard, Outcome, Provenance, ToolCall, Verdict, accepts
+from scout.guard import (
+    Confirmation,
+    Guard,
+    Outcome,
+    Provenance,
+    Tier,
+    ToolCall,
+    Verdict,
+    accepts,
+)
 from scout.log import get_logger
 from scout.plugins.manifest import MANIFEST_NAME, Manifest, ManifestError, read_manifest
 from scout.router.rules import Rule
@@ -57,6 +66,9 @@ Starting = Callable[[Verdict, Mapping[str, Any], UUID], Awaitable[None]]
 log = get_logger(__name__)
 
 TOOLS_MODULE = "tools.py"
+
+GRANTED_FILES = frozenset({"fs.read:granted", "fs.write:granted"})
+"""What a tool that works on the user's files holds (F19)."""
 
 
 class PluginLoadError(Exception):
@@ -337,6 +349,16 @@ class PluginHost:
             if verdict.outcome is Outcome.REFUSED:
                 await self._observed(verdict, call.arguments, None, "denied")
                 return verdict, None
+            objection = await self._objection(call)
+            if objection is not None:
+                refused = replace(
+                    verdict,
+                    outcome=Outcome.REFUSED,
+                    confirmation=Confirmation.REFUSED,
+                    reason=objection,
+                )
+                await self._observed(refused, call.arguments, None, "denied")
+                return refused, None
             return await self._noting_the_window(call, verdict), None
         return verdict, await self._recorded(call, verdict, provenance, "none")
 
@@ -411,6 +433,22 @@ class PluginHost:
             raise
         await self._observed(verdict, call.arguments, result, confirmation, action_id)
         return result
+
+    async def _objection(self, call: ToolCall) -> str | None:
+        """Why there is no point in asking about this call, if there is none.
+
+        F19 §4.6: a name that is already taken is said instead of asked about.
+        The core looks, not the plugin: none of a plugin's code runs before the
+        user has said yes. It can only turn a question into a refusal.
+        """
+        files = self._capabilities.files
+        if files is None or not GRANTED_FILES & set(call.permissions):
+            return None
+        try:
+            return await files.objection(call.arguments, changes=call.tier >= Tier.SENSITIVE)
+        except Exception as error:  # noqa: BLE001 - the tool makes the same check itself
+            log.warning("plugins.objection_failed", error=type(error).__name__)
+            return None
 
     async def _noting_the_window(self, call: ToolCall, verdict: Verdict) -> Verdict:
         """Remember what is in front as the question is asked.

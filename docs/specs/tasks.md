@@ -180,8 +180,8 @@ for, not promises the beta is breaking.
 | T3.6 | Provider key entry written straight to Credential Manager, never over IPC | F18 | IP | Done in T2.41 |
 | T3.7 | Model download from pinned URLs with SHA-256 verification | F18 | VC | Not started |
 | T3.8 | The settings screen for exporting everything and deleting everything, with the typed word and the question about provider keys. The core answers both (T2.72) | F18 | BD | Not started |
-| T3.9 | `files` plugin: find and open (T1), move and rename (T2) | F19 | IP | Not started |
-| T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only | F19 | BD | Not started |
+| T3.9 | `files` plugin: find and open (T1), move and rename (T2), delete (T3) | F19 | IP | Done |
+| T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
 | T3.11 | `browser` plugin: Playwright with a separate profile | F20 | IP | Not started |
 | T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
 | T3.13 | Suggestions: at most one per command, silence counts as no | F21 | BD | Not started |
@@ -205,6 +205,7 @@ for, not promises the beta is breaking.
 | T3.32 | The settings screen an installed Scout opens from the tray: every key `apply_setting` accepts, on the same path setup writes them (was T2.54). **Moved:** setup writes every setting the beta needs and the file is editable; a screen for changing them later is the next version's work, not this one's. | F18 | IP | Not started |
 | T3.30 | What is worth proposing as a memory, and at the end of which turn: F15 §4.2's second path in has every piece except the judgement, and `propose_memory` is waiting for a caller | F15 | BD | Not started |
 | T3.33 | The interface rebuilt on the design system: the orb as a shader that follows the microphone and the voice, a side panel with the conversation and the live action log, the confirmation card, the settings screen and the setup screens. Takes in the interface half of T3.2, T3.5, T3.8 and T3.32. Needs the core to send the microphone and voice levels, none of which it does today | F9, F17, F18 | IP | Not started |
+| T3.34 | `list_tasks` finds the ids `complete_task` and `cancel_task` need, but the brain is only told the sentence, so it cannot name a task by id; hand them over as `DETAIL`, as `find_files` does. The recorded evaluation hides it, because a recording already holds the id | F14 | BD | Not started |
 
 ## Not scheduled
 

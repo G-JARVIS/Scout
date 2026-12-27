@@ -43,6 +43,8 @@ PERMISSION_WORDS: Final[dict[str, str]] = {
     "memory.write": "Add to what Scout remembers about you",
     "tasks": "Read and change your tasks and reminders",
     "modes": "Start and stop your workspace modes",
+    "fs.read:granted": "Find and open files in the folders you choose",
+    "fs.write:granted": "Rename, move and recycle files in the folders you choose",
 }
 """One sentence per scope, in the second person: it is a question to the user.
 

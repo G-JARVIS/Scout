@@ -46,6 +46,7 @@ from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
 from scout.capabilities.clipboard import WindowsClipboard
+from scout.capabilities.files import GrantedFolders, WindowsFileChanges, WindowsFiles
 from scout.capabilities.keyboard import WindowsKeyboard
 from scout.capabilities.screen import WindowsScreen
 from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia, WindowsPower
@@ -367,6 +368,8 @@ class _Session:
         #: Held for the setup screens, which read all three stores (T2.41).
         self._connection: Connection | None = None
         self._config_file: Path | None = None
+        #: Where the user's files may be reached (F19). Not on any plugin's `ctx`.
+        self._folders: GrantedFolders | None = None
         self._downloading = False
         #: Set when the core should stop by itself.
         self.stopped = asyncio.Event()
@@ -387,7 +390,8 @@ class _Session:
         self._config_file = paths.config_file
 
         guard = Guard()
-        host = PluginHost(guard, _capabilities(paths.cache_dir))
+        self._folders = GrantedFolders(settings.file_folders, private=(paths.roaming, paths.local))
+        host = PluginHost(guard, _capabilities(paths.cache_dir, self._folders))
         # Nothing is loaded by constructing this: `start()` discovers, and a
         # plugin the user has not approved stays pending (F10 §4.2, T2.6).
         self.plugins = PluginRegistry(
@@ -1127,6 +1131,8 @@ class _Session:
             return
 
         self._settings = updated
+        if self._folders is not None:
+            self._folders.choose(updated.file_folders)
         await self._send(m.SettingsChanged(payload=m.SettingsChangedPayload(key=key, value=stored)))
         await self._send_setup_status()
 
@@ -1304,12 +1310,14 @@ def _shipped_plugins() -> Path:
     return Path(__file__).resolve().parents[3] / "plugins"
 
 
-def _capabilities(cache_dir: Path) -> Capabilities:
+def _capabilities(cache_dir: Path, folders: GrantedFolders) -> Capabilities:
     """What this machine can do. Windows only, which is all v0.1 ships.
 
     `cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
     the cache holds "screenshots awaiting a request" and is emptied on start,
-    so the capability is told the folder rather than choosing one.
+    so the capability is told the folder rather than choosing one. `folders` is
+    where the user's files may be reached; the session keeps it, to change it when
+    the setting does.
     """
     return Capabilities(
         apps=WindowsApps(),
@@ -1321,6 +1329,8 @@ def _capabilities(cache_dir: Path) -> Capabilities:
         keyboard=WindowsKeyboard(),
         clipboard=WindowsClipboard(),
         screen=WindowsScreen(cache_dir),
+        files=WindowsFiles(folders),
+        file_changes=WindowsFileChanges(folders),
     )
 
 

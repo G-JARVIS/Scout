@@ -28,6 +28,7 @@ __all__ = [
     "CONTENT_IMAGE",
     "CONTENT_LABEL",
     "CONTENT_SOURCE",
+    "DETAIL",
     "SHOT",
     "Result",
     "ResultError",
@@ -48,6 +49,15 @@ before any of it leaves. It is kept separate from `SHOT` because the two keys
 answer different questions -- `SHOT` is "delete this when the request ends",
 `CONTENT_IMAGE` is "ask before sending this" -- and a tool may well want one
 without the other.
+"""
+
+DETAIL: Final = "detail"
+"""`data` key holding what the brain's next step needs and nobody wants to hear:
+the full path of a file whose name was just read out (F19).
+
+The brain is told `message` and then this. It is not content read off the
+machine for the user to be asked about -- that is `gathered` -- and it is
+untrusted like the rest of a tool's answer.
 """
 
 SHOT: Final = "shot"

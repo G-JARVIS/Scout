@@ -48,3 +48,19 @@ def test_the_briefing_is_on_and_spoken_by_default() -> None:
 def test_starting_at_login_is_off_until_the_user_asks(tmp_path: Path) -> None:
     """Nothing registers itself with Windows on a first run."""
     assert Settings().start_at_login is False
+
+
+def test_the_folders_for_files_survive_the_file(tmp_path: Path) -> None:
+    """None is the usual three and an empty list is none at all (F19)."""
+    config_file = tmp_path / "config.toml"
+
+    for chosen in ((r"C:\Work", r"D:\College\Sem 5"), (), None):
+        settings = with_setting(Settings(), file_folders=chosen)
+        save_settings(config_file, settings)
+        assert load_settings(config_file).file_folders == chosen
+
+
+@pytest.mark.parametrize("folder", ["Documents", r"..\Work", r"\\server\share", r"\Work", "C:Work"])
+def test_a_folder_for_files_is_a_full_local_path(folder: str) -> None:
+    with pytest.raises(ConfigError, match="full path on this computer"):
+        with_setting(Settings(), file_folders=(folder,))

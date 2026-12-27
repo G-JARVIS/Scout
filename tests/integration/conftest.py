@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from scout.capabilities.files import GrantedFolders
 from scout.sdk import Capabilities
 
 
@@ -24,6 +25,8 @@ class FakeMachine:
 
     def __init__(self) -> None:
         self.did: list[tuple[str, object]] = []
+        self.folders: GrantedFolders | None = None
+        """What the session made from the settings."""
         self.capabilities = Capabilities(
             apps=_Apps(self),
             browser=_Browser(self),
@@ -95,7 +98,8 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> FakeMachine:
     """What a `_Session` built in this test acts on, instead of the computer."""
     fake = FakeMachine()
 
-    def capabilities(_cache_dir: Path) -> Capabilities:
+    def capabilities(_cache_dir: Path, folders: GrantedFolders) -> Capabilities:
+        fake.folders = folders
         return fake.capabilities
 
     monkeypatch.setattr("scout.main._capabilities", capabilities)

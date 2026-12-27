@@ -30,6 +30,10 @@ from scout.sdk.context import (
     Clipboard,
     Context,
     Display,
+    FileChanges,
+    FileLine,
+    FileProblemError,
+    Files,
     Keyboard,
     Media,
     Memories,
@@ -42,7 +46,7 @@ from scout.sdk.context import (
     WindowChangedError,
     context_for,
 )
-from scout.sdk.result import Result, ResultError
+from scout.sdk.result import DETAIL, Result, ResultError
 from scout.sdk.schema import (
     FORMATS,
     KINDS,
@@ -54,6 +58,7 @@ from scout.sdk.schema import (
 from scout.sdk.tools import ToolSpec, ToolSpecError, tool, tools_in
 
 __all__ = [
+    "DETAIL",
     "FORMATS",
     "KINDS",
     "MAX_STRING",
@@ -66,6 +71,10 @@ __all__ = [
     "Clipboard",
     "Context",
     "Display",
+    "FileChanges",
+    "FileLine",
+    "FileProblemError",
+    "Files",
     "Keyboard",
     "Media",
     "Memories",

@@ -1,7 +1,7 @@
 # F19 — Files
 
 > Status: Draft · Release: v0.3 · Priority: P1 · Owner role: IP
-> Tasks: T3.9 (`files` plugin), T3.10 (granted folders)
+> Tasks: T3.9 (`files` plugin), T3.10 (granted folders) — both done
 
 ## 1. Problem
 
@@ -34,30 +34,40 @@ one command. Anything on a network drive.
 1. **Granted folders** are the only places this feature can see: the user's
    Documents, Downloads and Desktop to begin with, wherever Windows keeps them
    (OneDrive moves two of the three). The user can add and remove folders in
-   settings (F18); a folder includes what is under it.
+   settings (`file_folders`; the screen is F18); a folder includes what is under
+   it.
 2. `find_files` matches words against file names in those folders, newest first,
    and returns at most ten, with the folder each is in. Names only: no content is
    read and no index is kept. It stops inside the plugin's 10 s limit and says so
-   if it did not finish.
+   if it did not finish. Links and hidden files are left out. The brain is also
+   given the full paths and the folders it may use, which are not read aloud.
 3. `open_file` opens one file with the program Windows has for it. One match
-   opens; several are read back and Scout asks which. Nothing is guessed.
+   opens; several are read back and Scout asks which. Nothing is guessed. It takes
+   a full path, or words when nothing in the turn makes Scout ask.
 4. **A file that is itself a program is not opened**: executables, scripts,
    installers and shortcuts. Opening one is running it, and running arbitrary
    commands is T4. Starting an application is F6, from its own list.
 5. `rename_file` and `move_file` take one file and ask first. The question names
    the full old and new paths.
 6. Nothing is ever overwritten. If something is already there, the call fails and
-   says so, before and not instead of asking.
+   says so before the user is asked. The core looks, not the plugin, and it can
+   only turn a question into a refusal. A new name keeps the file's ending.
 7. A move or rename returns undo data, which is the same call the other way round
    (F17 §4.5). An undo fails cleanly if the file has moved since.
 8. **Every path is resolved before it is checked**: `..`, links and junctions
    followed, short names expanded. What is checked is where the file really is,
    and both ends of a move are checked. The check is made again at the moment of
-   the change, not only when the question was asked.
+   the change, not only when the question was asked. A change has to be given the
+   real address: one that leads there through a link is refused, because the
+   question would name the wrong place.
 9. `delete_file` sends one file to the Recycle Bin, after a click or a typed
    confirmation naming its full path. If Windows cannot recycle it -- a drive with
    no bin, a file too large for it -- the call fails and the file stays. It is
-   never deleted for good instead. Folders are not deleted.
+   never deleted for good instead. Folders are not deleted. **Windows' own word is
+   not enough**: it says a file larger than the bin will be recycled and then
+   destroys it, so a file goes only when the drive's bin is on and at least twice
+   its size. Where that cannot be read, as on a drive whose bin was never used, the
+   file stays.
 10. A file that is open elsewhere, or that Windows will not let the user change,
     is reported in one sentence. Scout never asks for administrator rights.
 
@@ -78,14 +88,14 @@ Tools this feature adds, in the `files` plugin:
 | `move_file` | `path`, `folder` | T2 | Yes |
 | `delete_file` | `path` | T3 | No, the user restores it from the Recycle Bin |
 
-The capability behind them (`ctx.files`) is new: `fs.read:<folder>` and
-`fs.write:<folder>` are known scopes with no API behind them today.
+Two capabilities are behind them: `ctx.files` looks, and `ctx.file_changes`
+changes. The plugin holds `fs.read:granted` and `fs.write:granted`
+(`02-architecture.md` §3).
 
 ## 6. Risk tier and Guard rules
 
 The design spec's feature table gives T1 for finding and opening and T2 for
-moving and renaming. Deleting is T3, as its tier table says; the feature table's
-row for F19 does not list it yet and has to, with T3.9.
+moving and renaming. Deleting is T3, as its tier table says.
 
 - **The folder check is in the capability, not in the plugin.** A plugin that
   forgot to check would otherwise be a way out.
@@ -150,7 +160,7 @@ that `tests/machine.py` refuses.
 
 | Stage | Target | Source |
 | --- | --- | --- |
-| Find among 50,000 files | under 2 s | This spec |
+| Find among 50,000 files | under 2 s; measured at 2.1 to 2.3 s (T3.9), nearly all of it Windows listing them | This spec |
 | Open or rename, once allowed | under 300 ms | `03-command-pipeline.md` §7 (tool execution) |
 | Hard stop | 10 s | `03-command-pipeline.md` §4 |
 
@@ -164,22 +174,21 @@ that `tests/machine.py` refuses.
 | move the invoice to documents | en-IN | llm | `find_files`, `move_file` |
 | delete the old resume from downloads | en-IN | llm | `find_files`, `delete_file` |
 | dbms wali file dhundo | hinglish | rule | `find_files` |
-| resume wali pdf kholo | hinglish | llm | `find_files`, `open_file` |
+| resume wali pdf kholo | hinglish | rule | `open_file` |
 | is file ka naam final report kar do | hinglish | llm | `rename_file` |
 | invoice ko documents me daal do | hinglish | llm | `find_files`, `move_file` |
 | downloads se purana resume delete kar do | hinglish | llm | `find_files`, `delete_file` |
 
-`open {name}` belongs to `open_app`, so "open the resume pdf" would be taken by
-the rule route as an app called "the resume pdf". T3.9 needs a way to tell them
-apart before these rows can pass. They stay out of the golden set for now (F17
-§11).
+`open {name}` belongs to `open_app` and fits "open the resume pdf" too. The files
+plugin declares "open the {name} pdf" beside it, the two tie, and a tie goes to the
+brain (ADR 0008), which looks before it opens. These rows run in
+`tests/eval/test_file_commands.py`; the golden set is fixed at 100 (F17 §11).
 
 ## 12. Open questions
 
-- **How do granted folders meet the manifest?** `fs.read:<folder>` is written in
-  `plugin.toml` when the plugin ships; the user's choice is made later. Assumed:
-  the shipped plugin asks for the capability and the setting supplies the
-  folders. A user's own plugin still names its folders and has them approved.
+- ~~How do granted folders meet the manifest?~~ **Answered in T3.10:** `fs.read:<folder>` is written in
+  `plugin.toml` when the plugin ships; the user's choice is made later. So the
+  shipped plugin asks for `granted` and the setting supplies the folders.
 - **Should the names be shown before they go to a cloud model?** The clipboard and
   the screen are (F12). Assumed: no, as with any other tool result, but the
   question is a fair one for a folder of medical reports.
