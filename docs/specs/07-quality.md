@@ -198,6 +198,10 @@ What the beta ships (T2.24), and what follows from being unsigned:
   follows imports and leaves out what nothing imports -- a data file, a library
   loaded by path, a module only a plugin uses -- and says nothing, so a check on
   the files cannot tell a working core from one that never starts.
+- The build takes the C++ runtime from Windows and not from whatever folder is
+  first on `PATH` (T3.39). The release runner has no speech models, so before a
+  release somebody runs the built core with them:
+  `uv run --project core python scripts/smoke_core.py --models "$env:LOCALAPPDATA\Scout\models"`.
 - The installer is a per-user NSIS build: no administrator, nothing written
   outside the user's own profile. `04-security-privacy.md` §2 rules out any
   other kind, and that is in the executable's manifest as well as in the code.

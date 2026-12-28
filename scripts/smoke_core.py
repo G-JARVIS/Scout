@@ -143,9 +143,9 @@ def _lend(models: Path, to: Path) -> None:
                 shutil.copyfile(source, target)
 
 
-def ask(exe: Path) -> list[Mapping[str, Any]]:
+def ask(exe: Path, *, models: Path | None = None) -> list[Mapping[str, Any]]:
     """Start the core, connect as the shell does, and return its plugin list."""
-    with running([str(exe)]) as core, core.shell() as shell:
+    with running([str(exe)], models=models) as core, core.shell() as shell:
         return _plugins(shell, core.token)
 
 
@@ -202,12 +202,14 @@ def _plugins(shell: ClientConnection, token: str) -> list[Mapping[str, Any]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the built core and check its plugins")
     parser.add_argument("exe", type=Path, nargs="?", default=EXE, help="the core to run")
-    exe = parser.parse_args(argv).exe
+    parser.add_argument("--models", type=Path, help="installed speech models to start it with")
+    options = parser.parse_args(argv)
+    exe = options.exe
 
     expected = shipped_plugins()
     if exe.is_file():
         try:
-            wrong = problems(ask(exe), expected)
+            wrong = problems(ask(exe, models=options.models), expected)
         except SmokeError as error:
             wrong = [str(error)]
     else:
