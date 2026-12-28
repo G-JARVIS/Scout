@@ -858,6 +858,8 @@ database, and never logged at any level: it is read once and dropped.
 | `briefing.ready`, `draft.ready` | ← |
 | `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
 | `setup.status`, `models.progress`, `models.ready`, `mic.level` | ← |
+| `modes.listed` | ← |
+| `modes.saved`, `modes.deleted` | → |
 | `setup.refresh`, `setup.completed`, `models.ensure`, `mic.test` | → |
 
 ## Open questions

@@ -353,6 +353,38 @@ export interface MicLevelPayload {
   problem: string | null;
 }
 
+export interface ModesListedPayload {
+  modes: ModeDetail[];
+  tools: ModeTool[];
+}
+
+export interface ModeDetail {
+  id: string;
+  name: string;
+  phrases: string[];
+  steps: (Record<string, unknown>)[];
+  allow_only: boolean;
+}
+
+export interface ModeTool {
+  plugin: string;
+  tool: string;
+  description: string;
+  params: Record<string, unknown>;
+}
+
+export interface ModesSavedPayload {
+  id: string | null;
+  name: string;
+  phrases: string[];
+  steps: (Record<string, unknown>)[];
+  allow_only: boolean;
+}
+
+export interface ModesDeletedPayload {
+  id: string;
+}
+
 export interface ModelsProgressPayload {
   name: string;
   done_bytes: number;
@@ -741,6 +773,21 @@ export interface MicLevelMessage extends EnvelopeBase {
   payload: MicLevelPayload;
 }
 
+export interface ModesListedMessage extends EnvelopeBase {
+  type: "modes.listed";
+  payload: ModesListedPayload;
+}
+
+export interface ModesSavedMessage extends EnvelopeBase {
+  type: "modes.saved";
+  payload: ModesSavedPayload;
+}
+
+export interface ModesDeletedMessage extends EnvelopeBase {
+  type: "modes.deleted";
+  payload: ModesDeletedPayload;
+}
+
 export interface SetupCompletedMessage extends EnvelopeBase {
   type: "setup.completed";
   payload: EmptyPayload;
@@ -897,6 +944,8 @@ export type ToCoreMessage =
   | RemoteConfigChangedMessage
   | SetupRefreshMessage
   | MicTestMessage
+  | ModesSavedMessage
+  | ModesDeletedMessage
   | SetupCompletedMessage
   | ModelsEnsureMessage
   | QueryMessage
@@ -935,6 +984,7 @@ export type ToShellMessage =
   | ProviderChangedMessage
   | SetupStatusMessage
   | MicLevelMessage
+  | ModesListedMessage
   | ModelsProgressMessage
   | ModelsReadyMessage
   | QueryResultMessage

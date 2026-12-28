@@ -1012,6 +1012,62 @@ class MicLevel(Frame):
     payload: MicLevelPayload
 
 
+class ModeDetail(Payload):
+    """One mode, as the editor shows it."""
+
+    id: str
+    name: str
+    phrases: list[str]
+    steps: list[dict[str, Any]]
+    allow_only: bool
+
+
+class ModeTool(Payload):
+    """Something a step may do: T0 or T1, with what it needs filled in."""
+
+    plugin: str
+    tool: str
+    description: str
+    params: dict[str, Any]
+
+
+class ModesListedPayload(Payload):
+    modes: list[ModeDetail]
+    tools: list[ModeTool]
+
+
+class ModesListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["modes.listed"] = "modes.listed"
+    payload: ModesListedPayload
+
+
+class ModesSavedPayload(Payload):
+    id: str | None
+    name: str
+    phrases: list[str]
+    steps: list[dict[str, Any]]
+    allow_only: bool
+
+
+class ModesSaved(Frame):
+    """Create or change a mode. A refusal is an `error` naming the step."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["modes.saved"] = "modes.saved"
+    payload: ModesSavedPayload
+
+
+class ModesDeletedPayload(Payload):
+    id: str
+
+
+class ModesDeleted(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["modes.deleted"] = "modes.deleted"
+    payload: ModesDeletedPayload
+
+
 class SetupRefresh(Frame):
     """Ask for `setup.status` again.
 
@@ -1133,6 +1189,9 @@ ToCoreMessage = Annotated[
     | SetupRefresh
     | MicTest
     | MicLevel
+    | ModesListed
+    | ModesSaved
+    | ModesDeleted
     | SetupCompleted
     | ModelsEnsure
     | Query
@@ -1240,6 +1299,9 @@ MESSAGES: tuple[type[Frame], ...] = (
     SetupRefresh,
     MicTest,
     MicLevel,
+    ModesListed,
+    ModesSaved,
+    ModesDeleted,
     SetupCompleted,
     ModelsEnsure,
     ModelsProgress,
