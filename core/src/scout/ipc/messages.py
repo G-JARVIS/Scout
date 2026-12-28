@@ -986,6 +986,32 @@ class SetupStatus(Frame):
     payload: SetupStatusPayload
 
 
+class MicTestPayload(Payload):
+    on: bool
+
+
+class MicTest(Frame):
+    """Start or stop the microphone test in setup (T3.31)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["mic.test"] = "mic.test"
+    payload: MicTestPayload
+
+
+class MicLevelPayload(Payload):
+    level: Annotated[float, Field(ge=0.0, le=1.0)]
+    running: bool
+    problem: str | None
+
+
+class MicLevel(Frame):
+    """How loud the microphone test hears. The last one has `running` false."""
+
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["mic.level"] = "mic.level"
+    payload: MicLevelPayload
+
+
 class SetupRefresh(Frame):
     """Ask for `setup.status` again.
 
@@ -1105,6 +1131,8 @@ ToCoreMessage = Annotated[
     | SettingsSet
     | RemoteConfigChanged
     | SetupRefresh
+    | MicTest
+    | MicLevel
     | SetupCompleted
     | ModelsEnsure
     | Query
@@ -1210,6 +1238,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     ProviderChanged,
     SetupStatus,
     SetupRefresh,
+    MicTest,
+    MicLevel,
     SetupCompleted,
     ModelsEnsure,
     ModelsProgress,

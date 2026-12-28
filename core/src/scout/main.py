@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from scout import __version__, models, offline, preferences, remote, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad, VadError
 from scout.audio.hands_free import HandsFree
+from scout.audio.meter import measure
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
 from scout.brain.configure import budget_in_force, is_local
@@ -378,6 +379,7 @@ class _Session:
         self.wake = HandsFree(heard=self._woken, changed=self._wake_changed)
         self._settings: Settings | None = None
         self._turns: set[asyncio.Task[object]] = set()
+        self._metering: asyncio.Task[None] | None = None
         self.briefing: Briefing | None = None
         self._briefed = False
         #: Held for the setup screens, which read all three stores (T2.41).
@@ -1295,8 +1297,24 @@ class _Session:
         self._turns.add(task)
         task.add_done_callback(self._turns.discard)
 
+    def _mic_test(self, on: bool) -> None:
+        """One test at a time: a second start replaces the first."""
+        if self._metering is not None:
+            self._metering.cancel()
+            self._metering = None
+        if on:
+            self._metering = asyncio.create_task(
+                measure(MicrophoneSource, self._say_level, muted=lambda: self._muted)
+            )
+
+    async def _say_level(self, level: float, running: bool, problem: str | None) -> None:
+        await self._send(
+            m.MicLevel(payload=m.MicLevelPayload(level=level, running=running, problem=problem))
+        )
+
     async def close(self) -> None:
         """Stop anything still running, so shutdown does not leave a turn."""
+        self._mic_test(False)
         await self.wake.close()
         if self.reminders is not None:
             await self.reminders.stop()
@@ -1339,6 +1357,10 @@ class _Session:
             await self._use_remote(frame.payload.config)
         elif isinstance(frame, m.ModelsEnsure):
             self._start(self._download_models())
+        elif isinstance(frame, m.MicTest):
+            self._mic_test(frame.payload.on)
+            if not frame.payload.on:
+                await self._say_level(0.0, False, None)
         else:
             return False
         return True
