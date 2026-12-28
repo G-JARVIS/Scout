@@ -46,6 +46,13 @@ updates:
       shell-minor:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Held at 0.7. From 0.11 `generate_unencrypted_keypair` takes a `KeyAlgorithm`
+      # and the default is SLH-DSA, which the updater's `minisign-verify` does not
+      # check. For a 0.x crate the second number is the breaking one, so this names
+      # versions and not `semver-major`. `minisign-verify` is not held.
+      - dependency-name: minisign
+        versions: [">=0.8"]
 
   # Actions are pinned to commit SHAs, so this is the only thing that moves
   # them; without it a pinned action is a frozen one.
@@ -59,3 +66,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      # The signing step cannot be run until SignPath is set up, so a new major
+      # version cannot be tested. To be looked at when T3.21 starts (T3.40).
+      - dependency-name: signpath/github-action-submit-signing-request
+        update-types: ["version-update:semver-major"]
