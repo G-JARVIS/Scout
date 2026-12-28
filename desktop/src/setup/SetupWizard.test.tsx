@@ -83,6 +83,11 @@ function wizard(overrides: Partial<Parameters<typeof SetupWizard>[0]> = {}) {
     onModels: vi.fn(),
     onDemo: vi.fn(),
     onDone: vi.fn(),
+    language: "auto",
+    mic: null,
+    onMicTest: vi.fn(),
+    hotkey: "Ctrl+Alt+Space",
+    hotkeyProblem: null,
     ...overrides,
   };
   const view = render(<SetupWizard {...props} />);
@@ -152,6 +157,11 @@ describe("the seven steps of §12", () => {
         onModels={vi.fn()}
         onDemo={vi.fn()}
         onDone={vi.fn()}
+        language="auto"
+        mic={null}
+        onMicTest={vi.fn()}
+        hotkey="Ctrl+Alt+Space"
+        hotkeyProblem={null}
       />,
     );
 
@@ -189,9 +199,11 @@ describe("step 1, who Scout is talking to", () => {
   it("offers Hinglish, because that is what half the commands are", () => {
     const { onSetting } = wizard();
 
-    fireEvent.click(screen.getByTestId("language-hinglish"));
+    fireEvent.change(screen.getByLabelText("The language you speak"), {
+      target: { value: "hinglish" },
+    });
 
-    expect(onSetting).toHaveBeenCalledWith("profile.language", "hinglish");
+    expect(onSetting).toHaveBeenCalledWith("language", "hinglish");
   });
 });
 
@@ -305,6 +317,11 @@ describe("step 5, the download", () => {
         onModels={onModels}
         onDemo={vi.fn()}
         onDone={vi.fn()}
+        language="auto"
+        mic={null}
+        onMicTest={vi.fn()}
+        hotkey="Ctrl+Alt+Space"
+        hotkeyProblem={null}
       />,
     );
 
@@ -463,5 +480,68 @@ describe("the wizard in the shell", () => {
     fireEvent.click(screen.getByTestId("finish"));
 
     expect(fake.sent.map((frame) => frame.type)).toContain("setup.completed");
+  });
+});
+
+// --- Step 2: the microphone (T3.31) ------------------------------------------
+
+describe("the microphone test", () => {
+  const atHotkey = status({ remaining: ["provider", "models", "privacy", "demo"] });
+  const open = (given: Partial<Parameters<typeof SetupWizard>[0]> = {}) => {
+    const onMicTest = vi.fn();
+    const { view, ...props } = wizard({ onMicTest, ...given });
+    view.rerender(<SetupWizard {...props} status={atHotkey} />);
+    return { onMicTest };
+  };
+  const level = (): string | null =>
+    screen.getByRole("meter", { name: "Microphone level" }).getAttribute("aria-valuenow");
+
+  it("opens the microphone only when asked", () => {
+    const { onMicTest } = open();
+    expect(onMicTest).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Test the microphone" }));
+    expect(onMicTest).toHaveBeenLastCalledWith(true);
+  });
+
+  it("shows how loud it is, and can be stopped", () => {
+    const { onMicTest } = open({ mic: { level: 0.4, running: true, problem: null } });
+    expect(level()).toBe("40");
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop the test" }));
+    expect(onMicTest).toHaveBeenLastCalledWith(false);
+  });
+
+  it("closes the microphone on leaving the step", () => {
+    const { onMicTest } = open({ mic: { level: 0, running: true, problem: null } });
+    fireEvent.click(screen.getByTestId("hotkey-works"));
+    expect(onMicTest).toHaveBeenLastCalledWith(false);
+  });
+
+  it("says why it cannot hear", () => {
+    open({ mic: { level: 0, running: false, problem: "The microphone is muted." } });
+    expect(screen.getByRole("alert").textContent).toContain("muted");
+  });
+
+  it("names the key as it is set, and says when another app has it", () => {
+    open({ hotkey: "Ctrl+Shift+K" });
+    expect(screen.getByTestId("mic-hint").textContent).toContain("Ctrl+Shift+K");
+    cleanup();
+
+    open({ hotkeyProblem: "Another app is using that hotkey." });
+    expect(screen.getByTestId("mic-hint").textContent).toContain("Another app");
+  });
+
+  it("is driven by the core's frames", () => {
+    const fake = fakeLink();
+    render(<App link={fake.link} />);
+    fake.deliver("setup.status", { ...atHotkey, remaining: ["name"] });
+    fake.deliver("setup.status", { ...atHotkey });
+
+    fireEvent.click(screen.getByRole("button", { name: "Test the microphone" }));
+    expect(fake.sent).toContainEqual({ type: "mic.test", payload: { on: true } });
+
+    fake.deliver("mic.level", { level: 0.7, running: true, problem: null });
+    expect(level()).toBe("70");
   });
 });

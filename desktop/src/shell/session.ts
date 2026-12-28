@@ -36,6 +36,7 @@ import type {
   MemoriesListedPayload,
   MemoryProposedPayload,
   MemoryRow,
+  MicLevelPayload,
   ModelsProgressPayload,
   ModelsReadyPayload,
   PluginPermissionRequestedPayload,
@@ -125,6 +126,8 @@ export interface SessionState {
    * window.
    */
   setup: SetupStatusPayload | null;
+  /** What the microphone test in setup hears. */
+  mic: MicLevelPayload | null;
   /** Every setting as it is now, for the settings screen (F18). Null until told. */
   settings: SettingsListedPayload | null;
   section: Section;
@@ -199,6 +202,7 @@ export const INITIAL: SessionState = {
   sessionId: null,
   briefing: [],
   setup: null,
+  mic: null,
   settings: null,
   section: "general",
   settingAsked: {},
@@ -483,6 +487,10 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "setup.status": {
       const payload = frame.payload as unknown as SetupStatusPayload;
       return { ...state, setup: payload };
+    }
+
+    case "mic.level": {
+      return { ...state, mic: frame.payload as unknown as MicLevelPayload };
     }
 
     case "models.progress": {

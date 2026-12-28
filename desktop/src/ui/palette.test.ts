@@ -10,7 +10,7 @@ const SRC = join(import.meta.dirname, "..");
 const OLD =
   /\b(?:bg|text|border|ring)-(?:neutral|slate|gray|sky|blue|amber|red|emerald|green)-\d{2,3}|\btext-(?:xs|sm|base|lg|x?l)\b|\buppercase\b/;
 
-const STILL_OLD: readonly string[] = ["setup/SetupWizard.tsx"];
+const STILL_OLD: readonly string[] = [];
 
 it("no screen brings colours or sizes of its own", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
