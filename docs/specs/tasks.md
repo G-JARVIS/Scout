@@ -211,6 +211,7 @@ for, not promises the beta is breaking.
 | T3.37 | Transcription is about 1.3 s against 900 ms. Naming the language halves it (F2 §10), and needs the Hinglish clips of T1.8 to know what it costs | F2 | VC | Not started |
 | T3.38 | Budgets for starting (under 6 s) and for idle memory (under 250 MB, or 90 MB without the speech models), checked by `scripts/bench_start.py` in CI and in the release. The reference laptop is still to be measured | INF | BD | Done |
 | T3.39 | The packaged core stops with an access violation at the start once the speech models are installed, when the build packed an old Microsoft C++ runtime: PyInstaller takes `msvcp140.dll` from the first folder on `PATH`, which was a Java one with 14.29, and the speech engine needs a newer one. Pack the current runtime whatever is on `PATH`, and run the built core with the models before a release. **Blocks the first release** | INF | BD | Done |
+| T3.40 | When T3.21 starts, move `signpath/github-action-submit-signing-request` to v3 and drop its ignore in `.github/dependabot.yml`. It cannot be tested before SignPath is set up | INF | All | Not started |
 
 ## Not scheduled
 
