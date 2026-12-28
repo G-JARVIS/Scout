@@ -456,6 +456,13 @@ export default function App({
           connected={connected}
           refused={state.settingRefused}
           onSet={changeSetting}
+          modes={state.modes}
+          onSaveMode={(mode) => {
+            dispatch({ kind: "setting.asked", key: "modes", id: link?.send("modes.saved", mode) });
+          }}
+          onDeleteMode={(id) => {
+            link?.send("modes.deleted", { id });
+          }}
           hotkeyProblem={hotkeyProblem}
           onHotkey={changeHotkey}
           provider={state.provider}
