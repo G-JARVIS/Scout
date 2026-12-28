@@ -209,8 +209,9 @@ Settled while T3.11 was built:
 
 Still open:
 
-- Playwright's own driver adds about 40 MB to download. What it adds to the installer is
-  not measured.
+- Playwright's own driver is about 40 MB to download and takes the unpacked core from 343
+  to 440 MB. What it adds to the installer is not measured. The packaged core has not
+  been made to open a window.
 - The hostile pages in the safety tests are lists of what would be read off a page. They
   have not been tried in a real Edge.
 - Fields inside frames are not seen, so nothing can be done with them.
