@@ -196,10 +196,21 @@ Decided before T3.11 was started:
 - **Any site**, except banks, payment services and government sign-in pages.
 - **F20 stays general.** A plugin for one college portal can come later, as an example.
 
+Settled while T3.11 was built:
+
+- **The refused list** ships in the code (`capabilities/browse/rules.py`) and changes
+  only with a release. It cannot be complete; the field rule holds on every site.
+- **A form's buttons all send it**, whatever they are called, and a form with a
+  sign-in button or a secret field in it is closed to Scout as a whole.
+- **Paying** is refused by the button's words as well as by the address.
+- **Without Edge** Scout says it needs Edge, and downloads nothing.
+- **What `fill` will type** is shown in full on the question, as a draft is, and masked
+  everywhere else.
+
 Still open:
 
-- Playwright's own driver adds to the installer. How much is not measured.
-- Where the list of refused sites comes from, and how it is kept up to date. The signed
-  remote config can only switch things off, which is what adding a site would be.
-- What Scout does on a laptop where Edge has been removed. Assumed: it says that it
-  needs Edge, and downloads nothing.
+- Playwright's own driver adds about 40 MB to download. What it adds to the installer is
+  not measured.
+- The hostile pages in the safety tests are lists of what would be read off a page. They
+  have not been tried in a real Edge.
+- Fields inside frames are not seen, so nothing can be done with them.

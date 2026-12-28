@@ -237,3 +237,16 @@ describe("the push-to-talk key", () => {
     expect(pressed({ ...held, code: "ShiftLeft" })).toBeNull();
   });
 });
+
+describe("Scout's browser window", () => {
+  it("F20 AC10: signs out of all sites, and says when some of it stayed", () => {
+    const core = open("Privacy");
+    press("Sign out of all sites");
+    expect(core.last()).toMatchObject({ type: "browser.sign_out", payload: {} });
+    core.arrives("browser.signed_out", { removed: true });
+    expect(screen.getByText("You are signed out of every site.")).toBeTruthy();
+    press("Sign out of all sites");
+    core.arrives("browser.signed_out", { removed: false });
+    expect(screen.getByRole("alert").textContent).toContain("could not be removed");
+  });
+});

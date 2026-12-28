@@ -20,6 +20,7 @@ cannot send whatever it is called.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -34,6 +35,11 @@ PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 SENDING = ("send", "mail", "smtp", "post_", "publish", "submit")
 """Verbs that promise delivery. `reply` is not here: "write a reply thanking
 them" is a draft, and F13 §11 expects it to reach `write_draft`."""
+
+A_FORM: Final = "browser.submit_form"
+"""The one exception, and only this far (F13 §6, F20 §12): a form on a web page,
+sent after the user has seen every field's final value and clicked to allow it.
+`test_the_browser_stays_in_bounds.py` holds it to that."""
 
 FOLDERS = sorted(folder for folder in PLUGINS.iterdir() if (folder / "plugin.toml").is_file())
 
@@ -54,6 +60,9 @@ def test_no_plugin_offers_to_send_anything(folder: Path) -> None:
     manifest = read_manifest(folder)
 
     for tool in manifest.tools:
+        if f"{manifest.id}.{tool.name}" == A_FORM:
+            assert tool.tier >= 2
+            continue
         assert not any(verb in tool.name.lower() for verb in SENDING), (
             f"{manifest.id}.{tool.name} reads as a tool that sends something; "
             "F13 §6 forbids one in any plugin, at any tier"
@@ -66,6 +75,8 @@ def test_the_model_is_never_offered_a_way_to_send() -> None:
 
     assert offered, "the model is offered no tools at all, so this proves nothing"
     for name in offered:
+        if name == A_FORM:
+            continue
         assert not any(verb in name.lower() for verb in SENDING), name
 
 
@@ -116,11 +127,12 @@ def test_the_draft_the_panel_is_shown_is_not_a_second_copy_to_keep() -> None:
     assert fields == {"confirmation_id", "text", "destination"}
 
 
-def test_only_drafts_are_shown_in_full() -> None:
-    """The exception to T2.37 is one tool wide, and the table that says so is
+def test_only_what_is_about_to_be_written_is_shown_in_full() -> None:
+    """The exception to T2.37 is two tools wide, and the table that says so is
     the thing to check: anything else added to it would be a sensitive argument
-    shown to the room."""
-    assert set(SHOWN_IN_FULL) == {("drafts", "write_draft")}
+    shown to the room. A draft (F13 §6), and what will be typed into a web page
+    (F20 §7): a yes to text nobody can read is no yes."""
+    assert set(SHOWN_IN_FULL) == {("drafts", "write_draft"), ("browser", "fill")}
 
 
 def _params(plugin: str, tool: str) -> dict[str, object]:

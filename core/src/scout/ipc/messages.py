@@ -652,6 +652,28 @@ class DataExport(Frame):
     payload: DataExportPayload
 
 
+class BrowserSignOutPayload(Payload):
+    pass
+
+
+class BrowserSignOut(Frame):
+    """Empty the profile of Scout's browser window (F20 AC10)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["browser.sign_out"] = "browser.sign_out"
+    payload: BrowserSignOutPayload
+
+
+class BrowserSignedOutPayload(Payload):
+    removed: bool
+
+
+class BrowserSignedOut(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["browser.signed_out"] = "browser.signed_out"
+    payload: BrowserSignedOutPayload
+
+
 class DataExportReadyPayload(Payload):
     path: str
     bytes: Annotated[int, Field(ge=0)]
@@ -735,8 +757,9 @@ class DraftReadyPayload(Payload):
     text: str
     """The draft, whole. Not truncated: the point is that the user reads it."""
 
-    destination: Literal["clipboard", "window"]
-    """Where it goes if they say yes. `window` means it will be typed."""
+    destination: Literal["clipboard", "window", "page"]
+    """Where it goes if they say yes. `window` means it will be typed, and
+    `page` into the page in Scout's browser window."""
 
 
 class DraftReady(Frame):
@@ -1109,6 +1132,7 @@ ToCoreMessage = Annotated[
     | ModelsEnsure
     | Query
     | Mutate
+    | BrowserSignOut
     | DataExport
     | DataErase
     | SuggestionAnswered
@@ -1148,6 +1172,7 @@ ToShellMessage = Annotated[
     | ModelsReady
     | QueryResult
     | MutateResult
+    | BrowserSignedOut
     | DataExportReady
     | DataErased
     | ReminderFired
@@ -1218,6 +1243,8 @@ MESSAGES: tuple[type[Frame], ...] = (
     QueryResult,
     Mutate,
     MutateResult,
+    BrowserSignOut,
+    BrowserSignedOut,
     DataExport,
     DataExportReady,
     DataErase,

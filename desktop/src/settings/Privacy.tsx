@@ -24,6 +24,7 @@ export interface PrivacyProps {
   onExport: () => void;
   onErase: (scope: DataErasePayload["scope"], keys: boolean) => void;
   onForgetLastHour: () => void;
+  onSignOut: () => void;
 }
 
 export function Privacy({
@@ -32,6 +33,7 @@ export function Privacy({
   onExport,
   onErase,
   onForgetLastHour,
+  onSignOut,
 }: PrivacyProps): JSX.Element {
   const [showing, setShowing] = useState(false);
   return (
@@ -93,6 +95,23 @@ export function Privacy({
           <p role="status" data-testid="export-path" className="text-label break-all">
             It is here: {data.path}
           </p>
+        )}
+      </Group>
+      <Group title="Scout’s browser window">
+        <p className="text-label text-quiet">
+          Sites you signed in to there stay signed in until you sign out here.
+        </p>
+        <div>
+          <Button disabled={data.waiting !== null} onClick={onSignOut}>
+            Sign out of all sites
+          </Button>
+        </div>
+        {data.signedOut === null ? null : data.signedOut ? (
+          <p role="status" className="text-label text-quiet">
+            You are signed out of every site.
+          </p>
+        ) : (
+          <Notice kind="problem">Some of it could not be removed. Close Scout and try again.</Notice>
         )}
       </Group>
       <Group title="Delete">

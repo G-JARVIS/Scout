@@ -161,9 +161,11 @@ export function ConfirmationPanel({
               {draft.text}
             </pre>
             <p data-testid="destination" className="mt-1 text-label text-quiet">
-              {draft.destination === "window"
-                ? "It will be typed into the window in front."
-                : "It will be put on your clipboard."}
+              {draft.destination === "page"
+                ? "It will be typed into the page in Scout’s browser window."
+                : draft.destination === "window"
+                  ? "It will be typed into the window in front."
+                  : "It will be put on your clipboard."}
             </p>
           </section>
         ) : null}

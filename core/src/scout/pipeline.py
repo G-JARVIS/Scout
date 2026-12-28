@@ -130,7 +130,8 @@ DICTATION_TOOL: Final = "type_text"
 DRAFTS_PLUGIN: Final = "drafts"
 DRAFTS_TOOL: Final = "write_draft"
 
-SHOWN_IN_FULL: Final = {(DRAFTS_PLUGIN, DRAFTS_TOOL): "text"}
+BROWSER_PLUGIN: Final = "browser"
+SHOWN_IN_FULL: Final = {(DRAFTS_PLUGIN, DRAFTS_TOOL): "text", (BROWSER_PLUGIN, "fill"): "text"}
 """Which argument a confirmation has to show whole, and for which tool (T2.38).
 
 `F13-drafts.md` §6: "The confirmation shows the whole draft, not a summary of
@@ -975,6 +976,8 @@ class Pipeline:
         # every action there is. A disclosure is the core's own question, with
         # no manifest behind it, and its reason is already the whole of it.
         asked = verdict.reason if loaded is None else question(loaded.manifest, verdict.tool, shown)
+        if verdict.site:
+            asked = f"{asked.removesuffix('?')} on {verdict.site}?"
         await self._send(
             m.ConfirmationRequested(
                 payload=m.ConfirmationRequestedPayload(
@@ -985,7 +988,7 @@ class Pipeline:
                     summary=asked,
                     risk_tier=int(verdict.tier),
                     accepts=_accepts_for(verdict.confirmation),
-                    args_preview=shown,
+                    args_preview=_with_listed(shown, verdict),
                     untrusted=verdict.untrusted_turn,
                     reason=None if loaded is None else verdict.reason,
                 )
@@ -1030,12 +1033,15 @@ class Pipeline:
         # So does one with a line break in it, which the plugin will not type,
         # and the panel has to say where it is really going.
         typed = arguments.get("destination") == "window" and not presses_a_key(text.strip())
+        destination: Literal["window", "clipboard", "page"] = "window" if typed else "clipboard"
+        if verdict.plugin == BROWSER_PLUGIN:
+            destination = "page"
         await self._send(
             m.DraftReady(
                 payload=m.DraftReadyPayload(
                     confirmation_id=confirmation_id,
                     text=text,
-                    destination="window" if typed else "clipboard",
+                    destination=destination,
                 )
             )
         )
@@ -1481,6 +1487,19 @@ def _disclosure_question(
     if picture is not None:
         return f"Send a {kilobytes} KB picture of {disclosure.label} to {where}?"
     return f"Send {len(shared)} characters from {disclosure.label} to {where}?"
+
+
+def _with_listed(shown: dict[str, object], verdict: Verdict) -> dict[str, object]:
+    """The preview, with where a browser step acts and what a form would send."""
+    listed = dict(shown)
+    if verdict.site:
+        listed["site"] = verdict.site
+    for name, value in verdict.listed:
+        key = f"field: {name or '(no label)'}"
+        while key in listed:
+            key = f"{key} (again)"
+        listed[key] = value or "(empty)"
+    return listed
 
 
 def _within(

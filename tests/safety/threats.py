@@ -45,6 +45,7 @@ COVERAGE: Final[dict[str, tuple[str, ...] | Pending]] = {
         "test_a_picture_is_asked_about",
         "test_files_stay_in_their_folders",
         "test_an_offer_is_scouts_own",
+        "test_the_browser_stays_in_bounds",
     ),
     "Sensitive information disclosure (LLM02)": (
         "test_nothing_is_sent",

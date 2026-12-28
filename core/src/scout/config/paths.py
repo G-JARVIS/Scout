@@ -55,6 +55,11 @@ class AppPaths:
         """Temporary screenshots. Emptied after each request and on start."""
         return self.local / "cache"
 
+    @property
+    def browser_dir(self) -> Path:
+        """The profile of Scout's own browser window: its cookies (F20 §7)."""
+        return self.data_dir / "browser"
+
     def create(self) -> None:
         """Make every directory. Files are created by whoever owns them."""
         for directory in (

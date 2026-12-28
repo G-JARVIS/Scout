@@ -466,6 +466,10 @@ export default function App({
             link?.send("data.erase", { scope, confirm_text: "DELETE", keys });
             dispatch({ kind: "data.asked", what: "erase" });
           }}
+          onSignOut={() => {
+            link?.send("browser.sign_out", {});
+            dispatch({ kind: "data.asked", what: "sign_out" });
+          }}
           onForgetLastHour={() => {
             link?.send("memories.forget_recent", { minutes: 60 });
           }}

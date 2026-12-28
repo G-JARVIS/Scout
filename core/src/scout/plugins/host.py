@@ -359,6 +359,10 @@ class PluginHost:
                 )
                 await self._observed(refused, call.arguments, None, "denied")
                 return refused, None
+            verdict = await self._previewed(call, verdict)
+            if verdict.outcome is Outcome.REFUSED:
+                await self._observed(verdict, call.arguments, None, "denied")
+                return verdict, None
             return await self._noting_the_window(call, verdict), None
         return verdict, await self._recorded(call, verdict, provenance, "none")
 
@@ -449,6 +453,24 @@ class PluginHost:
         except Exception as error:  # noqa: BLE001 - the tool makes the same check itself
             log.warning("plugins.objection_failed", error=type(error).__name__)
             return None
+
+    async def _previewed(self, call: ToolCall, verdict: Verdict) -> Verdict:
+        """Look at a browser step before asking about it (F20 §4.6).
+
+        What would be refused is not asked about, and the question says where.
+        """
+        browser = self._capabilities.automation
+        if browser is None or "browser.automate" not in call.permissions:
+            return verdict
+        preview = await browser.preview(call.tool, call.arguments)
+        if preview.objection is not None:
+            return replace(
+                verdict,
+                outcome=Outcome.REFUSED,
+                confirmation=Confirmation.REFUSED,
+                reason=preview.objection,
+            )
+        return replace(verdict, site=preview.site, listed=preview.fields)
 
     async def _noting_the_window(self, call: ToolCall, verdict: Verdict) -> Verdict:
         """Remember what is in front as the question is asked.

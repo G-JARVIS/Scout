@@ -28,6 +28,8 @@ from typing import Any, Final, NoReturn, Protocol, runtime_checkable
 __all__ = [
     "SCOPES",
     "AimedKeyboard",
+    "Automation",
+    "BrowserProblemError",
     "Capabilities",
     "ChangedFile",
     "Context",
@@ -40,6 +42,7 @@ __all__ = [
     "MemoryLine",
     "Modes",
     "PermissionDeniedError",
+    "Preview",
     "Screen",
     "Shot",
     "TaskLine",
@@ -81,6 +84,8 @@ plugin to invent."""
 SCOPE_ATTRIBUTES: Final[dict[str, tuple[str, ...]]] = {
     "apps.launch": ("apps",),
     "browser.open": ("browser",),
+    # F20: a window of Scout's own, which `browser.open` does not reach.
+    "browser.automate": ("automation",),
     # Media keys are part of what `system.audio` grants: a plugin that may set
     # the volume may also pause what is playing, and splitting them would mean
     # a scope nobody would ever grant separately.
@@ -138,6 +143,34 @@ class FileProblemError(OSError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class BrowserProblemError(Exception):
+    """A step in Scout's browser that will not be done, said for the user."""
+
+    def __init__(self, message: str, *, code: str = "browser") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class Preview:
+    """What the question about a browser step says, or why it is not asked (F20)."""
+
+    site: str = ""
+    fields: tuple[tuple[str, str], ...] = ()
+    """The final value of every field of a form that would be sent."""
+    objection: str | None = None
+    code: str = "browser"
+
+
+class Automation(Protocol):
+    """Scout's own browser window (`browser.automate`)."""
+
+    async def preview(self, tool: str, arguments: Mapping[str, object]) -> Preview: ...
+    async def act(self, tool: str, arguments: Mapping[str, object]) -> str: ...
+    async def close(self) -> None: ...
+    async def forget(self) -> bool: ...
 
 
 @runtime_checkable
@@ -378,6 +411,7 @@ class Capabilities:
     memory: Memories | None = None
     files: Files | None = None
     file_changes: FileChanges | None = None
+    automation: Automation | None = None
 
 
 class Context:
@@ -400,6 +434,7 @@ class Context:
 
     apps: Apps
     browser: Browser
+    automation: Automation
     audio: Audio
     media: Media
     display: Display

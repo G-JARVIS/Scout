@@ -48,6 +48,7 @@ from scout.briefing import Briefing
 from scout.bus import EventBus
 from scout.cancel import CancelledBy
 from scout.capabilities.apps import WindowsApps
+from scout.capabilities.browse import BrowserSession, launch_edge
 from scout.capabilities.clipboard import WindowsClipboard
 from scout.capabilities.files import GrantedFolders, WindowsFileChanges, WindowsFiles
 from scout.capabilities.keyboard import WindowsKeyboard
@@ -56,6 +57,7 @@ from scout.capabilities.system import WindowsAudio, WindowsDisplay, WindowsMedia
 from scout.capabilities.tasks import StoredTasks
 from scout.capabilities.web import WindowsBrowser
 from scout.config import (
+    AppPaths,
     ConfigError,
     SecretStoreError,
     Settings,
@@ -414,7 +416,9 @@ class _Session:
         guard = Guard()
         self._guard = guard
         self._folders = GrantedFolders(settings.file_folders, private=(paths.roaming, paths.local))
-        host = PluginHost(guard, _capabilities(paths.cache_dir, self._folders))
+        capabilities = _capabilities(paths, self._folders)
+        self._browser = capabilities.automation
+        host = PluginHost(guard, capabilities)
         # Nothing is loaded by constructing this: `start()` discovers, and a
         # plugin the user has not approved stays pending (F10 §4.2, T2.6).
         self.plugins = PluginRegistry(
@@ -980,6 +984,10 @@ class _Session:
         no tool for any of them, so nothing the model or a page says can reach
         them. The word the user typed was checked where the frame was parsed.
         """
+        if isinstance(frame, m.BrowserSignOut):
+            removed = self._browser is None or await self._browser.forget()
+            await self._send(m.BrowserSignedOut(payload=m.BrowserSignedOutPayload(removed=removed)))
+            return True
         if self._connection is None:
             return False
         if isinstance(frame, m.DataExport):
@@ -1190,6 +1198,8 @@ class _Session:
         """Empty the store now, and leave the open files for when it is closed."""
         await self.wake.close()
         await self._stop_turns()
+        if self._browser is not None:
+            await self._browser.forget()
         refs = [secret_ref_for("provider", kind) for kind in KINDS]
         refs += [row.secret_ref for row in Store(connection).providers.all() if row.secret_ref]
         delete_all(connection, confirmation=ERASE_CONFIRMATION)
@@ -1303,6 +1313,8 @@ class _Session:
         await self._stop_turns()
         if self.modes is not None:
             await self.modes.close()
+        if self._browser is not None:
+            await self._browser.close()
 
     async def _stop_turns(self) -> None:
         if self.pipeline is not None:
@@ -1677,10 +1689,10 @@ def _built_with() -> dict[str, str]:
     return dict(shipped.DIGESTS)
 
 
-def _capabilities(cache_dir: Path, folders: GrantedFolders) -> Capabilities:
+def _capabilities(paths: AppPaths, folders: GrantedFolders) -> Capabilities:
     """What this machine can do. Windows only, which is all v0.1 ships.
 
-    `cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
+    `paths.cache_dir` is where a screenshot is written: `06-data-model.md` §1 says
     the cache holds "screenshots awaiting a request" and is emptied on start,
     so the capability is told the folder rather than choosing one. `folders` is
     where the user's files may be reached; the session keeps it, to change it when
@@ -1695,9 +1707,10 @@ def _capabilities(cache_dir: Path, folders: GrantedFolders) -> Capabilities:
         power=WindowsPower(),
         keyboard=WindowsKeyboard(),
         clipboard=WindowsClipboard(),
-        screen=WindowsScreen(cache_dir),
+        screen=WindowsScreen(paths.cache_dir),
         files=WindowsFiles(folders),
         file_changes=WindowsFileChanges(folders),
+        automation=BrowserSession(launch_edge, paths.browser_dir),
     )
 
 
