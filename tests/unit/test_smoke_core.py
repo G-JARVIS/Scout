@@ -40,6 +40,24 @@ def test_it_expects_every_plugin_in_the_repository() -> None:
     assert shipped_plugins() >= {"apps", "dictation", "system", "web"}
 
 
+def test_it_can_lend_the_build_the_installed_speech_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A core that starts without them can still stop once they are there (T3.39)."""
+    exe = tmp_path / "scout-core.exe"
+    exe.write_bytes(b"")
+    lent: list[Path | None] = []
+
+    def ask(exe: Path, *, models: Path | None = None) -> list[dict[str, object]]:
+        lent.append(models)
+        return []
+
+    monkeypatch.setattr("smoke_core.ask", ask)
+    main([str(exe), "--models", str(tmp_path)])
+
+    assert lent == [tmp_path]
+
+
 def test_a_missing_build_is_a_failure_and_not_a_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
