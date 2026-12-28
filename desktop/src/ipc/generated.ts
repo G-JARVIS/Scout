@@ -343,6 +343,16 @@ export interface SetupStatusPayload {
   completed_version: string | null;
 }
 
+export interface MicTestPayload {
+  on: boolean;
+}
+
+export interface MicLevelPayload {
+  level: number;
+  running: boolean;
+  problem: string | null;
+}
+
 export interface ModelsProgressPayload {
   name: string;
   done_bytes: number;
@@ -721,6 +731,16 @@ export interface SetupRefreshMessage extends EnvelopeBase {
   payload: EmptyPayload;
 }
 
+export interface MicTestMessage extends EnvelopeBase {
+  type: "mic.test";
+  payload: MicTestPayload;
+}
+
+export interface MicLevelMessage extends EnvelopeBase {
+  type: "mic.level";
+  payload: MicLevelPayload;
+}
+
 export interface SetupCompletedMessage extends EnvelopeBase {
   type: "setup.completed";
   payload: EmptyPayload;
@@ -876,6 +896,7 @@ export type ToCoreMessage =
   | SettingsSetMessage
   | RemoteConfigChangedMessage
   | SetupRefreshMessage
+  | MicTestMessage
   | SetupCompletedMessage
   | ModelsEnsureMessage
   | QueryMessage
@@ -913,6 +934,7 @@ export type ToShellMessage =
   | SettingsChangedMessage
   | ProviderChangedMessage
   | SetupStatusMessage
+  | MicLevelMessage
   | ModelsProgressMessage
   | ModelsReadyMessage
   | QueryResultMessage
