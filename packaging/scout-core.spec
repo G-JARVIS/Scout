@@ -73,6 +73,8 @@ for plugin in sorted((ROOT / "plugins").iterdir()):
 # else edited (T2.57). Worked out from the files that are carried, by the code that
 # will compare them.
 sys.path.insert(0, str(PACKAGE.parent))
+sys.path.insert(0, str(ROOT / "scripts"))
+from cpp_runtime import current_runtime  # noqa: E402 - from this checkout
 from scout.plugins.registry import PluginRegistry  # noqa: E402 - from this checkout
 
 generated = Path(workpath) / "generated"
@@ -105,6 +107,9 @@ analysis = Analysis(
     noarchive=False,
     optimize=0,
 )
+# Not whatever `msvcp140.dll` came first on `PATH` (T3.39).
+analysis.binaries = current_runtime(analysis.binaries)
+
 pyz = PYZ(analysis.pure)
 
 exe = EXE(
