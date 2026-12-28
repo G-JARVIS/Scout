@@ -145,6 +145,10 @@ class FileProblemError(OSError):
         self.code = code
 
 
+ENDS_A_TASK: Final = frozenset({"window_closed", "sign_in", "no_edge"})
+"""Why a task in the browser stops at once rather than trying something else."""
+
+
 class BrowserProblemError(Exception):
     """A step in Scout's browser that will not be done, said for the user."""
 

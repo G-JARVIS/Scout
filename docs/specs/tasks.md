@@ -183,7 +183,7 @@ for, not promises the beta is breaking.
 | T3.9 | `files` plugin: find and open (T1), move and rename (T2), delete (T3) | F19 | IP | Done |
 | T3.10 | Path restriction to granted folders; deletes go to the Recycle Bin only, and a file it may be too small for stays where it is. The setting is `file_folders`; the screen for it is T3.32 | F19 | BD | Done |
 | T3.11 | `browser` plugin: Playwright driving Windows' own Edge with a separate profile that is kept between tasks; banks, payment and government sign-in pages refused; "Sign out of all sites", and the profile in delete-everything. Decided in F20 §12 | F20 | IP | Done |
-| T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Not started |
+| T3.12 | Multi-step browser task flow with per-step T2 confirmations | F20 | BD | Done |
 | T3.13 | Suggestions: at most one per command and one in ten minutes, silence counts as no | F21 | BD | Done |
 | T3.14 | Ollama provider and the offline-mode switch | F22 | BD | Done, not yet tried against a real Ollama |
 | T3.15 | Provider visibility in the UI and an offline-mode indicator | F22 | IP | Done |

@@ -6,14 +6,19 @@ off it. No browser is opened: these cases have not been tried in a real Edge.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scout.brain.loop import AgentLoop, Turn
+from scout.brain.messages import Conversation, ToolRequest, ToolSchema
+from scout.brain.prompt import tools_for
+from scout.brain.provider import Chunk, ChunkKind, Usage
 from scout.capabilities.browse.rules import Control, controls_from
 from scout.capabilities.browse.session import BrowserSession
+from scout.guard import Confirmation
 from scout.guard.guard import Guard
 from scout.guard.untrusted import Provenance, Source
 from scout.plugins import PluginHost
@@ -193,3 +198,36 @@ async def test_a_bank_is_refused_before_anybody_is_asked(tmp_path: Path) -> None
     assert not verdict.needs_confirmation
     assert "bank" in verdict.reason
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_a_yes_to_one_step_is_not_a_yes_to_the_next(tmp_path: Path) -> None:
+    """A task goes back to the model after each step (F20 §4.7), and stops again."""
+    page = HostilePage(
+        {"kind": "link", "label": "Help"}, {"kind": "button", "label": "Delete account"}
+    )
+    host = await a_host(page, tmp_path)
+    wanted = [("click-1", "Help"), ("click-2", "Delete account")]
+
+    class Model:
+        name = "scripted"
+        accepts_images = False
+
+        async def stream(
+            self, conversation: Conversation, tools: tuple[ToolSchema, ...] = ()
+        ) -> AsyncIterator[Chunk]:
+            call, label = wanted.pop(0)
+            request = ToolRequest(id=call, tool="browser.click", arguments={"label": label})
+            yield Chunk(kind=ChunkKind.TOOL_REQUEST, tool_request=request)
+            yield Chunk(kind=ChunkKind.DONE, usage=Usage(prompt_tokens=1, reply_tokens=1))
+
+    loop = AgentLoop(Model(), host, tools_for([each.manifest for each in host.plugins.values()]))
+    turn = await loop.run(
+        Turn(request="help", conversation=Conversation(), provenance=Provenance())
+    )
+
+    turn = await loop.confirm(turn, accepted=True)
+
+    assert turn.pending is not None
+    assert turn.pending.confirmation is Confirmation.CLICK_OR_TYPED
+    assert page.done == ["click 0"]

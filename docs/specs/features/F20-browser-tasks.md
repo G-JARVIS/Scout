@@ -50,10 +50,10 @@ in programs that are not the browser.
    tool of its own, so that its question can list the final value of every field; a
    `click` on a control that submits is refused and points to it. If a value has
    changed between the question and the click, nothing is sent and Scout asks again.
-7. **A confirmed step has to be followed by the next one.** Today a confirmed
-   action ends the turn (`AgentLoop.confirm`), and only a confirmed *read* goes
-   back to the model, so a task would stop after its first click. T3.12 changes
-   that for this plugin's tools and no others.
+7. **A confirmed step is followed by the next one.** The model is told what the step
+   did and asked what comes next, for this plugin's tools and no others; every other
+   confirmed action still ends the turn (`AgentLoop.confirm`). One step at a time: where
+   one reply asks for several, only the first is run.
 8. The task ends when it is done, when the user presses Esc or closes the window,
    after two failures, or at the limits of the agent loop, which are the same 8 steps
    and 60 s as everywhere (`03-command-pipeline.md` §4). The time the user takes to
