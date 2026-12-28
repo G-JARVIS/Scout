@@ -331,6 +331,13 @@ export default function App({
     link?.send("setup.refresh", {});
   }, [link]);
 
+  const testMicrophone = useCallback(
+    (on: boolean) => {
+      link?.send("mic.test", { on });
+    },
+    [link],
+  );
+
   const changeHotkey = useCallback(
     async (combination: string): Promise<void> => {
       await hotkey?.change(combination, (taken) => {
@@ -411,6 +418,11 @@ export default function App({
           onDone={() => {
             link?.send("setup.completed", {});
           }}
+          language={textSetting(state.settings, "language", "auto")}
+          mic={state.mic}
+          onMicTest={testMicrophone}
+          hotkey={spoken(textSetting(state.settings, "hotkey", "ctrl+alt+space"))}
+          hotkeyProblem={hotkeyProblem}
         />
       </main>
     );
@@ -444,6 +456,13 @@ export default function App({
           connected={connected}
           refused={state.settingRefused}
           onSet={changeSetting}
+          modes={state.modes}
+          onSaveMode={(mode) => {
+            dispatch({ kind: "setting.asked", key: "modes", id: link?.send("modes.saved", mode) });
+          }}
+          onDeleteMode={(id) => {
+            link?.send("modes.deleted", { id });
+          }}
           hotkeyProblem={hotkeyProblem}
           onHotkey={changeHotkey}
           provider={state.provider}
@@ -575,6 +594,11 @@ export default function App({
       <WhereItGoes provider={state.provider} />
     </main>
   );
+}
+
+function textSetting(settings: SettingsListedPayload | null, key: string, otherwise: string): string {
+  const value = settings?.settings.find((row) => row.key === key)?.value;
+  return typeof value === "string" && value !== "" ? value : otherwise;
 }
 
 /** How to begin, with the key as it is set now, and only if it works. */

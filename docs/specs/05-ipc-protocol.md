@@ -538,6 +538,14 @@ or `models.ready`.
 flag: a key the user removed puts `provider` back, which is the only screen
 that can explain why Scout stopped answering.
 
+#### `mic.test` → / `mic.level` ←
+
+The microphone test in setup (T3.31). `mic.test {"on": true}` starts it and
+`{"on": false}` stops it. While it runs the core sends `mic.level`
+`{"level": 0.4, "running": true, "problem": null}` about twenty times a second, and one with
+`running` false when it ends: stopped, muted, unopenable, or after 20 seconds. Each frame of
+sound is measured and dropped.
+
 #### `setup.refresh` → / `setup.completed` →
 
 Both carry `{}`. `setup.refresh` asks for `setup.status` again -- the shell
@@ -849,8 +857,10 @@ database, and never logged at any level: it is read once and dropped.
 | `memory.approved`, `memories.updated`, `memories.forget_recent` | → |
 | `briefing.ready`, `draft.ready` | ← |
 | `suggestion.answered`, `tasks.updated`, `briefing.dismissed` | → |
-| `setup.status`, `models.progress`, `models.ready` | ← |
-| `setup.refresh`, `setup.completed`, `models.ensure` | → |
+| `setup.status`, `models.progress`, `models.ready`, `mic.level` | ← |
+| `modes.listed` | ← |
+| `modes.saved`, `modes.deleted` | → |
+| `setup.refresh`, `setup.completed`, `models.ensure`, `mic.test` | → |
 
 ## Open questions
 

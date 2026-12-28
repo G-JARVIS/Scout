@@ -94,6 +94,8 @@ weights outside setup.
 | ← | `setup.status` | What is outstanding, on every connection |
 | → | `setup.refresh` | Look again: something outside IPC changed |
 | → | `setup.completed` | The user finished the wizard |
+| → | `mic.test` | Open or close the microphone for step 2 (T3.31) |
+| ← | `mic.level` | How loud it is; nothing is kept. The test ends by itself after 20 s |
 | → | `settings.set` | One setting, by key |
 | ← | `settings.changed` | What was written, echoed back |
 | → | `models.ensure` | Download what is pinned and missing |

@@ -986,6 +986,88 @@ class SetupStatus(Frame):
     payload: SetupStatusPayload
 
 
+class MicTestPayload(Payload):
+    on: bool
+
+
+class MicTest(Frame):
+    """Start or stop the microphone test in setup (T3.31)."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["mic.test"] = "mic.test"
+    payload: MicTestPayload
+
+
+class MicLevelPayload(Payload):
+    level: Annotated[float, Field(ge=0.0, le=1.0)]
+    running: bool
+    problem: str | None
+
+
+class MicLevel(Frame):
+    """How loud the microphone test hears. The last one has `running` false."""
+
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["mic.level"] = "mic.level"
+    payload: MicLevelPayload
+
+
+class ModeDetail(Payload):
+    """One mode, as the editor shows it."""
+
+    id: str
+    name: str
+    phrases: list[str]
+    steps: list[dict[str, Any]]
+    allow_only: bool
+
+
+class ModeTool(Payload):
+    """Something a step may do: T0 or T1, with what it needs filled in."""
+
+    plugin: str
+    tool: str
+    description: str
+    params: dict[str, Any]
+
+
+class ModesListedPayload(Payload):
+    modes: list[ModeDetail]
+    tools: list[ModeTool]
+
+
+class ModesListed(Frame):
+    direction: ClassVar[Direction] = "to_shell"
+    type: Literal["modes.listed"] = "modes.listed"
+    payload: ModesListedPayload
+
+
+class ModesSavedPayload(Payload):
+    id: str | None
+    name: str
+    phrases: list[str]
+    steps: list[dict[str, Any]]
+    allow_only: bool
+
+
+class ModesSaved(Frame):
+    """Create or change a mode. A refusal is an `error` naming the step."""
+
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["modes.saved"] = "modes.saved"
+    payload: ModesSavedPayload
+
+
+class ModesDeletedPayload(Payload):
+    id: str
+
+
+class ModesDeleted(Frame):
+    direction: ClassVar[Direction] = "to_core"
+    type: Literal["modes.deleted"] = "modes.deleted"
+    payload: ModesDeletedPayload
+
+
 class SetupRefresh(Frame):
     """Ask for `setup.status` again.
 
@@ -1105,6 +1187,11 @@ ToCoreMessage = Annotated[
     | SettingsSet
     | RemoteConfigChanged
     | SetupRefresh
+    | MicTest
+    | MicLevel
+    | ModesListed
+    | ModesSaved
+    | ModesDeleted
     | SetupCompleted
     | ModelsEnsure
     | Query
@@ -1210,6 +1297,11 @@ MESSAGES: tuple[type[Frame], ...] = (
     ProviderChanged,
     SetupStatus,
     SetupRefresh,
+    MicTest,
+    MicLevel,
+    ModesListed,
+    ModesSaved,
+    ModesDeleted,
     SetupCompleted,
     ModelsEnsure,
     ModelsProgress,

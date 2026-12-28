@@ -11,6 +11,7 @@ import { SECTIONS, type Section } from "../shell/session";
 import type { Settings } from "./controls";
 import { General, type GeneralProps } from "./General";
 import { Model, type ModelProps } from "./Model";
+import { Modes, type ModesProps } from "./Modes";
 import { Privacy, type PrivacyProps } from "./Privacy";
 import { Voice, WakeWord } from "./Voice";
 
@@ -20,6 +21,7 @@ const NAMES: Record<Section, string> = {
   wake: "Wake word",
   model: "Model",
   privacy: "Privacy",
+  modes: "Modes",
   plugins: "Plugins",
 };
 
@@ -28,7 +30,8 @@ type Without<Props> = Omit<Props, "settings">;
 export interface SettingsScreenProps
   extends Without<GeneralProps>,
     Without<ModelProps>,
-    Without<PrivacyProps> {
+    Without<PrivacyProps>,
+    Omit<ModesProps, "problem"> {
   section: Section;
   onSection: (section: Section) => void;
   /** Null until the core has said, and then there is nothing to show yet. */
@@ -98,7 +101,8 @@ function Body({
   ...rest
 }: Without<GeneralProps> &
   Without<ModelProps> &
-  Without<PrivacyProps> & {
+  Without<PrivacyProps> &
+  Omit<ModesProps, "problem"> & {
     section: Exclude<Section, "plugins">;
     settings: Settings;
   }): JSX.Element {
@@ -113,5 +117,7 @@ function Body({
       return <Model settings={settings} {...rest} />;
     case "privacy":
       return <Privacy settings={settings} {...rest} />;
+    case "modes":
+      return <Modes {...rest} problem={settings.refused["modes"]} />;
   }
 }

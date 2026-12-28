@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from scout import __version__, models, offline, preferences, remote, setup
 from scout.audio import Capture, CaptureLimits, MicrophoneSource, SileroVad, VadError
 from scout.audio.hands_free import HandsFree
+from scout.audio.meter import measure
 from scout.autostart import SHELL_EXE, TASK_NAME, Autostart, AutostartError, State
 from scout.brain import KINDS, Provider, ProviderError, ensure_provider, provider_for
 from scout.brain.configure import budget_in_force, is_local
@@ -117,9 +118,11 @@ from scout.log import close_log_file, configure_logging, get_logger
 from scout.memory import AN_HOUR, FastEmbedder, Keeper, Kind, Proposal
 from scout.memory import FOLDER as EMBEDDER_FOLDER
 from scout.memory.notice import Noticer
-from scout.modes import ModeRunner
+from scout.modes import MAX_TIER, ModeError, ModeRunner
+from scout.modes.edit import OWN, delete_mode, save_mode
 from scout.pipeline import REMEMBER, Outcomes, Pipeline
 from scout.plugins import PluginHost, PluginRegistry, PluginState
+from scout.plugins.manifest import ToolDeclaration
 from scout.router import Decision, RuleRouter
 from scout.scheduler import Reminders
 from scout.sdk import Capabilities
@@ -378,6 +381,7 @@ class _Session:
         self.wake = HandsFree(heard=self._woken, changed=self._wake_changed)
         self._settings: Settings | None = None
         self._turns: set[asyncio.Task[object]] = set()
+        self._metering: asyncio.Task[None] | None = None
         self.briefing: Briefing | None = None
         self._briefed = False
         #: Held for the setup screens, which read all three stores (T2.41).
@@ -549,6 +553,7 @@ class _Session:
         await self._announce_tasks()
         await self._announce_plugins()
         await self._announce_memories()
+        await self._announce_modes()
         if self.reminders is not None:
             await self.reminders.deliver_missed()
 
@@ -594,7 +599,7 @@ class _Session:
                     )
                 )
         else:
-            return False
+            return await self._mode_frame(frame)
         return True
 
     async def _answer_proposal(self, payload: MemoryApprovedPayload) -> None:
@@ -887,6 +892,96 @@ class _Session:
         if self.pipeline is None or self.modes is None:
             return
         self.pipeline.rules_changed(RuleRouter([*self.pipeline.host.rules, *self.modes.rules()]))
+
+    def _step_tools(self) -> dict[str, ToolDeclaration]:
+        """Every loaded tool, by `plugin.tool`."""
+        if self.pipeline is None:
+            return {}
+        return {
+            f"{plugin.id}.{tool.name}": tool
+            for plugin in self.pipeline.host.plugins.values()
+            for tool in plugin.manifest.tools
+        }
+
+    async def _announce_modes(self) -> None:
+        """The modes and what a step may do, for the editor (F11 section 5)."""
+        if self.modes is None:
+            return
+        tools = [
+            m.ModeTool(
+                plugin=plugin,
+                tool=tool.name,
+                description=tool.description,
+                params=tool.params,
+            )
+            for name, tool in sorted(self._step_tools().items())
+            if tool.tier <= MAX_TIER and (plugin := name.split(".")[0]) != OWN
+        ]
+        modes = [
+            m.ModeDetail(
+                id=mode.id,
+                name=mode.name,
+                phrases=mode.trigger_phrases_json,
+                steps=mode.steps_json,
+                allow_only=mode.allowed_tools_json is not None,
+            )
+            for mode in self.modes.modes()
+        ]
+        await self._send(m.ModesListed(payload=m.ModesListedPayload(modes=modes, tools=tools)))
+
+    async def _mode_frame(self, frame: Frame) -> bool:
+        """What the mode editor sends. True if this frame was one of those."""
+        if isinstance(frame, m.ModesSaved):
+            await self._save_mode(frame)
+        elif isinstance(frame, m.ModesDeleted):
+            await self._delete_mode(frame.payload.id)
+        else:
+            return False
+        return True
+
+    async def _save_mode(self, frame: m.ModesSaved) -> None:
+        if self._connection is None:
+            return
+        payload = frame.payload
+        try:
+            save_mode(
+                Store(self._connection),
+                mode_id=payload.id,
+                name=payload.name,
+                phrases=payload.phrases,
+                steps=payload.steps,
+                allow_only=payload.allow_only,
+                tools=self._step_tools(),
+            )
+        except ModeError as error:
+            await self._send(
+                m.Error(
+                    corr_id=frame.id,
+                    payload=m.ErrorPayload(
+                        code="setting_refused",
+                        message=str(error),
+                        command_id=None,
+                        retryable=False,
+                    ),
+                )
+            )
+            return
+        self._rules_changed()
+        await self._announce_modes()
+
+    async def _delete_mode(self, mode_id: str) -> None:
+        if self._connection is None or self.modes is None:
+            return
+        store = Store(self._connection)
+        mode = store.modes.get(mode_id)
+        if mode is None:
+            return
+        if self.modes.active == mode.name:
+            # A ceiling nobody can name is one nobody can leave.
+            await self.modes.stop()
+        delete_mode(store, mode_id)
+        self._rules_changed()
+        await self._announce_modes()
 
     async def _update_task(self, payload: TasksUpdatedPayload) -> None:
         """The panel's Done and Cancel buttons.
@@ -1295,8 +1390,24 @@ class _Session:
         self._turns.add(task)
         task.add_done_callback(self._turns.discard)
 
+    def _mic_test(self, on: bool) -> None:
+        """One test at a time: a second start replaces the first."""
+        if self._metering is not None:
+            self._metering.cancel()
+            self._metering = None
+        if on:
+            self._metering = asyncio.create_task(
+                measure(MicrophoneSource, self._say_level, muted=lambda: self._muted)
+            )
+
+    async def _say_level(self, level: float, running: bool, problem: str | None) -> None:
+        await self._send(
+            m.MicLevel(payload=m.MicLevelPayload(level=level, running=running, problem=problem))
+        )
+
     async def close(self) -> None:
         """Stop anything still running, so shutdown does not leave a turn."""
+        self._mic_test(False)
         await self.wake.close()
         if self.reminders is not None:
             await self.reminders.stop()
@@ -1339,6 +1450,10 @@ class _Session:
             await self._use_remote(frame.payload.config)
         elif isinstance(frame, m.ModelsEnsure):
             self._start(self._download_models())
+        elif isinstance(frame, m.MicTest):
+            self._mic_test(frame.payload.on)
+            if not frame.payload.on:
+                await self._say_level(0.0, False, None)
         else:
             return False
         return True

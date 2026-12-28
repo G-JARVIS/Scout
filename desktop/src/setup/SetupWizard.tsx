@@ -19,7 +19,10 @@
 //    there is nothing in here that touches the machine.
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
-import type { SetupStatusPayload } from "../ipc/generated";
+import type { MicLevelPayload, SetupStatusPayload } from "../ipc/generated";
+import { Button } from "../ui/Button";
+import { SelectField, TextField } from "../ui/Field";
+import { Notice } from "../ui/Notice";
 import {
   LABELS,
   ORDER,
@@ -43,10 +46,10 @@ const FIRST_PROVIDER = PROVIDERS[0].id;
 const DEMO = "what is on today";
 
 const LANGUAGES = [
-  { id: "en-IN", name: "English" },
-  { id: "hi-IN", name: "Hindi" },
-  { id: "hinglish", name: "Hinglish" },
-] as const;
+  { value: "auto", label: "Work it out" },
+  { value: "en", label: "English" },
+  { value: "hinglish", label: "Hinglish" },
+];
 
 export interface SetupWizardProps {
   /** What the core says is still missing. */
@@ -69,6 +72,16 @@ export interface SetupWizardProps {
   onDemo: (text: string) => void;
   /** Say the wizard is finished. */
   onDone: () => void;
+  /** The `language` setting as the core has it. */
+  language: string;
+  /** What the microphone test hears, once there has been one. */
+  mic: MicLevelPayload | null;
+  /** Open or close the microphone for the test. */
+  onMicTest: (on: boolean) => void;
+  /** The push-to-talk key, as a person says it. */
+  hotkey: string;
+  /** Why that key does nothing, or null. */
+  hotkeyProblem: string | null;
 }
 
 export function SetupWizard({
@@ -82,6 +95,11 @@ export function SetupWizard({
   onModels,
   onDemo,
   onDone,
+  language,
+  mic,
+  onMicTest,
+  hotkey,
+  hotkeyProblem,
 }: SetupWizardProps): JSX.Element {
   const [step, setStep] = useState<SetupStep>(() => firstStep(status));
   const [name, setName] = useState(status.display_name);
@@ -100,6 +118,14 @@ export function SetupWizard({
       onModels();
     }
   }, [step, status.models_missing.length, onModels]);
+
+  // The microphone does not stay open behind a step the user has left.
+  useEffect(() => {
+    if (step !== "hotkey") return undefined;
+    return () => {
+      onMicTest(false);
+    };
+  }, [step, onMicTest]);
 
   // When the core says a step is finished, move on. Driven by the status rather
   // than by the click that caused it: the click only asks, and the step is done
@@ -148,17 +174,17 @@ export function SetupWizard({
 
   return (
     <section
-      className="absolute inset-0 overflow-y-auto bg-slate-900 p-6 text-slate-100"
+      className="absolute inset-0 overflow-y-auto bg-bg p-6 text-body text-ink"
       aria-label="Set up Scout"
       data-testid="setup"
     >
-      <ol className="mb-5 flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Setup steps">
+      <ol className="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-label" aria-label="Setup steps">
         {ORDER.map((each) => (
           <li
             key={each}
             data-testid={`step-${each}`}
             aria-current={each === step ? "step" : undefined}
-            className={each === step ? "font-semibold text-sky-300" : "text-slate-500"}
+            className={each === step ? "font-semibold text-ink underline" : "text-quiet"}
           >
             {LABELS[each]}
           </li>
@@ -167,144 +193,127 @@ export function SetupWizard({
 
       {step === "name" && (
         <form
+          className="flex flex-col items-start gap-4"
           onSubmit={(event) => {
             event.preventDefault();
             submitName();
           }}
         >
-          <label className="block text-sm" htmlFor="setup-name">
-            What should Scout call you?
-          </label>
-          <input
-            className="mt-1 w-full rounded-md bg-slate-800 px-3 py-2 text-sm"
-            id="setup-name"
+          <TextField
+            label="What should Scout call you?"
             value={name}
             onChange={(event) => {
               setName(event.target.value);
             }}
           />
-          <fieldset className="mt-4">
-            <legend className="text-sm">Which language will you speak?</legend>
-            {LANGUAGES.map((language) => (
-              <button
-                key={language.id}
-                type="button"
-                className="mt-2 mr-2 rounded-md bg-slate-700 px-3 py-1 text-sm hover:bg-slate-600"
-                data-testid={`language-${language.id}`}
-                onClick={() => {
-                  onSetting("profile.language", language.id);
-                }}
-              >
-                {language.name}
-              </button>
-            ))}
-          </fieldset>
-          <button
-            className="mt-5 rounded-md bg-sky-700 px-4 py-2 text-sm hover:bg-sky-600"
-            type="submit"
-          >
+          <SelectField
+            label="The language you speak"
+            help="Naming it is faster than letting Scout work it out."
+            value={language}
+            options={
+              LANGUAGES.some((each) => each.value === language)
+                ? LANGUAGES
+                : [...LANGUAGES, { value: language, label: language }]
+            }
+            onChange={(value) => {
+              onSetting("language", value);
+            }}
+          />
+          <Button kind="primary" type="submit">
             Continue
-          </button>
+          </Button>
         </form>
       )}
 
       {step === "hotkey" && (
-        <div>
-          <p>
-            Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and speak. Let go when you are
-            done.
+        <div className="flex flex-col items-start gap-4">
+          <p>Speak, and the bar should move. Nothing is recorded.</p>
+          <Button
+            onClick={() => {
+              onMicTest(!(mic?.running ?? false));
+            }}
+          >
+            {mic?.running ? "Stop the test" : "Test the microphone"}
+          </Button>
+          <div
+            role="meter"
+            aria-label="Microphone level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round((mic?.level ?? 0) * 100)}
+            className="h-2 w-full overflow-hidden rounded-full border border-edge bg-raised"
+          >
+            <div className="quick h-full bg-ink" style={{ width: `${String((mic?.level ?? 0) * 100)}%` }} />
+          </div>
+          {mic?.problem ? <Notice kind="problem">{mic.problem}</Notice> : null}
+          <p data-testid="mic-hint">
+            {hotkeyProblem === null
+              ? `Once the downloads are done, hold ${hotkey} and speak. Let go when you are done.`
+              : `${hotkeyProblem} You can choose another in Settings after setup.`}
           </p>
-          <p className="mt-3 text-sm text-slate-300" data-testid="mic-hint">
-            Try it now: the orb lights up while Scout is listening, and the bar under it follows
-            your voice. Nothing is recorded until you hold the key.
-          </p>
-          <button
-            type="button"
-            className="mt-5 rounded-md bg-sky-700 px-4 py-2 text-sm hover:bg-sky-600"
+          <Button
+            kind="primary"
             data-testid="hotkey-works"
             onClick={() => {
               setStep(next("hotkey"));
             }}
           >
-            That works
-          </button>
+            Continue
+          </Button>
         </div>
       )}
 
       {step === "provider" && (
-        <div>
+        <div className="flex flex-col items-start gap-4">
           <p>
             Scout answers questions through a model you choose. Paste a free key, or run a model on
             this laptop instead.
           </p>
-          <label className="mt-4 block text-sm" htmlFor="setup-provider">
-            Provider
-          </label>
-          <select
-            className="mt-1 w-full rounded-md bg-slate-800 px-3 py-2 text-sm"
-            id="setup-provider"
+          <SelectField<string>
+            label="Provider"
             value={provider}
-            onChange={(event) => {
-              setProvider(event.target.value);
-            }}
-          >
-            {PROVIDERS.map((each) => (
-              <option key={each.id} value={each.id}>
-                {each.name}
-              </option>
-            ))}
-          </select>
+            options={PROVIDERS.map((each) => ({ value: each.id, label: each.name }))}
+            onChange={setProvider}
+          />
           <a
             href={PROVIDERS.find((each) => each.id === provider)?.free}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 inline-block text-sm text-sky-300 underline"
+            className="underline"
             data-testid="get-a-key"
           >
             Get a free key
           </a>
-          <label className="mt-4 block text-sm" htmlFor="setup-key">
-            Key
-          </label>
-          <input
-            className="mt-1 w-full rounded-md bg-slate-800 px-3 py-2 font-mono text-sm"
-            id="setup-key"
+          <TextField
+            label="Key"
+            help="The key is stored in Windows Credential Manager. It is never written to Scout's settings file, its database or its logs."
             type="password"
             value={key}
-            autoComplete="off"
             spellCheck={false}
             onChange={(event) => {
               setKey(event.target.value);
             }}
           />
-          <p className="mt-2 text-xs text-slate-400">
-            The key is stored in Windows Credential Manager. It is never written to Scout&apos;s
-            settings file, its database or its logs.
-          </p>
-          <button
-            type="button"
-            className="mt-4 rounded-md bg-sky-700 px-4 py-2 text-sm hover:bg-sky-600 disabled:bg-slate-700 disabled:text-slate-500"
-            data-testid="store-key"
-            disabled={saving || key.trim() === ""}
-            onClick={submitKey}
-          >
-            {saving ? "Storing..." : "Store the key"}
-          </button>
-          <button
-            type="button"
-            className="mt-4 ml-2 rounded-md bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600"
-            data-testid="offline"
-            onClick={chooseOffline}
-          >
-            Use a local model instead
-          </button>
-          <p className="mt-2 text-xs text-slate-400">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              kind="primary"
+              data-testid="store-key"
+              disabled={saving || key.trim() === ""}
+              onClick={submitKey}
+            >
+              {saving ? "Storing" : "Store the key"}
+            </Button>
+            <Button data-testid="offline" onClick={chooseOffline}>
+              Use a local model instead
+            </Button>
+          </div>
+          <p className="text-label text-quiet">
             A local model needs Ollama on this laptop, with a model in it that can use tools.
           </p>
           {offlineProblem === "" ? null : (
-            <p role="alert" className="mt-2 text-sm text-amber-300" data-testid="offline-problem">
-              {offlineProblem}
-            </p>
+            <div data-testid="offline-problem">
+              <Notice kind="problem">{offlineProblem}</Notice>
+            </div>
           )}
         </div>
       )}
@@ -316,12 +325,12 @@ export function SetupWizard({
             checked against the digest Scout ships with.
           </p>
           <progress
-            className="mt-4 w-full"
+            className="mt-4 w-full accent-ink"
             data-testid="download"
             max={1}
             value={downloading ?? (status.models_missing.length === 0 ? 1 : 0)}
           />
-          <p className="mt-2 text-sm" data-testid="models-left">
+          <p className="mt-2" data-testid="models-left">
             {status.models_missing.length === 0
               ? "All models are installed."
               : `${String(status.models_total - status.models_missing.length)} of ${String(
@@ -329,11 +338,9 @@ export function SetupWizard({
                 )} installed`}
           </p>
           {problem !== null && (
-            <div className="mt-4 text-sm text-amber-300" role="alert" data-testid="download-problem">
-              <p>{problem}</p>
-              <button
-                type="button"
-                className="mt-2 rounded-md bg-slate-700 px-3 py-1 text-sm hover:bg-slate-600"
+            <div className="mt-4 flex flex-col items-start gap-2" data-testid="download-problem">
+              <Notice kind="problem">{problem}</Notice>
+              <Button
                 data-testid="retry-download"
                 onClick={() => {
                   asked.current = false;
@@ -341,7 +348,7 @@ export function SetupWizard({
                 }}
               >
                 Try again
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -349,10 +356,10 @@ export function SetupWizard({
 
       {step === "privacy" && (
         <div data-testid="privacy">
-          <h2 className="text-base font-semibold">
+          <h2 className="text-title font-semibold">
             What Scout can see, and what leaves this laptop
           </h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-300">
+          <ul className="mt-4 mb-6 list-disc space-y-2 pl-6">
             <li>Your tasks, memories and history stay in one encrypted file on this laptop.</li>
             <li>
               Audio is never stored. It is transcribed and the recording is overwritten in memory.
@@ -367,47 +374,43 @@ export function SetupWizard({
             </li>
             <li>Scout never runs as administrator.</li>
           </ul>
-          <button
-            type="button"
-            className="mt-5 rounded-md bg-sky-700 px-4 py-2 text-sm hover:bg-sky-600"
+          <Button
+            kind="primary"
             data-testid="understood"
             onClick={() => {
               setStep("demo");
             }}
           >
             Understood
-          </button>
+          </Button>
         </div>
       )}
 
       {step === "demo" && (
-        <div data-testid="demo">
-          <p className="text-sm">One last thing: try it.</p>
-          <button
-            type="button"
-            className="mt-4 rounded-md bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600"
+        <div className="flex flex-col items-start gap-4" data-testid="demo">
+          <p>One last thing: try it.</p>
+          <Button
             data-testid="run-demo"
             onClick={() => {
               onDemo(DEMO);
             }}
           >
             Run &ldquo;{DEMO}&rdquo;
-          </button>
-          <button
-            type="button"
-            className="mt-4 ml-2 rounded-md bg-sky-700 px-4 py-2 text-sm hover:bg-sky-600"
+          </Button>
+          <Button
+            kind="primary"
             data-testid="finish"
             onClick={onDone}
           >
             Finish setup
-          </button>
+          </Button>
         </div>
       )}
 
       {failed !== null && (
-        <p className="mt-4 text-sm text-amber-300" role="alert" data-testid="setup-problem">
-          {failed}
-        </p>
+        <div className="mt-4" data-testid="setup-problem">
+          <Notice kind="problem">{failed}</Notice>
+        </div>
       )}
     </section>
   );

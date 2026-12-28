@@ -81,7 +81,7 @@ A **mode** is a named list of steps the user defines once and starts by voice.
 | Direction | Message or tool | Notes |
 | --- | --- | --- |
 | ← | `modes.listed` | id, name, phrases, steps, allowed tools |
-| → | `modes.saved` | Create or update; the core validates and replies |
+| → | `modes.saved` | Create or update. The core checks the name, the phrases, and every step (loaded, T0 or T1, filled in as declared, not a mode inside a mode). It answers with `modes.listed`, or an `error` naming the step |
 | → | `modes.deleted` | id |
 | Tool | `start_mode(name, minutes)` | Runs a mode, for `minutes` when given (§4.8). Tier 1; asks first in a turn that read something (ADR 0010) |
 | Tool | `stop_mode()` | Leaves the active mode and its ceiling. Tier 1; asks first in a turn that read something |

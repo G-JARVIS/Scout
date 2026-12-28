@@ -36,6 +36,8 @@ import type {
   MemoriesListedPayload,
   MemoryProposedPayload,
   MemoryRow,
+  MicLevelPayload,
+  ModesListedPayload,
   ModelsProgressPayload,
   ModelsReadyPayload,
   PluginPermissionRequestedPayload,
@@ -59,7 +61,15 @@ export const SCREENS = ["talk", "log", "tasks", "memory", "usage", "settings"] a
 export type Screen = (typeof SCREENS)[number];
 
 /** The parts of the settings screen (F18 §4.5). */
-export const SECTIONS = ["general", "voice", "wake", "model", "privacy", "plugins"] as const;
+export const SECTIONS = [
+  "general",
+  "voice",
+  "wake",
+  "model",
+  "privacy",
+  "modes",
+  "plugins",
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** What became of an export or a delete. */
@@ -125,6 +135,10 @@ export interface SessionState {
    * window.
    */
   setup: SetupStatusPayload | null;
+  /** What the microphone test in setup hears. */
+  mic: MicLevelPayload | null;
+  /** The modes, for their editor. */
+  modes: ModesListedPayload | null;
   /** Every setting as it is now, for the settings screen (F18). Null until told. */
   settings: SettingsListedPayload | null;
   section: Section;
@@ -199,6 +213,8 @@ export const INITIAL: SessionState = {
   sessionId: null,
   briefing: [],
   setup: null,
+  mic: null,
+  modes: null,
   settings: null,
   section: "general",
   settingAsked: {},
@@ -483,6 +499,14 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "setup.status": {
       const payload = frame.payload as unknown as SetupStatusPayload;
       return { ...state, setup: payload };
+    }
+
+    case "modes.listed": {
+      return { ...state, modes: frame.payload as unknown as ModesListedPayload };
+    }
+
+    case "mic.level": {
+      return { ...state, mic: frame.payload as unknown as MicLevelPayload };
     }
 
     case "models.progress": {
