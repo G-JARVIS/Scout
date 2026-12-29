@@ -1257,6 +1257,7 @@ dependencies = [
     { name = "sqlite-vec" },
     { name = "structlog" },
     { name = "tomli-w" },
+    { name = "truststore" },
     { name = "tzdata" },
     { name = "websockets" },
 ]
@@ -1298,6 +1299,7 @@ requires-dist = [
     { name = "sqlite-vec", specifier = ">=0.1.9,<0.2" },
     { name = "structlog", specifier = ">=24.4" },
     { name = "tomli-w", specifier = ">=1.0,<2" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "websockets", specifier = ">=17.0,<18" },
 ]

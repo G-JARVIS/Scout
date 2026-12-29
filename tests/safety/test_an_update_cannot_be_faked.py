@@ -295,7 +295,7 @@ def test_a_model_that_does_not_match_its_digest_is_not_kept(
     monkeypatch.setattr(
         urllib.request,
         "urlopen",
-        lambda request, timeout=0: Response(),  # noqa: ARG005
+        lambda request, timeout=0, context=None: Response(),  # noqa: ARG005
     )
 
     with pytest.raises(models.DownloadError, match=r"does not match models\.toml"):

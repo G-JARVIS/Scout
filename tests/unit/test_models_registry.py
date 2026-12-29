@@ -19,7 +19,9 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+import truststore
 
+from scout import models
 from scout import models as registry
 from scout.models import DownloadError, Model, Progress, fetch, load_registry, missing, required
 
@@ -65,7 +67,7 @@ def served(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
     """Serve `BYTES` for any URL, and record what was asked for."""
     asked: list[bytes] = []
 
-    def urlopen(request: object, timeout: float = 0) -> Response:
+    def urlopen(request: object, timeout: float = 0, **_options: object) -> Response:
         asked.append(BYTES)
         return Response(BYTES)
 
@@ -175,7 +177,7 @@ def test_a_file_that_does_not_match_is_deleted(tmp_path: Path, served: list[byte
 def test_a_download_that_fails_leaves_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(request: object, timeout: float = 0) -> Response:
+    def broken(request: object, timeout: float = 0, **_options: object) -> Response:
         raise OSError("the network went away")
 
     monkeypatch.setattr(urllib.request, "urlopen", broken)
@@ -204,3 +206,19 @@ def test_missing_says_nothing_about_a_model_that_is_there(
     monkeypatch.setattr(registry, "destination", lambda model: tmp_path / model.file)
 
     assert missing([a_model()]) == []
+
+
+def test_a_download_is_checked_by_the_certificates_windows_trusts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Python alone refused GitHub as expired on a laptop whose browser did not."""
+    given: dict[str, object] = {}
+
+    def opened(request: object, **options: object) -> None:
+        given.update(options)
+
+    monkeypatch.setattr(urllib.request, "urlopen", opened)
+
+    models._opened(urllib.request.Request("https://example.org/model"))
+
+    assert isinstance(given["context"], truststore.SSLContext)

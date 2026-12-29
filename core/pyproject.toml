@@ -26,6 +26,8 @@ dependencies = [
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
     "rapidfuzz>=4.0,<5",
+    # Model downloads are verified by Windows: see `scout.models`.
+    "truststore>=0.10",
     # Writing `config.toml` back out. Reading it is `tomllib`, which the
     # standard library has; writing is not, and a hand-rolled writer would
     # mangle the first setting whose value needs quoting.
