@@ -655,6 +655,12 @@ then on: Scout never deletes it.
 
 `data.erase` answers with `data.erased`.
 
+### `browser.sign_out` → / `browser.signed_out` ←
+
+`browser.sign_out` has an empty payload. The core closes Scout's browser window,
+empties its profile and answers `browser.signed_out` with `removed` (boolean),
+false when a file would not go (`features/F20-browser-tasks.md` §7).
+
 ### `data.erased` ←
 
 | Field | Type | Notes |
@@ -842,8 +848,8 @@ database, and never logged at any level: it is read once and dropped.
 | `plugin.permission.requested`, `plugin.state.changed`, `plugins.listed` | ← |
 | `plugin.permission.answered`, `plugins.rescan`, `plugins.set_enabled`, `plugins.remove`, `mode.activate`, `settings.set`, `remote.config` | → |
 | `mode.changed`, `settings.listed`, `settings.changed`, `provider.changed` | ← |
-| `query`, `mutate`, `data.export`, `data.erase` | → |
-| `query.result`, `mutate.result`, `data.export.ready`, `data.erased` | ← |
+| `query`, `mutate`, `data.export`, `data.erase`, `browser.sign_out` | → |
+| `query.result`, `mutate.result`, `data.export.ready`, `data.erased`, `browser.signed_out` | ← |
 | `reminder.fired`, `tasks.listed`, `suggestion.offered`, `metrics.updated`, `error` | ← |
 | `memories.listed`, `memory.proposed` | ← |
 | `memory.approved`, `memories.updated`, `memories.forget_recent` | → |

@@ -1,0 +1,74 @@
+id = "browser"
+name = "Browser tasks"
+version = "0.1.0"
+min_core_version = "0.1.0"
+description = "Carry out a task on a website, asking before every step"
+permissions = ["browser.automate"]
+
+# No phrases: a task is planned by the model, one step at a time (F20 §4.1).
+
+[[tools]]
+name = "open_page"
+description = """Open a page in Scout's own browser window, to do a task there: \
+read it, fill in fields, press buttons. To only show the user a page, use \
+web.open_url instead. The user is asked before every step."""
+risk_tier = 2
+outside_effect = true
+ask = "Open {url} in Scout's browser window"
+undoable = false
+phrases = []
+
+[tools.params]
+url = { type = "string", format = "url", maxLength = 2000 }
+
+[[tools]]
+name = "read_page"
+description = """Read the text of the page that is open in Scout's browser window. \
+The user is shown it and asked before it reaches you."""
+risk_tier = 2
+outside_effect = true
+ask = "Read the page in Scout's browser window"
+undoable = false
+phrases = []
+
+[tools.params]
+
+[[tools]]
+name = "click"
+description = """Press one link or button, named by the words on it. A button that \
+sends a form needs submit_form instead."""
+risk_tier = 2
+outside_effect = true
+ask = "Click {label}"
+undoable = false
+phrases = []
+
+[tools.params]
+label = { type = "string", maxLength = 200 }
+
+[[tools]]
+name = "fill"
+description = """Type into one field, named by its label. Sign-in, password, one-time \
+code and card fields are always refused."""
+risk_tier = 2
+outside_effect = true
+ask = "Fill in {label}"
+undoable = false
+phrases = []
+
+[tools.params]
+label = { type = "string", maxLength = 200 }
+text = { type = "string", maxLength = 2000, sensitive = true }
+
+[[tools]]
+name = "submit_form"
+description = """Send a form, by the words on its button. The user sees every \
+field's value first."""
+risk_tier = 2
+outside_effect = true
+ask = "Send the form with {label}"
+undoable = false
+phrases = []
+
+[tools.params]
+label = { type = "string", maxLength = 200 }

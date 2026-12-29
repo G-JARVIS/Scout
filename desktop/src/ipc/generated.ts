@@ -385,6 +385,12 @@ export interface MutateResultPayload {
   error: string | null;
 }
 
+export type BrowserSignOutPayload = Record<string, never>;
+
+export interface BrowserSignedOutPayload {
+  removed: boolean;
+}
+
 export interface DataExportPayload {
   scope: "all";
 }
@@ -430,7 +436,7 @@ export type Payload = Record<string, never>;
 export interface DraftReadyPayload {
   confirmation_id: string;
   text: string;
-  destination: "clipboard" | "window";
+  destination: "clipboard" | "window" | "page";
 }
 
 export interface TasksListedPayload {
@@ -761,6 +767,16 @@ export interface MutateResultMessage extends EnvelopeBase {
   payload: MutateResultPayload;
 }
 
+export interface BrowserSignOutMessage extends EnvelopeBase {
+  type: "browser.sign_out";
+  payload: BrowserSignOutPayload;
+}
+
+export interface BrowserSignedOutMessage extends EnvelopeBase {
+  type: "browser.signed_out";
+  payload: BrowserSignedOutPayload;
+}
+
 export interface DataExportMessage extends EnvelopeBase {
   type: "data.export";
   payload: DataExportPayload;
@@ -880,6 +896,7 @@ export type ToCoreMessage =
   | ModelsEnsureMessage
   | QueryMessage
   | MutateMessage
+  | BrowserSignOutMessage
   | DataExportMessage
   | DataEraseMessage
   | BriefingDismissedMessage
@@ -917,6 +934,7 @@ export type ToShellMessage =
   | ModelsReadyMessage
   | QueryResultMessage
   | MutateResultMessage
+  | BrowserSignedOutMessage
   | DataExportReadyMessage
   | DataErasedMessage
   | ReminderFiredMessage

@@ -49,6 +49,7 @@ dependencies = [
     # would fail on the machines Scout runs on (F14 §4.2).
     "tzdata>=2024.1",
     "apscheduler>=3.11,<4",
+    "playwright>=1.55",
 ]
 
 [project.scripts]

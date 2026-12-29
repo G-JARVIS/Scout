@@ -64,13 +64,21 @@ export type Section = (typeof SECTIONS)[number];
 
 /** What became of an export or a delete. */
 export interface DataState {
-  waiting: "export" | "erase" | null;
+  waiting: "export" | "erase" | "sign_out" | null;
   /** Where the last export is. */
   path: string;
   problem: string;
   erased: DataErasedPayload | null;
+  /** Whether signing out of all sites removed everything, once it has been asked. */
+  signedOut: boolean | null;
 }
-const NO_DATA: DataState = { waiting: null, path: "", problem: "", erased: null };
+const NO_DATA: DataState = {
+  waiting: null,
+  path: "",
+  problem: "",
+  erased: null,
+  signedOut: null,
+};
 
 export interface SessionState {
   view: OrbView;
@@ -236,7 +244,7 @@ export type Action =
   | { kind: "log.checking" }
   | { kind: "log.undoing" }
   | { kind: "setting.asked"; key: string; id: string | undefined }
-  | { kind: "data.asked"; what: "export" | "erase" }
+  | { kind: "data.asked"; what: "export" | "erase" | "sign_out" }
   | { kind: "suggestion.over" };
 
 /**
@@ -459,6 +467,9 @@ function fromFrame(state: SessionState, frame: UnknownFrame): SessionState {
     case "settings.listed": {
       return { ...state, settings: frame.payload as unknown as SettingsListedPayload };
     }
+
+    case "browser.signed_out":
+      return { ...state, data: { ...NO_DATA, signedOut: frame.payload["removed"] === true } };
 
     case "data.export.ready":
       return { ...state, data: { ...NO_DATA, path: String(frame.payload["path"]) } };

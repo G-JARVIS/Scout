@@ -74,6 +74,8 @@ def erase_files(paths: AppPaths, *, database_closed: bool) -> list[str]:
     """
     doomed = [*paths.cache_dir.rglob("*"), *paths.data_dir.glob("*.bak")]
     doomed += [path for path in paths.logs_dir.glob("*") if path.suffix != ".log"]
+    # Signed-in cookies are in here (F20 AC10). The window is closed first.
+    doomed += paths.browser_dir.rglob("*")
     if database_closed:
         # With `-wal` and `-shm`, which hold rows of their own.
         doomed += [*paths.data_dir.glob(f"{paths.database.name}*"), *paths.logs_dir.glob("*")]

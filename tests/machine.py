@@ -137,6 +137,7 @@ class MachineGuard:
             (mss, "mss"),
         ):
             self._replace(owner, name)
+        self._browser()
         self._sound()
         self._processes()
         self._native()
@@ -178,6 +179,12 @@ class MachineGuard:
         if real is not None:
             label = f"{getattr(owner, '__name__', owner)}.{name}"
             self._patch.setattr(owner, name, Blocked(self, label, real))
+
+    def _browser(self) -> None:
+        """Playwright starts a driver and then Edge."""
+        from playwright import async_api  # noqa: PLC0415 - only the guard needs it here
+
+        self._replace(async_api, "async_playwright")
 
     def _sound(self) -> None:
         """The speakers and the microphone."""

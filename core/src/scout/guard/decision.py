@@ -58,6 +58,14 @@ class Verdict:
     Put there by the host, not decided by the Guard: 0 when there was none, and
     None when it was not noted."""
 
+    site: str = ""
+    """Where a browser step would act, for the question (F20 §4.6).
+
+    Put there by the host, like the window above, as is what follows."""
+
+    listed: tuple[tuple[str, str], ...] = ()
+    """The final value of every field of a form about to be sent."""
+
     @property
     def allowed(self) -> bool:
         return self.outcome is Outcome.ALLOWED
