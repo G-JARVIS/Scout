@@ -12,7 +12,7 @@ dependencies = [
     # model runs beside everything else Scout is doing, and the vectors never
     # leave the machine.
     "fastembed>=0.5,<1",
-    "httpx>=0.28,<0.29",
+    "httpx>=0.28,<0.30",
     "keyring>=25.5,<26",
     # Screenshots (F12). Imported inside the capability: mss opens a connection
     # to the display when it is constructed, and a core that could not start
