@@ -905,31 +905,41 @@ class Pipeline:
         )
         turn = Turn(request=text, conversation=conversation, provenance=Provenance())
 
-        while True:
+        try:
             turn = await brain.run(turn)
-            outcomes.steps = turn.steps
+            while turn.pending is not None:
+                # The loop stopped to ask. The pipeline owns the asking, because
+                # the loop has no connection to the shell -- and should not.
+                pending, arguments = turn.pending, dict(turn.pending_arguments)
+                answer = await self._ask(pending, arguments, command_id)
+                granted = answer is not None and answer.granted
+                if not granted:
+                    # The loop ends the turn here and the host never sees the call,
+                    # so this is the one row for this decision -- the same thing
+                    # the rule and dictation routes do above (T2.39). A question
+                    # nobody answered is recorded too: F7 says silence is not
+                    # consent, and a refusal that left no trace cannot be audited.
+                    await self._record_call(command_id, pending, arguments, None, "denied")
+                turn = await brain.confirm(
+                    turn, accepted=granted, kind="click" if answer is None else str(answer.kind)
+                )
 
-            if turn.pending is None:
-                break
+        except asyncio.CancelledError:
+            # Esc while a step is asked about or run: say how far the task got,
+            # in writing only, since the user wants quiet (F20 §4.8).
+            if turn.progress:
+                await self._send(
+                    m.ReplyText(
+                        payload=m.ReplyTextPayload(
+                            command_id=command_id,
+                            text=f"Stopped. {turn.how_far}",
+                            spoken=False,
+                        )
+                    )
+                )
+            raise
 
-            # The loop stopped to ask. The pipeline owns the asking, because
-            # the loop has no connection to the shell -- and should not.
-            pending, arguments = turn.pending, dict(turn.pending_arguments)
-            answer = await self._ask(pending, arguments, command_id)
-            granted = answer is not None and answer.granted
-            if not granted:
-                # The loop ends the turn here and the host never sees the call,
-                # so this is the one row for this decision -- the same thing
-                # the rule and dictation routes do above (T2.39). A question
-                # nobody answered is recorded too: F7 says silence is not
-                # consent, and a refusal that left no trace cannot be audited.
-                await self._record_call(command_id, pending, arguments, None, "denied")
-            turn = await brain.confirm(
-                turn, accepted=granted, kind="click" if answer is None else str(answer.kind)
-            )
-            if turn.pending is None:
-                break
-
+        outcomes.steps = turn.steps
         outcomes.reply = turn.reply
         outcomes.status = _status_for(turn.ending)
 

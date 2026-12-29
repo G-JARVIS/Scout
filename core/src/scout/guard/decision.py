@@ -66,6 +66,9 @@ class Verdict:
     listed: tuple[tuple[str, str], ...] = ()
     """The final value of every field of a form about to be sent."""
 
+    ends_task: bool = False
+    """Refused, and there is no point in trying another step (F20 §4.8)."""
+
     @property
     def allowed(self) -> bool:
         return self.outcome is Outcome.ALLOWED

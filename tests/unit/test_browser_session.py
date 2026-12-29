@@ -6,6 +6,7 @@ not do with it. No browser is opened.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -255,3 +256,22 @@ def test_delete_everything_takes_the_browser_profile_too(tmp_path: Path) -> None
     assert erase_files(paths, database_closed=False) == []
 
     assert not (paths.browser_dir / "Default" / "Cookies").exists()
+
+
+@pytest.mark.asyncio
+async def test_escape_while_a_page_loads_stops_it(tmp_path: Path) -> None:
+    page = FakePage()
+    seen: list[str] = []
+
+    async def never(url: str) -> None:
+        seen.append(url)
+        if url != "about:blank":
+            raise asyncio.CancelledError
+
+    page.goto = never  # type: ignore[method-assign]  # Esc while it loads
+    browser = session(page, tmp_path)
+
+    with pytest.raises(asyncio.CancelledError):
+        await step(browser, "open_page", url=PORTAL)
+
+    assert seen == [PORTAL, "about:blank"]

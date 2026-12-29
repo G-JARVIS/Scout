@@ -33,6 +33,7 @@ from scout.guard import Outcome, Provenance, Source, Verdict
 from scout.log import get_logger
 from scout.plugins.host import PluginHost, PluginLoadError
 from scout.sdk import Result
+from scout.sdk.context import ENDS_A_TASK
 from scout.sdk.result import CONTENT, CONTENT_IMAGE, CONTENT_LABEL, CONTENT_SOURCE, DETAIL
 
 __all__ = [
@@ -139,6 +140,12 @@ MAX_FAILURES: Final = 2
 TOOL_SECONDS: Final = 10.0
 """`03-command-pipeline.md` stage 8: "the plugin runs with a 10 s timeout"."""
 
+STEPS_PLUGIN: Final = "browser"
+"""The one plugin whose confirmed action is a step of a task, not the whole of
+it: it goes back to the model, which says what comes next (F20 §4.7)."""
+
+ONE_AT_A_TIME: Final = "Not run. Ask for one step at a time."
+
 
 class Ending(StrEnum):
     """Why a turn stopped. Recorded on the `commands` row."""
@@ -157,6 +164,15 @@ class Ending(StrEnum):
     TOO_MANY_FAILURES = "too_many_failures"
     PROVIDER_FAILED = "provider_failed"
     CANCELLED = "cancelled"
+    STOPPED = "stopped"
+    """A task cannot go on: its window was closed, or its page asks to sign in."""
+
+
+STOPPED_BECAUSE: Final = {
+    Ending.OUT_OF_STEPS: f"I stopped at the limit of {MAX_TOOL_CALLS} steps.",
+    Ending.OUT_OF_TIME: "I stopped because it was taking too long.",
+    Ending.TOO_MANY_FAILURES: "I stopped after two steps did not work.",
+}
 
 
 @dataclass(slots=True)
@@ -184,6 +200,24 @@ class Turn:
     answered back to the model with the id it used."""
 
     results: list[Result] = field(default_factory=list)
+
+    unrun: tuple[ToolRequest, ...] = ()
+    """Calls asked for in the same reply as the one waiting, and not run."""
+
+    progress: list[str] = field(default_factory=list)
+    """What each step of a task did, to say how far it got (F20 §4.8)."""
+
+    upcoming: str = ""
+    """The step that was asked for and has not been done, to say what was next."""
+
+    @property
+    def how_far(self) -> str:
+        if not self.progress:
+            return ""
+        count = len(self.progress)
+        steps = "1 step" if count == 1 else f"{count} steps"
+        done = f"I did {steps}: {'; '.join(self.progress)}."
+        return f"{done} Next was: {self.upcoming}." if self.upcoming else done
 
     @property
     def finished(self) -> bool:
@@ -276,7 +310,8 @@ class AgentLoop:
 
             stopped = await self._run_tools(turn, reply.tool_requests, started)
             if stopped is not None:
-                turn.reply = reply.text
+                # A task that reached a limit already says how far it got.
+                turn.reply = turn.reply or reply.text
                 return stopped
 
     def _limit_reached(self, turn: Turn, started: float) -> Ending | None:
@@ -296,7 +331,11 @@ class AgentLoop:
         of the limits, which are checked before every call -- and None if the
         model is to be asked what comes next.
         """
-        for request in requests:
+        for index, request in enumerate(requests):
+            if request.plugin == STEPS_PLUGIN:
+                # Its label or address, and never what would be typed.
+                named = request.arguments.get("label") or request.arguments.get("url") or ""
+                turn.upcoming = f"{request.bare_tool.replace('_', ' ')} {named}".strip()
             exhausted = (
                 Ending.OUT_OF_STEPS
                 if turn.calls >= MAX_TOOL_CALLS
@@ -344,7 +383,12 @@ class AgentLoop:
                 turn.pending = verdict
                 turn.pending_arguments = dict(request.arguments)
                 turn.pending_request = request
+                turn.unrun = requests[index + 1 :]
                 return self._stop(turn, Ending.NEEDS_CONFIRMATION, "waiting for the user")
+
+            if verdict.ends_task:
+                turn.reply = verdict.reason
+                return self._stop(turn, Ending.STOPPED, "the task cannot go on")
 
             if verdict.outcome is Outcome.REFUSED:
                 # The model is told, in the conversation, so it can say
@@ -447,6 +491,11 @@ class AgentLoop:
 
     def _stop(self, turn: Turn, ending: Ending, why: str) -> Turn:
         turn.ending = ending
+        if turn.progress:
+            if ending in STOPPED_BECAUSE:
+                turn.reply = f"{STOPPED_BECAUSE[ending]} {turn.how_far}"
+            elif ending in (Ending.STOPPED, Ending.PROVIDER_FAILED, Ending.CANCELLED):
+                turn.reply = f"{turn.reply} {turn.how_far}".strip()
         log.info("brain.turn_ended", reason=why.replace(" ", "_"), **turn.as_log_fields())
         return turn
 
@@ -462,7 +511,9 @@ class AgentLoop:
         way, and the person has already answered that question.
 
         A confirmed **action** also ends the turn -- it was the thing being
-        asked for. A confirmed **read** does not: "explain this" needs the
+        asked for. A step of a task in Scout's browser window does not: the
+        model is told what happened and asked what comes next, and that step is
+        asked about in its turn (F20 §4.7). A confirmed **read** does not: "explain this" needs the
         clipboard to come back to the model, or the whole request ends at "I
         read 46 characters" (T2.4). `Result.gathered` is what tells the two
         apart, and it is the tool that says which it is.
@@ -474,9 +525,11 @@ class AgentLoop:
         request = turn.pending_request
         turn.pending = None
         turn.pending_request = None
+        unrun, turn.unrun = turn.unrun, ()
+        turn.reply = ""
 
         if not accepted:
-            turn.reply = "All right, I will leave it."
+            turn.reply = f"All right, I will leave it. {turn.how_far}".strip()
             return self._stop(turn, Ending.ANSWERED, "the user said no")
 
         result = await self._host.call_confirmed(
@@ -487,10 +540,21 @@ class AgentLoop:
             turn.failures += 1
         turn.provenance.saw(Source.TOOL)
 
-        if _gathered(result) is not None and request is not None:
+        step = request is not None and request.plugin == STEPS_PLUGIN
+        if request is not None and (step or _gathered(result) is not None):
+            if step and result.succeeded:
+                turn.progress.append(result.message)
+                turn.upcoming = ""
+            elif step and result.code in ENDS_A_TASK:
+                turn.reply = result.message
+                return self._stop(turn, Ending.STOPPED, "the task cannot go on")
             # The model asked for this in order to answer. Give it the result,
-            # ask about the content, and go back for the answer itself.
+            # ask about the content, and go back for the answer itself. Every
+            # other call of that reply is answered too, or a provider refuses
+            # the conversation.
             self._answer(turn, request, result)
+            for other in unrun:
+                self._answer(turn, other, Result.failed(ONE_AT_A_TIME, code="not_run"))
             await self._disclosed(turn, result)
             return await self.run(turn)
 

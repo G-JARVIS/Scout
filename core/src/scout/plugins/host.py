@@ -52,6 +52,7 @@ from scout.sdk import (
     Result,
     context_for,
 )
+from scout.sdk.context import ENDS_A_TASK
 
 __all__ = ["LoadedPlugin", "Observer", "PluginHost", "PluginLoadError", "Starting"]
 
@@ -469,6 +470,7 @@ class PluginHost:
                 outcome=Outcome.REFUSED,
                 confirmation=Confirmation.REFUSED,
                 reason=preview.objection,
+                ends_task=preview.code in ENDS_A_TASK,
             )
         return replace(verdict, site=preview.site, listed=preview.fields)
 

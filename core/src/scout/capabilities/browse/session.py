@@ -169,7 +169,12 @@ class BrowserSession:
             self._page = None
         if self._page is None:
             self._page = await self._launch(self._profile)
-        await self._page.goto(url)
+        try:
+            await self._page.goto(url)
+        except asyncio.CancelledError:
+            # Esc: the page stops loading, and the window stays (F20 §5).
+            await self._page.goto("about:blank")
+            raise
         await self._allowed(self._page.url)
         log.info("browse.step", tool="open_page")
         return _site(self._page.url)
