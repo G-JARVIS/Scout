@@ -92,7 +92,7 @@ def one_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         urllib.request,
         "urlopen",
-        lambda request, timeout=0: Response(),  # noqa: ARG005
+        lambda request, timeout=0, context=None: Response(),  # noqa: ARG005
     )
     return installed
 
@@ -274,7 +274,7 @@ async def test_a_failed_download_says_so_rather_than_stalling(
 ) -> None:
     """The wizard's worst case: no network, half-way through setup."""
 
-    def broken(request: object, timeout: float = 0) -> object:
+    def broken(request: object, timeout: float = 0, **_options: object) -> object:
         raise OSError("the network went away")
 
     monkeypatch.setattr(urllib.request, "urlopen", broken)

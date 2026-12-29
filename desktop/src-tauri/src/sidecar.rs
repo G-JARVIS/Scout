@@ -38,6 +38,9 @@ const EXIT_EVENT: &str = "core://exited";
 #[derive(Default)]
 pub struct CoreProcess {
     child: Mutex<Option<Child>>,
+    /// Held while one start is under way, so that two cannot leave a core
+    /// running that nothing remembers.
+    starting: Mutex<()>,
 }
 
 impl CoreProcess {
@@ -61,7 +64,9 @@ pub struct Endpoint {
 /// Returns a message when the core cannot be started, does not announce a port
 /// within [`PORT_TIMEOUT`], or exits while starting. The message is shown to
 /// the user, so it says what to do rather than only what failed.
-#[tauri::command]
+// Off the window's thread: waiting there for the core to answer froze the
+// window until it did, or until it died.
+#[tauri::command(async)]
 pub fn start_core(
     app: AppHandle,
     state: State<'_, CoreProcess>,
@@ -71,6 +76,10 @@ pub fn start_core(
         return Err("the IPC token is too short".to_string());
     }
 
+    let _one_at_a_time = state
+        .starting
+        .lock()
+        .map_err(|_| "the core process lock was poisoned".to_string())?;
     stop_core(state.clone())?;
 
     let (program, args) = core_command(&app)?;
@@ -193,9 +202,9 @@ fn is_running(pid: u32) -> bool {
 
 /// How to start the core on this machine.
 ///
-/// In a bundle the core is a sidecar binary beside the shell. A checkout has no
-/// bundle, so a development build also knows `python -m scout`, and
-/// `SCOUT_CORE_EXE` for testing a built core against a checkout of the shell.
+/// In a bundle the core is a sidecar binary beside the shell. A development
+/// build runs the checkout's own `python -m scout`, and `SCOUT_CORE_EXE` for
+/// testing a built core against a checkout of the shell.
 fn core_command(app: &AppHandle) -> Result<(String, Vec<String>), String> {
     // Two places, because an installed Scout and a locally bundled one put it
     // differently: `core/` is where the installer's resource mapping lands
@@ -211,7 +220,24 @@ fn core_command(app: &AppHandle) -> Result<(String, Vec<String>), String> {
         .map(|found| found.to_string_lossy().into_owned())
     });
     let named = std::env::var("SCOUT_CORE_EXE").ok();
-    choose_core(cfg!(debug_assertions), named, bundled)
+    choose_core(cfg!(debug_assertions), named, bundled, checkout_python())
+}
+
+/// The Python of this checkout's own environment, so that `tauri dev` needs
+/// nothing on the search path.
+#[cfg(debug_assertions)]
+fn checkout_python() -> Option<String> {
+    let python = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../core/.venv/Scripts/python.exe");
+    python
+        .is_file()
+        .then(|| python.to_string_lossy().into_owned())
+}
+
+/// Left out of a release build, path and all.
+#[cfg(not(debug_assertions))]
+fn checkout_python() -> Option<String> {
+    None
 }
 
 /// Which core to start, given what was found.
@@ -224,22 +250,23 @@ fn choose_core(
     development: bool,
     named: Option<String>,
     bundled: Option<String>,
+    python: Option<String>,
 ) -> Result<(String, Vec<String>), String> {
     if development {
         if let Some(path) = named.filter(|path| !path.is_empty()) {
             return Ok((path, Vec::new()));
         }
-    }
-    if let Some(path) = bundled {
-        return Ok((path, Vec::new()));
-    }
-    if development {
+        // Never a packed core found beside a development build: one left over
+        // from an earlier bundle would run old code in place of the checkout's.
         return Ok((
-            "python".to_string(),
+            python.unwrap_or_else(|| "python".to_string()),
             vec!["-m".to_string(), "scout".to_string()],
         ));
     }
-    Err("part of Scout is missing. Install Scout again to repair it".to_string())
+    match bundled {
+        Some(path) => Ok((path, Vec::new())),
+        None => Err("part of Scout is missing. Install Scout again to repair it".to_string()),
+    }
 }
 
 /// Store a provider key, through the core's own Credential Manager path (T2.41).
@@ -370,19 +397,32 @@ mod tests {
 
     #[test]
     fn an_installed_scout_starts_only_the_core_it_came_with() {
-        let chosen = choose_core(false, some("planted.exe"), some("scout-core.exe"));
+        let chosen = choose_core(
+            false,
+            some("planted.exe"),
+            some("scout-core.exe"),
+            some("p.exe"),
+        );
         assert_eq!(chosen, Ok(("scout-core.exe".to_string(), Vec::new())));
 
-        assert!(choose_core(false, some("planted.exe"), None).is_err());
-        assert!(choose_core(false, None, None).is_err());
+        assert!(choose_core(false, some("planted.exe"), None, some("p.exe")).is_err());
+        assert!(choose_core(false, None, None, None).is_err());
     }
 
     #[test]
     fn a_checkout_may_name_another_or_use_python() {
-        let chosen = choose_core(true, some("mine.exe"), some("scout-core.exe"));
+        let chosen = choose_core(true, some("mine.exe"), some("scout-core.exe"), None);
         assert_eq!(chosen, Ok(("mine.exe".to_string(), Vec::new())));
 
-        let (program, _) = choose_core(true, some(""), None).expect("a checkout has python");
+        let (program, _) = choose_core(true, some(""), None, None).expect("a checkout has python");
         assert_eq!(program, "python");
+    }
+
+    #[test]
+    fn a_checkout_is_not_run_by_a_packed_core_left_in_the_build_folder() {
+        let (program, args) = choose_core(true, None, some("scout-core.exe"), some("venv.exe"))
+            .expect("a checkout has python");
+        assert_eq!(program, "venv.exe");
+        assert_eq!(args, ["-m", "scout"]);
     }
 }

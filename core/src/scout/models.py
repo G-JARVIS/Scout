@@ -21,13 +21,16 @@ something the app trusts the internet for.
 from __future__ import annotations
 
 import hashlib
+import ssl
 import sys
 import tomllib
 import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
+
+import truststore
 
 from scout.config import app_paths
 from scout.log import get_logger
@@ -241,7 +244,7 @@ def fetch(
     done = 0
     try:
         with (
-            urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response,  # noqa: S310
+            _opened(request) as response,
             partial.open("wb") as handle,
         ):
             if on_progress is not None:
@@ -273,6 +276,17 @@ def fetch(
     return target
 
 
+def _opened(request: urllib.request.Request) -> Any:  # noqa: ANN401 - what urlopen returns
+    """Fetch, with the certificate checked by Windows as a browser's is.
+
+    Python's own reading of the Windows store refuses a good site while the store
+    still holds an expired certificate, which is how a first run fails. What
+    arrived is checked against `models.toml` as before.
+    """
+    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    return urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=context)  # noqa: S310
+
+
 def probe(model: Model, scratch: Path) -> tuple[str, int]:
     """Download a file, say what it is, and keep nothing.
 
@@ -297,7 +311,7 @@ def probe(model: Model, scratch: Path) -> tuple[str, int]:
     )
     try:
         with (
-            urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response,  # noqa: S310
+            _opened(request) as response,
             scratch.open("wb") as handle,
         ):
             while chunk := response.read(CHUNK):
